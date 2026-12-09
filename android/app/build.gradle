@@ -260,7 +260,14 @@ def aspectsOf = { String game -> tsvRows(game, 'aspect').findAll { it.size() > 1
 def cheatsOf = { String game -> tsvRows(game, 'cheats').isEmpty() ? '' : '1' }
 def timeOfDayOf = { String game -> tsvRows(game, 'time_of_day').any { it.size() > 1 && it[1].trim() == '1' } ? '1' : '' }   // the Game tab's Time of day row only for profiles whose day/night cycle follows the user clock
 def modsOf = { String game -> tsvRows(game, 'mods').any { it.size() > 1 && it[1].trim() == '1' } ? '1' : '' }   // Game settings › Mods (folders of replacement files over the RomFS; Mods.java)
-def nxProfiles = nxGames.collect { g -> [g, nameOf(g).replaceAll(/[\t\n\\"]/, ' '), shaderTotalOf(g), shaderInputsOf(g), buildsOf(g), reqsOf(g), statusOf(g), deltaOf(g), stampOf(g), resolutionOf(g), romfsChecksOf(g), gpuTsOf(g), windowOf(g), decoupleOf(g), drsOf(g), fpsLimitOf(g), dlssOf(g), presentOnlyOf(g), stepsOf(g), tsvRows(g, 'mesh_vegetation_cut').isEmpty() ? '' : '1', optionsOf(g), sceneOf(g), presetsOf(g), skipLayersOf(g), recommendOf(g), variantsOf(g), presetFromOf(g), linkPlayOf(g), aspectsOf(g), timeOfDayOf(g), cheatsOf(g), modsOf(g), variantModsOf(g)].join('\\t') }
+def velaFgOf = { String game ->
+    def rows = tsvRows(game, 'vela_fg')
+    if (rows.isEmpty()) return ''
+    if (rows.size() != 1 || rows[0].size() != 2 || !(rows[0][1] in ['0', '1']))
+        throw new GradleException("$game: vela_fg takes one row with 0 or 1")
+    rows[0][1]
+}
+def nxProfiles = nxGames.collect { g -> [g, nameOf(g).replaceAll(/[\t\n\\"]/, ' '), shaderTotalOf(g), shaderInputsOf(g), buildsOf(g), reqsOf(g), statusOf(g), deltaOf(g), stampOf(g), resolutionOf(g), romfsChecksOf(g), gpuTsOf(g), windowOf(g), decoupleOf(g), drsOf(g), fpsLimitOf(g), dlssOf(g), presentOnlyOf(g), stepsOf(g), tsvRows(g, 'mesh_vegetation_cut').isEmpty() ? '' : '1', optionsOf(g), sceneOf(g), presetsOf(g), skipLayersOf(g), recommendOf(g), variantsOf(g), presetFromOf(g), linkPlayOf(g), aspectsOf(g), timeOfDayOf(g), cheatsOf(g), modsOf(g), variantModsOf(g), velaFgOf(g)].join('\\t') }
 def lockOf = { String key -> def f = new File(repo, 'dm/gfx/tools/dmsh_chain.lock'); f.isFile() ? (f.readLines().find { it.startsWith(key + '\t') }?.split('\t')?.getAt(1) ?: 'unknown') : 'unknown' }
 
 android {
@@ -285,7 +292,6 @@ android {
         buildConfigField 'String', 'NX_DIRTY', "\"${commit ? dirty : ''}\""
         buildConfigField 'String', 'NX_RELEASE_KIND', "\"${nxVersion.endsWith('-preview') ? 'preview' : nxReleaseKind}\""
         buildConfigField 'String', 'NX_MOVED_TO', "\"${nxMovedTo}\""
-        buildConfigField 'String', 'NX_VELA_FG_GAMES', '"' + nxGames.findAll { game -> tsvRows(game, 'vela_fg').any { row -> row.size() == 2 && row[1] == '1' } }.join(' ') + '"'
         buildConfigField 'boolean', 'NX_VELA', "${velaStage != null}"
         buildConfigField 'boolean', 'NX_LSFG', "$nxLsfg"
         buildConfigField 'int', 'NX_MIN_SDK', "$nxMinSdk"

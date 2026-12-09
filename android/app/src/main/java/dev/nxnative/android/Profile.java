@@ -23,6 +23,8 @@ import java.util.Map;
 final class Profile {
     final String titleId, name, shaderInputs, builds, reqs, status;
     final int shaderTotal;
+    String velaFg = "";   // 1: tested; 0: disabled; absent: trial for profiles with NVN shaders
+    boolean offersVelaFg() { return velaFg.equals("1") || (velaFg.isEmpty() && shaderTotal > 0); }
     String delta = "";   // the shader delta manifest's "from" rows: "version=shaders to translate", ',' between them (ShaderLibs.toTranslate)
     String stamp = "";   // its "stamp" rows: "version:old SHA-256:new SHA-256", ';' between them (ShaderLibs.restamp)
     String resolution = "";   // what Game resolution sets (build.gradle resolutionOf): "window", "scale:<choice>=<scale>/<console|handheld>,…" or "" (nothing: not offered)
@@ -555,6 +557,7 @@ final class Profile {
             p.cheats = c.length > 30 && c[30].equals("1");
             p.mods = c.length > 31 && c[31].equals("1");
             p.variantMods = c.length > 32 ? c[32] : "";
+            p.velaFg = c.length > 33 ? c[33] : "";
             out.add(p);
         }
         return Collections.unmodifiableList(out);

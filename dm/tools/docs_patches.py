@@ -141,7 +141,7 @@ SWITCH_BINDING = [
     ('dlss_standin', '1', {'what': 'NVN2 DLSS stand-in upscaler', 'now': 'game', 'goal': 'game', 'purpose': 'rendering',
      'why': 'the game supplies the DLSS inputs; its profile exposes the supported upscalers in the launcher'}),
     ('vela_fg', '1', {'what': 'optional 2× NPU frame interpolation', 'now': 'game', 'goal': 'game', 'purpose': 'frame rate',
-     'why': 'the test build offers the player this backend only for a validated game profile'}),
+     'why': 'the profile records on-device validation of the optional backend; other NVN profiles can offer it as experimental'}),
     ('render_cond', '', {'what': 'NVN conditional rendering', 'now': 'game', 'goal': 'host', 'purpose': 'rendering',
      'why': f'what the GPU does; off by default only because other games drew everything before: {DEFAULT_SOON}'}),
     ('vrs_passes', '', {'what': 'the passes a coarser fragment shading rate may take (the Lighter shading option)', 'now': 'game', 'goal': 'game', 'purpose': 'frame rate',

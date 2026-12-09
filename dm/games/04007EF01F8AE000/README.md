@@ -136,7 +136,7 @@ The stand-in's output then reaches the screen through the present's own scaling,
 
 ### Local Android NPU test
 
-The optional SM8850 / HTP v81 test build offers FSR 4 for this game's `dlss_standin 1` and MLFI 2× through its separate `vela_fg 1` profile key. Enabling interpolation is a player setting. On an OPPO PMA110 with Turnip v27.0.0-R3, the 960×540 to 1920×1080 FSR 4 path reached the 30 fps game target in the hub, with a median HTP graph time of 11.9 ms.
+The optional SM8850 / HTP v81 test build offers FSR 4 for this game's `dlss_standin 1` and marks MLFI 2× as tested for its `vela_fg 1` profile. Enabling interpolation is a player setting. On an OPPO PMA110 with Turnip v27.0.0-R3, the 960×540 to 1920×1080 FSR 4 path reached the 30 fps game target in the hub, with a median HTP graph time of 11.9 ms.
 
 **Resolved (NPU presentation timing).** In the original camera pan the panel ran at 60.3 Hz for FSR 3.1 + MLFI (16–17 game fps) and 120.6 Hz for FSR 4 + MLFI (30 fps). FSR 3.1 + LSFG also reached 30 game / 60 submitted fps at 120.6 Hz. Repeating the 34-second pan from the same save, FSR 3.1 + MLFI on the old build also reached 30 game fps at 120.6 Hz. At 60.3 Hz, alternating the NPU presentation policy within the same process took FSR 3.1 from 30.1 to 19.9 and back to 30.0 game fps. MLFI inference stayed at 9.7 ms.
 

@@ -15,7 +15,15 @@ final class VelaNpu {
     private VelaNpu() {}
     // This stage contains QNN context binaries for HTP v81 on SM8850.
     static boolean supported() { return BuildConfig.NX_VELA && "SM8850".equalsIgnoreCase(Build.SOC_MODEL); }
-    static boolean fgGame(String id) { return supported() && id != null && !id.isEmpty() && Arrays.asList(BuildConfig.NX_VELA_FG_GAMES.split(" ")).contains(id); }
+    static boolean fgGame(String id) {
+        if (!supported() || !BuildConfig.NX_LSFG) return false;
+        Profile profile = Profile.of(id);
+        return profile != null && profile.offersVelaFg();
+    }
+    // Called for games that offer this backend.
+    static String fgLabel(String id) {
+        return Tx.s(Profile.of(id).velaFg.equals("1") ? R.string.vela_fg : R.string.vela_fg_experimental);
+    }
     static boolean fg(Context c, String id) {
         return fgGame(id) && Prefs.of(c).getBoolean(Prefs.gameKey("vela_fg", id), false);
     }

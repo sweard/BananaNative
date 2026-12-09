@@ -81,7 +81,7 @@ final class Lsfg {
     /** A row's value: Off, or On with the multiplier (or the target rate) */
     static String label(Context c, String titleId) {
         if (!on(c, titleId)) return Tx.s(R.string.game_off);
-        if (VelaNpu.fg(c, titleId)) return Tx.s(R.string.vela_fg);
+        if (VelaNpu.fg(c, titleId)) return VelaNpu.fgLabel(titleId);
         int t = target(c, titleId);
         return t > 0 ? Tx.s(R.string.game_lsfg_on_target, t) : Tx.s(R.string.home_on_multiplier, multiplier(c, titleId));
     }
@@ -197,7 +197,7 @@ final class Lsfg {
         for (int i = 0; i < mv.length; i++) ml[i] = mv[i] + "x";
         if (VelaNpu.fgGame(titleId)) {
             CheckBox npu = new CheckBox(c);
-            npu.setText(Tx.s(R.string.vela_fg));
+            npu.setText(VelaNpu.fgLabel(titleId));
             npu.setChecked(VelaNpu.fg(c, titleId));
             npu.setOnCheckedChangeListener((button, enabled) -> {
                 prefs(c).edit().putBoolean(key("vela_fg", titleId), enabled).commit();

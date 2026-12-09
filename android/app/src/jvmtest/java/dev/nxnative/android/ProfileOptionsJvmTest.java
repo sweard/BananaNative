@@ -81,6 +81,19 @@ public final class ProfileOptionsJvmTest {
         Profile pOld = Profile.parse(oldLine).get(0);
         check(pOld.options.isEmpty(), "old line has empty options");
 
+        check(pOld.offersVelaFg() && pOld.velaFg.isEmpty(), "NVN profile offers trial interpolation");
+        String[] fields = new String[34];
+        java.util.Arrays.fill(fields, "");
+        fields[0] = pOld.titleId;
+        fields[2] = "0";
+        check(!Profile.parse(String.join("\t", fields)).get(0).offersVelaFg(), "no NVN shader evidence");
+        fields[33] = "1";
+        Profile tested = Profile.parse(String.join("\t", fields)).get(0);
+        check(tested.offersVelaFg() && tested.velaFg.equals("1"), "tested profile explicitly enabled");
+        fields[2] = "10";
+        fields[33] = "0";
+        check(!Profile.parse(String.join("\t", fields)).get(0).offersVelaFg(), "disabled NVN profile");
+
         // Profile.hasFixupMarker & isSupported
         check(!Profile.hasFixupMarker(null, "OOT_PATCHES"), "hasFixupMarker null");
         check(!Profile.hasFixupMarker(null, null), "hasFixupMarker null marker");

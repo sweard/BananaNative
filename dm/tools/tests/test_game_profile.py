@@ -309,6 +309,13 @@ class FrameGen(unittest.TestCase):   # the fg_* rows (the motion-vector frame ge
             r = subprocess.run([sys.executable, str(GAME), 'header', ID, str(out)], env={**os.environ, 'DM_GAMES_DIR': d}, capture_output=True, text=True)
             return r.returncode, (r.stderr + r.stdout).strip(), out.read_text() if out.exists() else ''
 
+    def test_vela_selection(self):
+        for rows, enabled in (('', 1), ('vela_fg\t1\n', 1), ('vela_fg\t0\n', 0)):
+            rc, message, h = self.text(rows)
+            self.assertEqual(rc, 0, message)
+            self.assertIn(f'#define DM_GAME_VELA_FG {enabled}\n', h)
+        self.assertNotEqual(self.text('vela_fg\t2\n')[0], 0)
+
     def test_none_no_lines(self):
         rc, out, h = self.text('')
         self.assertEqual((rc, out), (0, ''))
