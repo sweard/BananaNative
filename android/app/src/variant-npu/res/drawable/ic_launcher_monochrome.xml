@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Leave the badge lettering clear when a launcher tints both layers the same color. -->
+    <item>
+        <inset android:drawable="@drawable/ic_banana_happy_mono"
+            android:insetLeft="6%" android:insetRight="15%" android:insetTop="2%" android:insetBottom="20%" />
+    </item>
+    <item android:drawable="@drawable/ic_launcher_badge_mono" />
+</layer-list>

@@ -326,7 +326,7 @@ android {
         }
     }
     buildFeatures { buildConfig true }
-    // The icon's variant badge: a "T" dot on the test app, none on the play app (res/drawable/ic_launcher_badge*.xml)
+    // Vela test builds use the NPU badge. Standard test builds use T.
     sourceSets {
         main {
             res.srcDirs += nxPlay || nxLive ? 'src/variant-play/res' : 'src/variant-test/res'
@@ -339,6 +339,10 @@ android {
         // The service and its permissions, merged over the main manifest (a build type's manifest is an overlay)
         release { manifest.srcFile 'src/ondevice/AndroidManifest.xml' }
         debug { manifest.srcFile 'src/ondevice/AndroidManifest.xml' }
+        if (velaStage && !nxPlay && !nxLive) {
+            debug.res.srcDirs += 'src/variant-npu/res'
+            release.res.srcDirs += 'src/variant-npu/res'
+        }
     }
     signingConfigs {
         if (nxLive) live { storeFile file(signStore); storePassword signPass; keyAlias signAlias; keyPassword signPass }
