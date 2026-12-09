@@ -1,0 +1,21 @@
+.github/README.md
+  s_618630359ade92::t_741c7879edcc76 1-14
+README.md
+  s_618630359ade92::t_741c7879edcc76 1-14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2f24a7e99a2a23ce8f0cdbbe3ca5ff059763ac97",
+  "prompts": {},
+  "sessions": {
+    "s_618630359ade92": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25964-d05a-7dd0-8ca4-bae08262aefc",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
