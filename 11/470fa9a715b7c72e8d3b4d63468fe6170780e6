@@ -1,0 +1,62 @@
+dm/gfx/vk_android/vela/framegen.inc
+  s_20487d6feddfa3::t_8b4bec265cc788 82,230-241,251,297
+dm/gfx/vk_android/vela/tensor_tile.comp
+  s_20487d6feddfa3::t_8b4bec265cc788 1-9,11-15,17-27
+  s_20487d6feddfa3::t_a03bfa9e318e4e 10,16
+scripts/build_vela_android.py
+  s_20487d6feddfa3::t_85708b37ac2cfd 16,42,44-58
+  s_20487d6feddfa3::t_3a546c24085d3f 43
+dm/gfx/vk_android/vka_exec.c
+  s_618630359ade92::t_fc8dc42bb1b607 1511,1536
+  s_44c55bb74b8fcf::t_083e9950517cdd 1529-1532,1549,1555-1557
+dm/host/tests/t_render_cfg.c
+  s_618630359ade92::t_c8735360ccba11 188,190,207
+dm/gfx/vk_android/vela/vela.h
+  s_20487d6feddfa3::t_8b4bec265cc788 15,25-27
+dm/gfx/vk_android/vela/tensor_tiles.inc
+  s_618630359ade92::t_f57382d4cf23cf 1-4,6-56,58-63,66,71,73-76,78-80,82-87
+  s_20487d6feddfa3::t_1ba5a50ceb6933 5,57,64-65,67-70,72,77,81
+dm/gfx/vk_android/vka_framegen.c
+  s_618630359ade92::t_fc8dc42bb1b607 356-357,379-393,395,403
+dm/host/hle_render.c
+  s_618630359ade92::t_fc8dc42bb1b607 44-46,161
+dm/gfx/vk_android/vela/provider.patch
+  s_20487d6feddfa3::t_85708b37ac2cfd 8,39,87
+dm/gfx/vk_android/vela/bridge.cpp
+  s_618630359ade92::t_e0d4d177803858 65,76-79,84,86-87,90-93,163-167,169-170,180-182,190,194,210,216-217,220,236,242,272,277-280,282-284,288,290-293,303-320,324-325,328-341,348,352-353,368-369
+  s_20487d6feddfa3::t_a109a7b0f83f7e 35-37,85,88-89,161-162,168,189,294-302,342,370,379
+dm/games/04007EF01F8AE000/README.md
+  s_618630359ade92::t_0690ff2969e89d 145-147
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "11470fa9a715b7c72e8d3b4d63468fe6170780e6",
+  "prompts": {},
+  "sessions": {
+    "s_20487d6feddfa3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a25964-d05a-7dd0-8ca4-bae08262aefc",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_44c55bb74b8fcf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a259a7-bd7b-7a60-af22-2d04800e0e64",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_618630359ade92": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25964-d05a-7dd0-8ca4-bae08262aefc",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
