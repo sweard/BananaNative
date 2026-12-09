@@ -5,6 +5,8 @@
 // until the shader side lands. Every transfer op is followed by a full memory barrier: correct, not fast
 #if defined(__ANDROID__)
 #include "vka.h"
+#include "vka_vela.h"
+#include "game_profile.h"
 #include "vka_hangparts.h"
 #include "../nvn/nvn_mtl.h"
 #include "../nvn/nvn_timestamp.h"
@@ -1506,6 +1508,53 @@ static void copy_t2t(const p_copy_t2t *c) {
     vka_barrier(g_cb);
 }
 
+// The local v81 model reconstructs to 1080p. The final copy preserves NVN alpha and the output view's encoding.
+static VkCommandBuffer vela_flush(VkFence done) {
+    VkCommandBuffer before = g_cb;
+    vka_part_split();
+    vka_enc_sync();
+    return g_cb != before && vka_submit_fence(VK_NULL_HANDLE, 0, done, 0) == VK_SUCCESS ? g_cb : VK_NULL_HANDLE;
+}
+
+static VelaImage vela_input(vka_img *im, VkFormat fmt, VkImageAspectFlags aspect, uint32_t w, uint32_t h) {
+    if (!im || im->w != w || im->h != h || im->samples != 1 || im->base || im->lvk ||
+        !(im->usage & VK_IMAGE_USAGE_SAMPLED_BIT) || !(im->aspect & aspect)) return (VelaImage){0};
+    if (!fmt) fmt = im->f.view ? im->f.view : im->f.vk;
+    VkImageView view = vka_view(im, fmt, VK_IMAGE_VIEW_TYPE_2D, aspect, 0, 1, 0, 1, NULL);
+    return (VelaImage){im->img, view, fmt, im->aspect, w, h};
+}
+
+static int vela_dlss(const p_dlss *o, vka_img *src, VkFormat fmt, vka_img *dst, int enc,
+                     int iw, int ih, int ow, int oh, int dx, int dy, uint32_t dl) {
+    static int failed;
+    if (!DM_GAME_DLSS_STANDIN || failed || !V.vela_sr || src == dst || ow != 1920 || oh != 1080 ||
+        iw > ow || ih > oh || o->base[DLSS_COLOR][0] || o->base[DLSS_COLOR][1] ||
+        o->base[DLSS_DEPTH][0] || o->base[DLSS_DEPTH][1] || o->base[DLSS_MOTION][0] || o->base[DLSS_MOTION][1] ||
+        !o->tex[DLSS_DEPTH] || !o->tex[DLSS_MOTION]) return 0;
+    VelaScene scene = {.frame = g_frame, .exposure = o->pre_exposure, .reset = o->reset};
+    scene.color = vela_input(src, fmt, VK_IMAGE_ASPECT_COLOR_BIT, iw, ih);
+    scene.depth = vela_input(vka_tex_get(o->tex[DLSS_DEPTH], g_cb), 0, VK_IMAGE_ASPECT_DEPTH_BIT, iw, ih);
+    scene.motion = vela_input(vka_tex_get(o->tex[DLSS_MOTION], g_cb), 0, VK_IMAGE_ASPECT_COLOR_BIT, iw, ih);
+    if (!scene.color.view || !scene.depth.view || !scene.motion.view || !vka_dlss_ready()) return 0;
+    const vka_vela_api *api = vka_vela_get();
+    if (!api) return 0;
+    memcpy(scene.jitter, o->jitter, sizeof scene.jitter);
+    for (int i = 0; i < 2; ++i) scene.mv[i] = o->mv[i] ? o->mv[i] : 1.f;
+    vka_barrier(g_cb);
+    vka_enc_sync();
+    VkImageView result; double htp_ms;
+    if (!api->upscale(&scene, &g_cb, vela_flush, &result, &htp_ms)) {
+        failed = 1;
+        VRED("FSR 4 HTP failed; using FSR 3.1");
+        return 0;
+    }
+    vka_compute_push_invalidate();
+    static unsigned count;
+    if (!(count++ % 120)) VLOG("FSR 4 HTP: %dx%d to %dx%d, graph %.2f ms", iw, ih, ow, oh, htp_ms);
+    return vka_dlss_scale_alpha(g_cb, result, 0, 0, ow, oh, ow, oh, scene.color.view, o->jitter[0], o->jitter[1],
+                                iw, ih, iw, ih, dst, dl, dx, dy, ow, oh, enc);
+}
+
 // NVN2's DLSS (OP_DLSS, hle_nvn.c "NVN2's DLSS"): the network has no Vulkan counterpart, so the replay writes the output texture itself, so the game's post chain reads a
 // picture (Fire Emblem Fortune's Weave's 3D was black with the evaluation dropped). DM_VK_DLSS (live) picks how: 4 = FSR 3.1 (vka_fsr3.c), 3 = Snapdragon GSR2 3-pass (the default), 2 = FSR 1 with
 // the jitter taken out, both in vka_dlss.c; 1 = a bilinear blit of the input subrectangle to the output size (also what 2 and 3 fall back to); 0 leaves the output unwritten (A/B).
@@ -1549,6 +1598,11 @@ static void dlss_eval(const p_dlss *o) {
             VLOG("DLSS stand-in: colour NVN format %#x (VkFormat %d, %s), output NVN format %#x (VkFormat %d, %s), flags %#x (%s, auto exposure %s), pre-exposure %.3f",
                  ct->d.format, s->f.vk, in_srgb ? "sRGB: read decoded" : "linear", ot->d.format, d->f.vk, enc ? "sRGB: written encoded" : "linear", o->flags,
                  o->flags & 1 ? "HDR" : "LDR", o->flags & 0x40 ? "on" : "off", o->pre_exposure); }
+    }
+    if (mode == 5) {
+        if (vela_dlss(o, s, sfmt, d, enc, iw, ih, ow, oh, dx, dy, dl)) { vka_img_written(d); g_stat_ops++; return; }
+        VRED_ONCE("FSR 4 NPU unavailable for this evaluation; using FSR 3.1");
+        mode = 4;
     }
     if (mode == 4) {   // FSR 3.1 (vka_fsr3.c): its inputs as a copy record's rectangles; FSR 1 / bilinear when it cannot run
         p_dlss_t2t f = {0};

@@ -11,6 +11,8 @@ static _Atomic uint32_t g_pub_base, g_pub_out, g_pub_ft;   // published: fps x 1
 static _Atomic uint64_t g_pub_t;                          // when they were published (now_ns)
 static _Atomic int g_fg_state, g_fg_mult;                 // frame generation: 0 off, 1 generating, 2 on but not generating (warming up, paced out), -1 unavailable; frames per game frame
 
+static _Atomic int g_npu_fg;
+void vka_fps_npu_fg(int selected) { atomic_store(&g_npu_fg, selected); }
 void vka_fps_fg(int state, int mult) { atomic_store(&g_fg_state, state); atomic_store(&g_fg_mult, mult); }
 
 void vka_fps_note(int shown, int generated) {
@@ -48,7 +50,7 @@ static float gpu_ms(void) {
 }
 
 int nxhost_fps(float *out, int n) {
-    float v[6];
+    float v[7];
     uint64_t t = atomic_load(&g_pub_t);
     int fresh = t && now_ns() - t < 2500000000ull;   // no present for 2.5 s (a load, the app in the background): nothing to show
     v[0] = fresh ? atomic_load(&g_pub_base) / 100.0f : 0;
@@ -57,7 +59,8 @@ int nxhost_fps(float *out, int n) {
     v[3] = (float)atomic_load(&g_fg_state);
     v[4] = (float)atomic_load(&g_fg_mult);
     v[5] = fresh && n > 5 ? gpu_ms() : -1;
-    for (int i = 0; i < n && i < 6; i++) out[i] = v[i];
+    v[6] = atomic_load(&g_npu_fg);
+    for (int i = 0; i < n && i < 7; i++) out[i] = v[i];
     return fresh;
 }
 #endif

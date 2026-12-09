@@ -1512,4 +1512,6 @@
     <string name="prepare_survey_running">正在读取游戏文件…</string>
     <string name="prepare_tool_stalled">准备工具已停止推进。</string>
     <string name="prepare_step_log_detail">详情请参阅该步骤的日志。</string>
+    <string name="vela_fg">Vela NPU 2× 插帧（MLFI）</string>
+    <string name="vela_sr">FSR 4 超分（NPU）</string>
 </resources>

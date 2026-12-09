@@ -63,6 +63,7 @@ Keyboard in a window: J K U I are A B X Y, WASD the left stick, Shift + arrows t
 
 ## Found on this game
 
+- [Frame generation's pacing fed on its own present backlog](../../../docs/reference/frame-rate.md#frame-generations-pacing-fed-on-its-own-present-backlog-android) with fixed 2× NPU interpolation during a camera pan.
 - [The Switch 2's order inside a GOB](../../../docs/reference/nvn-objects.md#the-switch-2s-order-inside-a-gob): its native SDK 22.2.0 driver confirms the owning-device layout flag; its main initializes device flags `0x400` (offline evidence, not a gameplay retest).
 - [Scaled shared memory addresses](../../../docs/reference/shaders.md#scaled-shared-memory-addresses) and IMAD.HI adds a register pair, and IMAD.X its carry: the dark map.
 - Pending clears land before a compute dispatch: battles and scene changes blown white.
@@ -132,6 +133,16 @@ With `dlss_standin 1` the launcher's Upscaler row (a game's ⋯ Manage › Game 
 | Temporal sharpness (GSR 2) / FSR sharpness (FSR 1) | Off, 5, 10 … 30 | 15 | `DM_VK_DLSS_SHARP` (the host takes 0..100) |
 
 The stand-in's output then reaches the screen through the present's own scaling, which the game's **Screen scaling** row picks (Nearest neighbor, Bilinear, Bicubic, FSR 1, SGSR 1, Device: `DM_VK_PRESENT_SCALE`, [the present's scaling](../../../docs/reference/frame-rate.md#the-presents-scaling-of-the-window-to-the-screen-one-pass-or-the-displays-own-scaler)); unset, it follows the main screen's (or an earlier per-game) Upscaler choice: SGSR 1 (the default) gives SGSR 1 (`DM_VK_PRESENT_SCALE=sgsr1`; FSR 1 until the present had an SGSR 1 pass), FSR 1 FSR 1 (`DM_VK_FSR=1`), Bilinear and Native bilinear, Nearest neighbor nearest (`DM_VK_PRESENT_NEAREST=1`); no `DM_VK_NDSR` line is sent for the game. On the OnePlus Pad 3 the present scales 2048x1152 to 3392x1908 on every image, generated frames included; FSR 1 there costs about 21 M operations and 94 MB per image against about 6.5 M and 26 MB for Bicubic or SGSR 1 and a 2048x1152 copy for Device (estimates); measured with frame generation on, Device saves 3.1 ± 0.4 W against FSR 1, and SGSR 1 a few watts too. Every one is read live (the stand-in's at every evaluation, the screen's at every present), so the panel changes the picture at once. The tune's other fields have diagnostic levers (`DM_VK_GSR2_VREJ`, `_VLO`, `_VK`, `_SFCAP`, `_MVNEAR`, `_BOXMOTW`, `_BSMOV`; `docs/env_switches.tsv`).
+
+### Local Android NPU test
+
+The optional SM8850 / HTP v81 test build offers FSR 4 for this game's `dlss_standin 1` and MLFI 2× through its separate `vela_fg 1` profile key. Enabling interpolation is a player setting. On an OPPO PMA110 with Turnip v27.0.0-R3, the 960×540 to 1920×1080 FSR 4 path reached the 30 fps game target in the hub, with a median HTP graph time of 11.9 ms.
+
+**Resolved (NPU presentation timing).** In the original camera pan the panel ran at 60.3 Hz for FSR 3.1 + MLFI (16–17 game fps) and 120.6 Hz for FSR 4 + MLFI (30 fps). FSR 3.1 + LSFG also reached 30 game / 60 submitted fps at 120.6 Hz. Repeating the 34-second pan from the same save, FSR 3.1 + MLFI on the old build also reached 30 game fps at 120.6 Hz. At 60.3 Hz, alternating the NPU presentation policy within the same process took FSR 3.1 from 30.1 to 19.9 and back to 30.0 game fps. MLFI inference stayed at 9.7 ms.
+
+In six consecutive runs (the test build still logged each generated presentation) at 60.3 Hz with the fixed policy, FSR 3.1 + MLFI averaged 29.3–29.5 game fps per run and FSR 4 + MLFI 27.8–28.1. At a median GPU busy time of 21–22 ms, SurfaceFlinger showed 49–52 distinct presentations per second for the former and about 28 for the latter. The compositor assigned multiple submitted images the same presentation timestamp. Game and submission rates alone therefore overstate screen delivery in these conditions.
+
+Four runs of the final build with per-frame diagnostics removed started below 38 °C skin and 40 °C battery temperature. During the pan, FSR 3.1 + MLFI reached 30.0 game fps and 60.0 distinct presentations per second. FSR 4 + MLFI reached 30.0 and 59.8–59.9 respectively.
 
 ### AV1 movies on dav1d
 

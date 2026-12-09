@@ -1,0 +1,40 @@
+#pragma once
+#include <vulkan/vulkan.h>
+
+typedef VkCommandBuffer (*VelaFlush)(VkFence);
+typedef VkResult (*VelaFgSubmit)(VkCommandBuffer, VkFence);
+typedef struct {
+    VkImage image;
+    VkImageView view;
+    VkFormat format;
+    VkImageAspectFlags aspect;
+    uint32_t width, height;
+} VelaImage;
+typedef struct {
+    VelaImage color, depth, motion;
+    float jitter[2], mv[2], exposure;
+    uint32_t reset;
+    uint64_t frame;
+} VelaScene;
+typedef struct {
+    VkImage source;
+    VkOffset3D crop[2];
+    uint64_t ticket;
+    int interpolate, concurrent;
+} VelaFgInput;
+typedef struct {
+    VkImage image;
+    VkImageView view;
+    double pack_ms, htp_queue_ms, htp_ms;
+    uint64_t htp_overlaps;
+    int busy;
+} VelaFgOutput;
+#ifdef __cplusplus
+extern "C" {
+#endif
+int vela_init(VkInstance, VkPhysicalDevice, VkDevice, uint32_t, PFN_vkGetInstanceProcAddr, PFN_vkGetDeviceProcAddr, const char *);
+int vela_upscale(const VelaScene *, VkCommandBuffer *, VelaFlush, VkImageView *, double *);
+int vela_interpolate(const VelaFgInput *, VelaFgSubmit, VelaFgOutput *);
+#ifdef __cplusplus
+}
+#endif

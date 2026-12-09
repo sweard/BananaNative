@@ -52,6 +52,8 @@ def commit = gitOut(['rev-parse', '--short=12', 'HEAD'])
 def branch = gitOut(['rev-parse', '--abbrev-ref', 'HEAD'])
 def dirty = gitOut(['status', '--porcelain', '--untracked-files=no']) ? '+dirty' : ''
 // Lossless Scaling frame generation (GPL-3.0-or-later, dm/gfx/vk_android/lsfg): in by default, which makes the APK GPL-3.0-or-later; -PnxLsfg=false builds without it (the packer's libdmsh_xlate.so is GPL-3.0-or-later too: android/NOTICE.md)
+def velaStage = providers.gradleProperty('nxVelaStage').getOrNull()
+if (velaStage && (nxLive || nxPlay)) throw new GradleException('The Vela stage is for local test builds')
 def nxLsfg = providers.gradleProperty('nxLsfg').getOrElse('true') != 'false'
 // Preparing the game on the phone (android/ONDEVICE.md): "+ Add game" on a dump without a usable pack offers Prepare, which runs PackService (a foreground service
 // in :pack) with the embedded packer: CPython 3.14 with the repository's tools, the translator (libdmsh_xlate.so) and SPIRV-Tools (libSPIRV-Tools-shared.so). Part of
@@ -283,6 +285,8 @@ android {
         buildConfigField 'String', 'NX_DIRTY', "\"${commit ? dirty : ''}\""
         buildConfigField 'String', 'NX_RELEASE_KIND', "\"${nxVersion.endsWith('-preview') ? 'preview' : nxReleaseKind}\""
         buildConfigField 'String', 'NX_MOVED_TO', "\"${nxMovedTo}\""
+        buildConfigField 'String', 'NX_VELA_FG_GAMES', '"' + nxGames.findAll { game -> tsvRows(game, 'vela_fg').any { row -> row.size() == 2 && row[1] == '1' } }.join(' ') + '"'
+        buildConfigField 'boolean', 'NX_VELA', "${velaStage != null}"
         buildConfigField 'boolean', 'NX_LSFG', "$nxLsfg"
         buildConfigField 'int', 'NX_MIN_SDK', "$nxMinSdk"
         // The play app and the release behave alike (saves/<id>, the user's build tag, no test switches); every other app is a test app
@@ -321,6 +325,10 @@ android {
         main {
             res.srcDirs += nxPlay || nxLive ? 'src/variant-play/res' : 'src/variant-test/res'
             java.srcDirs += 'src/ondevice/java'
+            if (velaStage) {
+                jniLibs.srcDirs += new File(velaStage, 'jniLibs')
+                assets.srcDirs += new File(velaStage, 'assets')
+            }
         }
         // The service and its permissions, merged over the main manifest (a build type's manifest is an overlay)
         release { manifest.srcFile 'src/ondevice/AndroidManifest.xml' }
@@ -341,7 +349,7 @@ android {
         cmake { path 'src/main/cpp/CMakeLists.txt'; version '3.22.1' }
     }
     packaging {
-        jniLibs { useLegacyPackaging false }   // stored uncompressed and 16 KB-aligned in the APK, mapped in place
+        jniLibs { useLegacyPackaging velaStage != null }   // stored uncompressed and 16 KB-aligned in the APK, mapped in place
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

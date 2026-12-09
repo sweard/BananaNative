@@ -8,6 +8,8 @@
 // nxhost_framegen_set (the launcher's in-game settings); DM_LSFG_QUALITY=1 the quality shader set instead of performance (nxhost_framegen_quality)
 #if defined(__ANDROID__)
 #include "vka.h"
+#include "vka_vela.h"
+#include "game_profile.h"
 #include "vka_fg_pace.h"
 #include "vk_android.h"
 #include <stdio.h>
@@ -345,6 +347,60 @@ static void fg_dump(unsigned k, uint64_t count, size_t ng) {
     if (mem) vk.vkFreeMemory(V.dev, mem, NULL);
 }
 
+static VkResult vela_fg_submit(VkCommandBuffer cb, VkFence fence) {
+    return vka_submit_fence(cb, 0, fence, 0);
+}
+
+static int vela_fg(uint64_t serial, const int *crop, double period, uint64_t fence, vka_img **gen,
+                   double *hold, double *out_period, double game_t) {
+    static vka_img output;
+    static uint64_t ticket;
+    static double last;
+    static int failed;
+    extern VkResult vka_tl_wait(VkSemaphore, uint64_t, uint64_t);
+    if (!V.vela_fg || failed) {
+        atomic_store(&g_state, -1); vka_fps_fg(-1, 1); reason("%s", "Vela NPU unavailable"); return 0;
+    }
+    const vka_vela_api *api = vka_vela_get();
+    if (!api) { failed = 1; atomic_store(&g_state, -1); vka_fps_fg(-1, 1); reason("%s", "Vela HTP unavailable"); return 0; }
+    if (fence && vka_tl_wait(V.tl, fence, vka_hang_ns()) != VK_SUCCESS) return 0;
+    vka_img *im = vka_tex_acquire(serial);
+    if (!im) return 0;
+    int x = crop ? crop[0] : 0, y = crop ? crop[1] : 0;
+    int w = crop && crop[2] > 0 ? crop[2] : (int)im->w, h = crop && crop[3] > 0 ? crop[3] : (int)im->h;
+    VkFormatProperties props;
+    vk.vkGetPhysicalDeviceFormatProperties(V.pd, im->f.vk, &props);
+    if (im->aspect != VK_IMAGE_ASPECT_COLOR_BIT || im->samples != 1 || !im->inited || im->f.kind ||
+        !(im->usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) || !(props.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_SRC_BIT) ||
+        x < 0 || y < 0 || w <= 0 || h <= 0 || w > (int)im->w-x || h > (int)im->h-y) {
+        last=0; vka_tex_drop(im); return 0;
+    }
+    double interval = game_t-last;
+    VelaFgInput input = {im->img, {{x,y,0},{x+w,y+h,1}}, ++ticket, last > 0 && interval > 0 && interval < 0.125, 0};
+    last = game_t;
+    VelaFgOutput out = {0};
+    int ok = api->interpolate(&input, vela_fg_submit, &out);
+    vka_tex_drop(im);
+    if (!ok) { failed=1; atomic_store(&g_state, -1); vka_fps_fg(-1, 1); reason("%s", "MLFI graph failed"); return 0; }
+    *out_period = period/2;
+    if (!out.image) { atomic_store(&g_state, 2); reason("%s", "waiting for adjacent frames"); vka_fps_fg(2, 1); return 0; }
+    if (!output.img) {
+        output.img = out.image; output.refs = 1; output.inited = output.gpu_owned = 1;
+        output.f = (vka_fmt){VK_FORMAT_R8G8B8A8_UNORM,VK_FORMAT_R8G8B8A8_UNORM,0,0,4,1,1};
+        output.w = output.d.width = 1920; output.h = output.d.height = 1080;
+        output.depth = output.layers = output.levels = output.samples = 1;
+        output.d.target = NVN_TEXTURE_TARGET_2D; output.aspect = VK_IMAGE_ASPECT_COLOR_BIT;
+        output.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    }
+    gen[0] = &output;
+    // Use the requested 2x cadence for both images. The observed interval includes FIFO waits
+    // caused by our previous desiredPresentTime. Feeding it back extends those same waits.
+    *hold = *out_period;
+    atomic_store(&g_state, 1); reason("%s", "Vela NPU 2x"); vka_fps_fg(1, 2);
+    if (!(ticket % 120) || ticket==2) VLOG("MLFI HTP 2x: pack %.2f ms, graph %.2f ms", out.pack_ms, out.htp_ms);
+    return 1;
+}
+
 int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence, int format, vka_img **gen, double *hold, double *out_period, double game_t, double acquire_wait, double game_wait) {
     settings_init();
     *hold = 0; *out_period = 0;
@@ -358,12 +414,16 @@ int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence
         vka_fps_fg(F.state < 0 ? -1 : 0, 1);
         return 0;
     }
-    if (!load()) { vka_fps_fg(-1, 1); return 0; }
     // The game's frame period is never shorter than the host's frame limit allows (hle_fpslock.c): a game that asks for interval 1 (16.7 ms) but is held to 30 fps has two
     // refreshes of a 60 Hz panel a frame, room for one generated frame, and its output rate is 60, not 120. Donkey Kong Bananza's presents ride the host's tick
     // (DM_PRESENT_INTERVAL=display, 8.3 ms at 120 Hz) whatever its limit
     int nxhost_fps_limit_get(void) __attribute__((weak)), nxhost_fps_decoupled(void) __attribute__((weak));
     { int lim = &nxhost_fps_limit_get ? nxhost_fps_limit_get() : 0; if (lim > 0 && period < 1.0 / lim) period = 1.0 / lim; }
+    int npu = DM_GAME_VELA_FG && VKA_ENV("DM_VELA_FG", 0);
+    vka_fps_npu_fg(npu);
+    if (npu)
+        return vela_fg(serial, crop, period, fence, gen, hold, out_period, game_t);
+    if (!load()) { vka_fps_fg(-1, 1); return 0; }
     // The window's frame rate: a shorter output period at once, a longer one only after it held for 2 s. DKB switches its own present interval between 1 and 2 (60 and
     // 30 fps) many times a minute, and each switch would change the panel's mode (120 <-> 60 Hz); the generated frames are paced by hold, not by the panel's rate
     double want = target > 0 ? 1.0 / target : period / (mult < 2 ? 2 : mult > 4 ? 4 : mult), tnow = mono_s();
