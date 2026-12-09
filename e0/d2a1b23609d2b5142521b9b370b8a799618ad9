@@ -1,0 +1,123 @@
+dm/gfx/vk_android/vela/vk_functions.inc
+  s_618630359ade92::t_7319dbf02f8f03 1-71
+android/app/src/main/java/dev/nxnative/android/DlssTune.java
+  s_618630359ade92::t_90ee1a2001169c 70-71
+android/app/src/main/res/values-zh-rCN/strings.xml
+  s_20487d6feddfa3::t_887d4e2b46512d 1515-1516
+android/app/src/jvmtest/java/dev/nxnative/android/PanelJvmTest.java
+  s_20487d6feddfa3::t_434d19365b68cc 33-34
+  s_618630359ade92::t_1279d640abe0a3 31
+android/app/src/main/java/dev/nxnative/android/GameUpscaler.java
+  s_618630359ade92::t_90ee1a2001169c 75,79,183
+android/app/src/main/AndroidManifest.xml
+  s_618630359ade92::t_90ee1a2001169c 32
+android/app/src/main/java/dev/nxnative/android/GameActivity.java
+  s_618630359ade92::t_90ee1a2001169c 709
+dm/gfx/vk_android/vka_fps.c
+  s_618630359ade92::t_6ae779b87bace1 14-15,53,62-63
+android/app/src/main/java/dev/nxnative/android/VelaNpu.java
+  s_20487d6feddfa3::t_c5f08962a0a92f 1-17,19-62
+  s_20487d6feddfa3::t_887d4e2b46512d 18
+docs/agents/game-patches.md
+  s_20487d6feddfa3::t_c75c94d9ba2718 1175,1184
+android/app/src/main/java/dev/nxnative/android/Lsfg.java
+  s_618630359ade92::t_90ee1a2001169c 59,84,227
+  s_20487d6feddfa3::t_887d4e2b46512d 175,185,190,204-205
+  s_20487d6feddfa3::t_c5f08962a0a92f 198-203,206-211
+dm/gfx/vk_android/vka_dev.c
+  s_618630359ade92::t_1279d640abe0a3 186-188,193-197,264-265,269,286,288
+  s_20487d6feddfa3::t_c5f08962a0a92f 167,183-185,189-192,263,287,289
+dm/gfx/vk_android/vka_ctl.c
+  s_20487d6feddfa3::t_887d4e2b46512d 72
+android/app/src/main/java/dev/nxnative/android/Overlay.java
+  s_618630359ade92::t_6ae779b87bace1 101,230-231
+android/app/src/main/java/dev/nxnative/android/Prefs.java
+  s_618630359ade92::t_90ee1a2001169c 427
+android/app/build.gradle
+  s_618630359ade92::t_90ee1a2001169c 55-56,289,328-331,352
+  s_20487d6feddfa3::t_887d4e2b46512d 288
+dm/gfx/vk_android/vela/framegen.inc
+  s_20487d6feddfa3::t_b8a66f63d8e624 258
+  s_618630359ade92::t_7319dbf02f8f03 1-257,259-324
+dm/games/game.py
+  s_20487d6feddfa3::t_887d4e2b46512d 569
+  s_20487d6feddfa3::t_434d19365b68cc 570
+docs/reference/frame-rate.md
+  s_618630359ade92::t_f515da156ee071 568
+dm/tools/docs_patches.py
+  s_20487d6feddfa3::t_c75c94d9ba2718 141-142
+  s_20487d6feddfa3::t_4bdf205b6a6d39 143-144
+android/app/src/main/java/dev/nxnative/android/Recommend.java
+  s_618630359ade92::t_90ee1a2001169c 30
+dm/gfx/vk_android/vka_framegen.c
+  s_618630359ade92::t_6ae779b87bace1 362,365,384
+  s_20487d6feddfa3::t_b8a66f63d8e624 11-12,350-361,363-364,366-383,385-395,399-403
+  s_618630359ade92::t_093bf95f3a4d48 396-398,422-426
+android/app/src/main/cpp/nxlaunch.c
+  s_618630359ade92::t_6ae779b87bace1 515
+dm/gfx/vk_android/vela/bridge.cpp
+  s_20487d6feddfa3::t_ea07208ceed47e 275-354
+  s_618630359ade92::t_7319dbf02f8f03 1-149,151-274
+  s_618630359ade92::t_90ee1a2001169c 150
+android/app/src/main/res/values/strings.xml
+  s_618630359ade92::t_90ee1a2001169c 1610-1611
+android/app/src/main/java/dev/nxnative/android/GameSettings.java
+  s_618630359ade92::t_90ee1a2001169c 384,1166
+dm/gfx/vk_android/vka_exec.c
+  s_20487d6feddfa3::t_b8a66f63d8e624 8-9,1511-1557,1602-1606
+dm/games/04007EF01F8AE000/README.md
+  s_618630359ade92::t_6e015872b2ac84 66,139-142
+  s_618630359ade92::t_8118c1e2e8b947 137-138,144
+  s_618630359ade92::t_49461d5333501b 143
+  s_20487d6feddfa3::t_0c1aae38674889 145-146
+dm/gfx/vk_android/vka_vela.h
+  s_20487d6feddfa3::t_b8a66f63d8e624 1-7
+dm/games/04007EF01F8AE000/game.tsv
+  s_20487d6feddfa3::t_887d4e2b46512d 37
+dm/gfx/vk_android/vka.h
+  s_618630359ade92::t_6ae779b87bace1 715
+  s_20487d6feddfa3::t_c5f08962a0a92f 103
+dm/gfx/vk_android/vka_vela.c
+  s_20487d6feddfa3::t_b8a66f63d8e624 1-27
+docs/env_switches.tsv
+  s_20487d6feddfa3::t_887d4e2b46512d 566
+  s_20487d6feddfa3::t_eed7c63869a59a 530-531
+dm/gfx/vk_android/vela/vela.h
+  s_20487d6feddfa3::t_ea07208ceed47e 1-40
+dm/games/README.md
+  s_20487d6feddfa3::t_537f63013225c5 342
+dm/gfx/vk_android/vela/PROVIDER-GPL-3.0.txt
+  s_618630359ade92::t_9d53e170ffc608 1-674
+dm/gfx/vk_android/vela/provider-files.tsv
+  s_618630359ade92::t_729c8039df8cc5 1-39
+dm/gfx/vk_android/vela/provider.patch
+  s_618630359ade92::t_fa000cf01c5d58 1-206
+docs/advanced_settings.tsv
+  s_20487d6feddfa3::t_dad1e8a4132499 531-532
+scripts/build_vela_android.py
+  s_618630359ade92::t_608393724f6d57 1-47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e0d2a1b23609d2b5142521b9b370b8a799618ad9",
+  "prompts": {},
+  "sessions": {
+    "s_20487d6feddfa3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a25964-d05a-7dd0-8ca4-bae08262aefc",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_618630359ade92": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25964-d05a-7dd0-8ca4-bae08262aefc",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
