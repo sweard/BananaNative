@@ -1,0 +1,24 @@
+dm/gfx/nvn/dmsh_chain_vk.h
+  s_618630359ade92::t_2b8246426dac5d 4
+  s_618630359ade92::t_eab4ec18e76e75 5
+dm/gfx/nvn/dmsh_chain.h
+  s_618630359ade92::t_2b8246426dac5d 3
+dm/gfx/tools/dmsh_chain.lock
+  s_618630359ade92::t_d27f7d75413149 2-5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c1e8da4f68f1527a9ab964f0430e56fc84ae8f77",
+  "prompts": {},
+  "sessions": {
+    "s_618630359ade92": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25964-d05a-7dd0-8ca4-bae08262aefc",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
