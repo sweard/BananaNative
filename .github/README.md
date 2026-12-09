@@ -2,7 +2,7 @@
 
 **[Download the X9U-tested Banana Native NPU APK](https://github.com/sweard/BananaNative/releases/download/npu-x9u-a205e244/banana-native-npu-a205e244-x9u.apk)** · [Release notes and SHA-256](https://github.com/sweard/BananaNative/releases/tag/npu-x9u-a205e244)
 
-This fork of Banana Native adds optional NPU upscaling and frame generation for Android phones with the Snapdragon 8 Elite Gen 5 (SM8850, HTP v81). [Forgejo upstream](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative)
+This fork adapts Vela’s FSR 4 upscaling and 2× NPU frame generation for Banana Native on Snapdragon 8 Elite Gen 5 Android phones (SM8850, HTP v81). [Vela on GitHub](https://github.com/zrprod9-cmyk/vela) · [Banana Native upstream on Forgejo](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative)
 
 - **FSR 4 NPU upscaling.** Games with `dlss_standin 1` in their profile offer **FSR 4 (NPU)** in the upscaler menu. It uses the same output resolutions and five quality presets as FSR 3.1, from Native to Ultra performance.
 - **NPU 2× frame generation.** Enable frame generation in the game's settings and select **Vela NPU 2× (MLFI)**. It generates the intermediate frame at the selected output resolution. *Fire Emblem Fortune's Weave* is marked as tested (`vela_fg 1`). Other profiles with NVN shaders offer it as experimental unless they set `vela_fg 0`.
