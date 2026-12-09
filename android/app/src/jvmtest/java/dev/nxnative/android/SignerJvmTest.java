@@ -19,9 +19,9 @@ public final class SignerJvmTest {
         switch (a[0]) {
             case "sha256": System.out.println("sha256 " + Signer.sha256(Files.readAllBytes(Paths.get(a[1])))); break;
             case "tag": System.out.println("tag " + Signer.tag(a[1], a[2].equals("1"), rest)); break;
-            case "build": {   // build <play 0|1> <versionName> <commit> <dirty|-> <branch>: "build <buildId>|<buildTag>"
+            case "build": {   // build <play 0|1> <versionName> <commit> <dirty|-> <branch> <appName>: "build <buildId>|<buildTag>"
                 String id = Signer.buildId(a[1].equals("1"), a[2], a[3], a[4].equals("-") ? "" : a[4], a[5]);
-                System.out.println("build " + id + "|" + Signer.buildTag(a[1].equals("1"), id));
+                System.out.println("build " + id + "|" + Signer.buildTag(a[6], a[1].equals("1"), id));
                 break;
             }
             case "id":System.out.println("id " + Signer.shortId(java.util.Arrays.copyOfRange(a, 1, a.length))); break;
