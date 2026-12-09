@@ -1,0 +1,27 @@
+dm/tools/tests/test_android_signer.py
+  s_618630359ade92::t_60541e55f6b969 54,56-61
+android/app/src/jvmtest/java/dev/nxnative/android/SignerJvmTest.java
+  s_618630359ade92::t_d8bcda4d68d5be 22,24
+android/app/src/main/java/dev/nxnative/android/Signer.java
+  s_618630359ade92::t_d8bcda4d68d5be 64-65
+android/app/build.gradle
+  s_618630359ade92::t_d8bcda4d68d5be 280
+android/app/src/main/java/dev/nxnative/android/Prefs.java
+  s_618630359ade92::t_d8bcda4d68d5be 775-778
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a205e244a05bea9ced7bbabffd0121e5b118f6b7",
+  "prompts": {},
+  "sessions": {
+    "s_618630359ade92": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25964-d05a-7dd0-8ca4-bae08262aefc",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
