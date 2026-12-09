@@ -1,5 +1,7 @@
 # Banana Native NPU
 
+**[Download the X9U-tested Banana Native NPU APK](https://github.com/sweard/BananaNative/releases/download/npu-x9u-a205e244/banana-native-npu-a205e244-x9u.apk)** · [Release notes and SHA-256](https://github.com/sweard/BananaNative/releases/tag/npu-x9u-a205e244)
+
 This fork of Banana Native adds optional NPU upscaling and frame generation for Android phones with the Snapdragon 8 Elite Gen 5 (SM8850, HTP v81). [Forgejo upstream](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative)
 
 - **FSR 4 NPU upscaling.** Games with `dlss_standin 1` in their profile offer **FSR 4 (NPU)** in the upscaler menu. It uses the same output resolutions and five quality presets as FSR 3.1, from Native to Ultra performance.
