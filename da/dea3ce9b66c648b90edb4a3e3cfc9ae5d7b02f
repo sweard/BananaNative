@@ -1,0 +1,45 @@
+dm/gfx/vk_android/vka_vela.h
+  s_618630359ade92::t_6ac910ddb9fcec 6
+dm/games/04007EF01F8AE000/README.md
+  s_618630359ade92::t_d34fb6a9dbb8c3 66
+  s_618630359ade92::t_7dfa2cd0a3f77b 148
+  s_618630359ade92::t_97ccb8d3a7dae5 149
+docs/agents/symptoms.md
+  s_20487d6feddfa3::t_816b639524151f 947
+docs/reference/rendering.md
+  s_618630359ade92::t_d34fb6a9dbb8c3 672-678
+dm/gfx/vk_android/vela/vela.h
+  s_618630359ade92::t_6ac910ddb9fcec 42-43
+dm/gfx/vk_android/vka_vela.c
+  s_618630359ade92::t_6ac910ddb9fcec 16
+dm/gfx/vk_android/vka_framegen.c
+  s_618630359ade92::t_6ef7a0529f3571 227,232,373-374,377-378,386-394,476
+  s_618630359ade92::t_6ac910ddb9fcec 355,375-376,395-405,421,456
+dm/gfx/vk_android/vela/framegen.inc
+  s_618630359ade92::t_68f82250fdf4f9 82,225-256,282,342,353,360-363
+  s_618630359ade92::t_2a50eedeea00a7 364
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "dadea3ce9b66c648b90edb4a3e3cfc9ae5d7b02f",
+  "prompts": {},
+  "sessions": {
+    "s_20487d6feddfa3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a25964-d05a-7dd0-8ca4-bae08262aefc",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_618630359ade92": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25964-d05a-7dd0-8ca4-bae08262aefc",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
