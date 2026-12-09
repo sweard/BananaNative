@@ -39,6 +39,8 @@ extern "C" {
 int vela_init(VkInstance, VkPhysicalDevice, VkDevice, uint32_t, PFN_vkGetInstanceProcAddr, PFN_vkGetDeviceProcAddr, const char *);
 int vela_upscale(const VelaScene *, VkCommandBuffer *, VelaFlush, VkImageView *, double *);
 int vela_interpolate(const VelaFgInput *, VelaFgSubmit, VelaFgOutput *);
+// A defined format reinterprets the crop's bytes in the window format before scaling.
+int vela_interpolate_format(const VelaFgInput *, VkFormat, VelaFgSubmit, VelaFgOutput *);
 #ifdef __cplusplus
 }
 #endif

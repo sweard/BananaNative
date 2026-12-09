@@ -224,11 +224,12 @@ static VkFormat raw_unorm_twin(VkFormat f) {   // as vka_present.c's
 // else VK_FORMAT_UNDEFINED. Fire Emblem Fortune's Weave's RGBA8 window textures can lie over its A2B10G10R10 target's image when that image is still alive at their first
 // use: a blit reads the image's format, the chain got the RGBA8 bits as 10:10:10:2, and every generated frame was blue/violet noise while the game's own frames were clean.
 // DM_VK_FG_OWNFMT=0 (live) blits in the image's format as before (A/B)
-static VkFormat own_fmt(const vka_img *im, int format) {
+static VkFormat own_fmt(const vka_img *im, int format, uint8_t *kind) {
     VkFormat own = raw_unorm_twin(im->f.vk); vka_fmt wf;
     if (!format || !VKA_ENV("DM_VK_FG_OWNFMT", 1) || !vka_fmt_of(format, &wf)) return VK_FORMAT_UNDEFINED;
     VkFormat w = raw_unorm_twin(wf.vk);
     if (w == own || !(vkfl_has(&im->fl, im->f.vk, w) || vkfl_has(&im->fl, im->f.vk, wf.vk))) return VK_FORMAT_UNDEFINED;
+    if (kind) *kind = wf.kind;
     return w;
 }
 
@@ -351,7 +352,7 @@ static VkResult vela_fg_submit(VkCommandBuffer cb, VkFence fence) {
     return vka_submit_fence(cb, 0, fence, 0);
 }
 
-static int vela_fg(uint64_t serial, const int *crop, double period, uint64_t fence, vka_img **gen,
+static int vela_fg(uint64_t serial, int format, const int *crop, double period, uint64_t fence, vka_img **gen,
                    double *hold, double *out_period, double game_t) {
     static vka_img *output;
     static VkImageView output_view;
@@ -369,10 +370,12 @@ static int vela_fg(uint64_t serial, const int *crop, double period, uint64_t fen
     if (!im) return 0;
     int x = crop ? crop[0] : 0, y = crop ? crop[1] : 0;
     int w = crop && crop[2] > 0 ? crop[2] : (int)im->w, h = crop && crop[3] > 0 ? crop[3] : (int)im->h;
-    VkFormatProperties props;
-    vk.vkGetPhysicalDeviceFormatProperties(V.pd, im->f.vk, &props);
-    if (im->aspect != VK_IMAGE_ASPECT_COLOR_BIT || im->samples != 1 || !im->inited || im->f.kind ||
-        !(im->usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) || !(props.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_SRC_BIT) ||
+    uint8_t kind = im->f.kind;
+    VkFormat read_fmt = own_fmt(im, format, &kind);
+    if (!read_fmt) read_fmt = raw_unorm_twin(im->f.vk);
+    VkFormat copy_fmt = read_fmt != im->f.vk ? read_fmt : VK_FORMAT_UNDEFINED;
+    if (im->aspect != VK_IMAGE_ASPECT_COLOR_BIT || im->samples != 1 || !im->inited || kind ||
+        !(im->usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) ||
         x < 0 || y < 0 || w <= 0 || h <= 0 || w > (int)im->w-x || h > (int)im->h-y) {
         last=0; vka_tex_drop(im); return 0;
     }
@@ -380,6 +383,26 @@ static int vela_fg(uint64_t serial, const int *crop, double period, uint64_t fen
     uint64_t extent = dm_render_output_extent ? dm_render_output_extent() : 0;
     VkExtent2D target = {extent ? (uint32_t)(extent >> 32) : (uint32_t)w,
                          extent ? (uint32_t)extent : (uint32_t)h};
+    VkFormatFeatureFlags needed = VK_FORMAT_FEATURE_BLIT_SRC_BIT;
+    if (copy_fmt) {
+        int direct = copy_fmt == VK_FORMAT_R8G8B8A8_UNORM && target.width == (uint32_t)w && target.height == (uint32_t)h;
+        needed = VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
+        if (!direct) needed |= VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
+    }
+    VkFormatProperties props;
+    vk.vkGetPhysicalDeviceFormatProperties(V.pd, read_fmt, &props);
+    if ((props.optimalTilingFeatures & needed) != needed) { last = 0; vka_tex_drop(im); return 0; }
+    if (copy_fmt) {
+        if (!api->interpolate_format) {
+            VRED_ONCE("MLFI: the staged Vela bridge lacks window-format input");
+            reason("%s", "Vela bridge lacks window-format input");
+            atomic_store(&g_state, -1); vka_fps_fg(-1, 1);
+            last = 0; vka_tex_drop(im); return 0;
+        }
+        static int told;
+        if (!told++) VLOG("MLFI: copy window pixels in VkFormat %d from image format %d, crop %dx%d -> %ux%u",
+                          read_fmt, im->f.vk, w, h, target.width, target.height);
+    }
     if (!output || output->w != target.width || output->h != target.height) {
         if (output) {
             vka_queue_idle();
@@ -395,7 +418,7 @@ static int vela_fg(uint64_t serial, const int *crop, double period, uint64_t fen
     VelaFgInput input = {im->img, {{x,y,0},{x+w,y+h,1}}, ++ticket, last > 0 && interval > 0 && interval < 0.125, 0, target, output->img, output_view};
     last = game_t;
     VelaFgOutput out = {0};
-    int ok = api->interpolate(&input, vela_fg_submit, &out);
+    int ok = copy_fmt ? api->interpolate_format(&input, copy_fmt, vela_fg_submit, &out) : api->interpolate(&input, vela_fg_submit, &out);
     vka_tex_drop(im);
     if (!ok) { failed=1; atomic_store(&g_state, -1); vka_fps_fg(-1, 1); reason("%s", "MLFI graph failed"); return 0; }
     *out_period = period/2;
@@ -430,7 +453,7 @@ int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence
     int npu = DM_GAME_VELA_FG && VKA_ENV("DM_VELA_FG", 0);
     vka_fps_npu_fg(npu);
     if (npu)
-        return vela_fg(serial, crop, period, fence, gen, hold, out_period, game_t);
+        return vela_fg(serial, format, crop, period, fence, gen, hold, out_period, game_t);
     if (!load()) { vka_fps_fg(-1, 1); return 0; }
     // The window's frame rate: a shorter output period at once, a longer one only after it held for 2 s. DKB switches its own present interval between 1 and 2 (60 and
     // 30 fps) many times a minute, and each switch would change the panel's mode (120 <-> 60 Hz); the generated frames are paced by hold, not by the panel's rate
@@ -450,7 +473,7 @@ int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence
     }
     // A window texture over an image of another format: copied bit for bit (both 32-bit formats, one sample) into the RGBA8 input (lsfg_chain.c LSFG_FORMAT), so the chain reads it in its own format.
     // Any other format has no such copy into the input: no frame generated
-    VkFormat wv = own_fmt(im, format);
+    VkFormat wv = own_fmt(im, format, NULL);
     if (wv && (wv != VK_FORMAT_R8G8B8A8_UNORM || !(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_TRANSFER_SRC_BIT) || !(im->usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT))) {
         VRED_ONCE("frame generation: window texture serial %llu (NVN format %#x, VkFormat %d) shares an image of VkFormat %d (owner serial %llu) and cannot be copied into the chain in its own format: not generating",
                   (unsigned long long)serial, format, wv, im->f.vk, (unsigned long long)im->serial);

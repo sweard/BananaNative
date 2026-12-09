@@ -669,6 +669,13 @@ The replay on Metal (`dm/gfx/nvn/nvn_mtl.m`) and the Vulkan and OpenGL layers. E
 - **Check:** `t_present_crop`: the window's crop wins, the layer crop is used without one, one larger than the texture is ignored, and a real `nvnQueuePresentTexture` queues the layer crop (that check fails with the old call). On an iPhone 15 Pro in handheld mode Link's Awakening's picture fills the screen's height.
 - **Found on:** [The Legend of Zelda: Link's Awakening](../../dm/games/01006BB00C6F0000/README.md#rendering) (1.1.0, handheld mode on the iPhone).
 
+### Window formats in NPU-generated frames on Android
+
+- **Symptom:** original game frames have normal colors, while alternating presentations show purple noise during NPU 2× interpolation.
+- **Cause:** a window texture can share storage with a render target of a different format. The present samples the window's view. A Vulkan image blit into NPU history decodes the backing image's format, which can interpret the same bits as different color channels. Blitting an sRGB backing image can also decode bytes the present reads as UNORM.
+- **Fix:** `vka_framegen.c` passes the window's effective format to the Vela bridge. `Framegen::copy_window` in `vela/framegen.inc` copies the crop's bytes directly into matching RGBA8 history. When conversion or scaling is needed, it copies into a reusable image of the window format and blits from that image to the selected output extent.
+- **Found on:** [Fire Emblem Fortune's Weave](../../dm/games/04007EF01F8AE000/README.md#found-on-this-game).
+
 ## Blend, depth and stencil
 
 ### Ten attachment records for eight colors and depth-stencil

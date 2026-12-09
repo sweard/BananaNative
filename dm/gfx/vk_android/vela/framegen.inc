@@ -79,7 +79,7 @@ struct Framegen {
     Qnn_GraphHandle_t graph{};
     Qnn_Tensor_t input{}, outputs[3]{};
     Runtime::Shared packed, flow_words, weights_words, cut_value;
-    Image history[2], flow, weights;
+    Image history[2], flow, weights, window_crop{};
     FgPass pack, decode_flow, decode_weights, warp;
     VkSampler sampler{};
     VkCommandPool pool{};
@@ -222,7 +222,38 @@ struct Framegen {
         pending=true;
     }
 
-    void record(const VelaFgInput &frame,VelaFgSubmit submit,VelaFgOutput &out) {
+    void copy_window(const VelaFgInput &frame,VkFormat copy_format,const Image &current) {
+        const VkImageSubresourceLayers color{VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};
+        VkImage src=frame.source;
+        VkImageLayout layout=VK_IMAGE_LAYOUT_GENERAL;
+        VkImageBlit blit{color,{frame.crop[0],frame.crop[1]},color,
+                         {{0,0,0},{int32_t(current.width),int32_t(current.height),1}}};
+        if(copy_format!=VK_FORMAT_UNDEFINED) {
+            const uint32_t w=uint32_t(frame.crop[1].x-frame.crop[0].x);
+            const uint32_t h=uint32_t(frame.crop[1].y-frame.crop[0].y);
+            VkImageCopy copy{color,frame.crop[0],color,{0,0,0},{w,h,1}};
+            // A blit decodes the backing format. Copy first so the bytes have the window's interpretation.
+            if(copy_format==fg_format && w==current.width && h==current.height) {
+                vkCmdCopyImage(cb,src,layout,current.image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&copy);
+                return;
+            }
+            if(window_crop.width!=w || window_crop.height!=h || window_crop.format!=copy_format) {
+                fsr4core::destroy_image(sr.dev,window_crop);
+                window_crop=fsr4core::create_image(sr.pd,sr.dev,w,h,copy_format,
+                    VK_IMAGE_USAGE_TRANSFER_SRC_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT|VK_IMAGE_USAGE_SAMPLED_BIT);
+            }
+            transition(window_crop,VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+            vkCmdCopyImage(cb,src,layout,window_crop.image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&copy);
+            layout=VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+            transition(window_crop,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,layout);
+            src=window_crop.image;
+            blit.srcOffsets[0]={0,0,0};
+            blit.srcOffsets[1]={int32_t(w),int32_t(h),1};
+        }
+        vkCmdBlitImage(cb,src,layout,current.image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&blit,VK_FILTER_NEAREST);
+    }
+
+    void record(const VelaFgInput &frame,VkFormat copy_format,VelaFgSubmit submit,VelaFgOutput &out) {
         const bool concurrent=frame.concurrent!=0;
         if(sr.htp_concurrent.exchange(concurrent)!=concurrent)
             log(concurrent ? "FSR4 frame generation: concurrent dispatch" : "FSR4 frame generation: serial dispatch");
@@ -248,8 +279,7 @@ struct Framegen {
         begin();
         sr.image_barrier(cb,frame.source,c,general,general);
         transition(current,VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-        VkImageBlit blit{{c,0,0,1},{frame.crop[0],frame.crop[1]},{c,0,0,1},{{0,0,0},{int32_t(fg_width),int32_t(fg_height),1}}};
-        vkCmdBlitImage(cb,frame.source,general,current.image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&blit,VK_FILTER_NEAREST);
+        copy_window(frame,copy_format,current);
         transition(current,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,read);
         if(pair) {
             const uint32_t extent[]{input_width,input_height};
@@ -309,7 +339,7 @@ struct Framegen {
 } // namespace
 
 extern "C" __attribute__((visibility("default")))
-int vela_interpolate(const VelaFgInput *input,VelaFgSubmit submit,VelaFgOutput *output) {
+int vela_interpolate_format(const VelaFgInput *input,VkFormat copy_format,VelaFgSubmit submit,VelaFgOutput *output) {
     static Framegen *fg;
     Runtime *active=runtime.load();
     if(!active) return 0;
@@ -320,10 +350,15 @@ int vela_interpolate(const VelaFgInput *input,VelaFgSubmit submit,VelaFgOutput *
             candidate->init(input->concurrent!=0);
             fg=candidate.release();
         }
-        fg->record(*input,submit,*output);
+        fg->record(*input,copy_format,submit,*output);
         return 1;
     } catch(const std::exception &error) {
         log(error.what());
         return 0;
     }
+}
+
+extern "C" __attribute__((visibility("default")))
+int vela_interpolate(const VelaFgInput *input,VelaFgSubmit submit,VelaFgOutput *output) {
+    return vela_interpolate_format(input,VK_FORMAT_UNDEFINED,submit,output);
 }

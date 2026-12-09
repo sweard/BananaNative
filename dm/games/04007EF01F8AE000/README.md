@@ -63,6 +63,7 @@ Keyboard in a window: J K U I are A B X Y, WASD the left stick, Shift + arrows t
 
 ## Found on this game
 
+- [Window formats in NPU-generated frames on Android](../../../docs/reference/rendering.md#window-formats-in-npu-generated-frames-on-android).
 - [Frame generation's pacing fed on its own present backlog](../../../docs/reference/frame-rate.md#frame-generations-pacing-fed-on-its-own-present-backlog-android) with fixed 2× NPU interpolation during a camera pan.
 - [The Switch 2's order inside a GOB](../../../docs/reference/nvn-objects.md#the-switch-2s-order-inside-a-gob): its native SDK 22.2.0 driver confirms the owning-device layout flag; its main initializes device flags `0x400` (offline evidence, not a gameplay retest).
 - [Scaled shared memory addresses](../../../docs/reference/shaders.md#scaled-shared-memory-addresses) and IMAD.HI adds a register pair, and IMAD.X its carry: the dark map.
@@ -143,6 +144,8 @@ The optional SM8850 / HTP v81 test build offers FSR 4 for this game's `dlss_stan
 In six consecutive runs (the test build still logged each generated presentation) at 60.3 Hz with the fixed policy, FSR 3.1 + MLFI averaged 29.3–29.5 game fps per run and FSR 4 + MLFI 27.8–28.1. At a median GPU busy time of 21–22 ms, SurfaceFlinger showed 49–52 distinct presentations per second for the former and about 28 for the latter. The compositor assigned multiple submitted images the same presentation timestamp. Game and submission rates alone therefore overstate screen delivery in these conditions.
 
 Four 1080p runs with per-frame diagnostics removed started below 38 °C skin and 40 °C battery temperature. During the pan, FSR 3.1 + MLFI reached 30.0 game fps and 60.0 distinct presentations per second. FSR 4 + MLFI reached 30.0 and 59.8–59.9 respectively.
+
+**Resolved (NPU 2× frame colors).** On an OPPO PMA110 with Turnip v32 and the 1.1.1 hub save, the window used RGBA8 pixels in A2B10G10R10 storage. In an eight-second recording at 1280×720 with FSR 4, disabling the window-format read reproduced purple noise on 240 of 480 frames. The corrected path had zero purple frames out of 482 and LSFG 2× had zero out of 479. Over three unrecorded 20-second pans per mode at a fixed orientation, NPU 2× averaged 29.97–30.07 game frames and 60.07–60.18 distinct presentations per second per run. LSFG 2× averaged 30.00–30.03 and 60.00–60.01 respectively. In a fourth NPU run the surface rotated during the pan and the swapchain was rebuilt. Actual presentations dipped to 51 in one second and averaged 59.30 over the sample. See [window formats in NPU-generated frames](../../../docs/reference/rendering.md#window-formats-in-npu-generated-frames-on-android).
 
 **Output and quality presets.** The optional Vela build takes the same four output sizes and five render percentages as FSR 3.1. Native, Quality, Balanced and Performance share FSR 4.1.1's standard network. Ultra performance uses its own weights. At 720p and 1080p the matching HTP graphs run directly. At 1440p the standard network runs the v81 1440p graph. The original 1152p output and 1440p Ultra performance use overlapping neural feature tiles. Motion vectors, temporal history and final reconstruction cover the whole output. MLFI keeps its motion model's input size and synthesizes the midpoint at the selected output size. A resolution change starts a new interpolation pair.
 
