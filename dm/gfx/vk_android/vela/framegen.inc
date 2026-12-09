@@ -1,7 +1,6 @@
 // Android trial for Vela's HTP v81 mlfi_fused_w8a16 graph. Recorded on the present thread.
 namespace {
 
-constexpr uint32_t fg_width=1920, fg_height=1080;
 constexpr VkFormat fg_format=VK_FORMAT_R8G8B8A8_UNORM;
 
 struct FgResource {
@@ -80,7 +79,7 @@ struct Framegen {
     Qnn_GraphHandle_t graph{};
     Qnn_Tensor_t input{}, outputs[3]{};
     Runtime::Shared packed, flow_words, weights_words, cut_value;
-    Image history[2], flow, weights, midpoint;
+    Image history[2], flow, weights;
     FgPass pack, decode_flow, decode_weights, warp;
     VkSampler sampler{};
     VkCommandPool pool{};
@@ -168,16 +167,10 @@ struct Framegen {
         sampler_info.minFilter=sampler_info.magFilter=VK_FILTER_LINEAR;
         sampler_info.addressModeU=sampler_info.addressModeV=sampler_info.addressModeW=VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
         check(vkCreateSampler(sr.dev,&sampler_info,nullptr,&sampler),"FG sampler");
-        for(auto &image:history)
-            image=fsr4core::create_image(sr.pd,sr.dev,fg_width,fg_height,fg_format,
-                        VK_IMAGE_USAGE_TRANSFER_DST_BIT|VK_IMAGE_USAGE_SAMPLED_BIT);
         flow=fsr4core::create_image(sr.pd,sr.dev,240,135,VK_FORMAT_R16G16B16A16_SFLOAT,
                                    VK_IMAGE_USAGE_STORAGE_BIT|VK_IMAGE_USAGE_SAMPLED_BIT);
         weights=fsr4core::create_image(sr.pd,sr.dev,input_width,input_height,VK_FORMAT_R16G16B16A16_SFLOAT,
                                       VK_IMAGE_USAGE_STORAGE_BIT|VK_IMAGE_USAGE_SAMPLED_BIT);
-        midpoint=fsr4core::create_image(sr.pd,sr.dev,fg_width,fg_height,fg_format,
-                                       VK_IMAGE_USAGE_STORAGE_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT|
-                                       VK_IMAGE_USAGE_SAMPLED_BIT);
         VkCommandPoolCreateInfo pool_info{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,nullptr,
             VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,sr.family};
         check(vkCreateCommandPool(sr.dev,&pool_info,nullptr,&pool),"FG command pool");
@@ -234,6 +227,18 @@ struct Framegen {
         if(sr.htp_concurrent.exchange(concurrent)!=concurrent)
             log(concurrent ? "FSR4 frame generation: concurrent dispatch" : "FSR4 frame generation: serial dispatch");
         const auto start=Clock::now();
+        const uint32_t fg_width=frame.target.width, fg_height=frame.target.height;
+        if(history[0].width!=fg_width || history[0].height!=fg_height) {
+            wait();
+            for(auto &im:history) {
+                if(im.image) fsr4core::destroy_image(sr.dev,im);
+                im=fsr4core::create_image(sr.pd,sr.dev,fg_width,fg_height,fg_format,
+                                          VK_IMAGE_USAGE_TRANSFER_DST_BIT|VK_IMAGE_USAGE_SAMPLED_BIT);
+            }
+            previous_ticket=0;
+            midpoint_written=false;
+        }
+        Image midpoint{frame.midpoint,VK_NULL_HANDLE,frame.midpoint_view,fg_format,fg_width,fg_height};
         const bool pair=frame.interpolate && previous_ticket && frame.ticket==previous_ticket+1;
         const auto &current=history[frame.ticket%2];
         const auto &previous=history[(frame.ticket+1)%2];
@@ -243,7 +248,7 @@ struct Framegen {
         begin();
         sr.image_barrier(cb,frame.source,c,general,general);
         transition(current,VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-        VkImageBlit blit{{c,0,0,1},{frame.crop[0],frame.crop[1]},{c,0,0,1},{{0,0,0},{fg_width,fg_height,1}}};
+        VkImageBlit blit{{c,0,0,1},{frame.crop[0],frame.crop[1]},{c,0,0,1},{{0,0,0},{int32_t(fg_width),int32_t(fg_height),1}}};
         vkCmdBlitImage(cb,frame.source,general,current.image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&blit,VK_FILTER_NEAREST);
         transition(current,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,read);
         if(pair) {
@@ -289,7 +294,7 @@ struct Framegen {
         transition(flow,general,read);
         transition(weights,general,read);
         transition(midpoint,midpoint_written ? general : VK_IMAGE_LAYOUT_UNDEFINED,general);
-        const struct { int32_t width,height,swap_rb,flags; float t; } params{fg_width,fg_height,0,0,0.5f};
+        const struct { int32_t width,height,swap_rb,flags; float t; } params{int32_t(fg_width),int32_t(fg_height),0,0,0.5f};
         warp.record(cb,fg_width,fg_height,{FgResource::sample(previous,sampler),FgResource::sample(current,sampler),
                     FgResource::sample(flow,sampler),FgResource::sample(weights,sampler),FgResource::store(midpoint),
                     FgResource::sample(weights,sampler)},&params,sizeof(params));

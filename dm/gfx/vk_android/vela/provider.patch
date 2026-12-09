@@ -5,7 +5,7 @@
  // 2 TAIL of the previous frame (passes 2..26, its constants), 3 only the TAIL's history/recurrent/reprojected layout transitions
 +struct AndroidHtpPass {
 +    VkDeviceAddress input, output;
-+    VkCommandBuffer (*execute)(VkCommandBuffer);
++    VkCommandBuffer (*execute)(VkCommandBuffer,VkDeviceAddress);
 +    int exact_case;
 +};
 +inline thread_local AndroidHtpPass* android_htp = nullptr;
@@ -36,7 +36,7 @@
      for (uint32_t i=i0;i<i1;++i) {
 +        if (android_htp && i == 2) {
 +            if (part==0) {
-+                command_buffer = android_htp->execute(command_buffer);
++                command_buffer = android_htp->execute(command_buffer,fv_sadr);
 +                bind();
 +            }
 +            i = 26;
@@ -84,7 +84,7 @@
 @@ -569,4 +572,5 @@
          return native_mixed_dot ? "native-mixed-dot" : "portable-int8";
      }
-+    bool android_htp_compatible() const { return x_pre_fused && x_k1h_ok && x_split && x_k2; }
++    bool android_htp_compatible(bool direct_input) const { return (!direct_input || x_pre_fused) && x_k1h_ok && x_split && x_k2; }
      QualityContext(const QualityContext&) = delete;
      QualityContext& operator=(const QualityContext&) = delete;
 @@ -992,5 +996,5 @@

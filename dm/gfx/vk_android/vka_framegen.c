@@ -353,7 +353,8 @@ static VkResult vela_fg_submit(VkCommandBuffer cb, VkFence fence) {
 
 static int vela_fg(uint64_t serial, const int *crop, double period, uint64_t fence, vka_img **gen,
                    double *hold, double *out_period, double game_t) {
-    static vka_img output;
+    static vka_img *output;
+    static VkImageView output_view;
     static uint64_t ticket;
     static double last;
     static int failed;
@@ -375,8 +376,23 @@ static int vela_fg(uint64_t serial, const int *crop, double period, uint64_t fen
         x < 0 || y < 0 || w <= 0 || h <= 0 || w > (int)im->w-x || h > (int)im->h-y) {
         last=0; vka_tex_drop(im); return 0;
     }
+    extern uint64_t dm_render_output_extent(void) __attribute__((weak));
+    uint64_t extent = dm_render_output_extent ? dm_render_output_extent() : 0;
+    VkExtent2D target = {extent ? (uint32_t)(extent >> 32) : (uint32_t)w,
+                         extent ? (uint32_t)extent : (uint32_t)h};
+    if (!output || output->w != target.width || output->h != target.height) {
+        if (output) {
+            vka_queue_idle();
+            vk.vkDestroyImageView(V.dev, output_view, NULL);
+            vka_tex_drop(output);
+        }
+        output = out_new(target, LSFG_MAX_GENERATIONS, &output_view);
+        if (!output) { vka_tex_drop(im); return 0; }
+        last = 0;
+        VLOG("MLFI midpoint target %ux%u", target.width, target.height);
+    }
     double interval = game_t-last;
-    VelaFgInput input = {im->img, {{x,y,0},{x+w,y+h,1}}, ++ticket, last > 0 && interval > 0 && interval < 0.125, 0};
+    VelaFgInput input = {im->img, {{x,y,0},{x+w,y+h,1}}, ++ticket, last > 0 && interval > 0 && interval < 0.125, 0, target, output->img, output_view};
     last = game_t;
     VelaFgOutput out = {0};
     int ok = api->interpolate(&input, vela_fg_submit, &out);
@@ -384,15 +400,7 @@ static int vela_fg(uint64_t serial, const int *crop, double period, uint64_t fen
     if (!ok) { failed=1; atomic_store(&g_state, -1); vka_fps_fg(-1, 1); reason("%s", "MLFI graph failed"); return 0; }
     *out_period = period/2;
     if (!out.image) { atomic_store(&g_state, 2); reason("%s", "waiting for adjacent frames"); vka_fps_fg(2, 1); return 0; }
-    if (!output.img) {
-        output.img = out.image; output.refs = 1; output.inited = output.gpu_owned = 1;
-        output.f = (vka_fmt){VK_FORMAT_R8G8B8A8_UNORM,VK_FORMAT_R8G8B8A8_UNORM,0,0,4,1,1};
-        output.w = output.d.width = 1920; output.h = output.d.height = 1080;
-        output.depth = output.layers = output.levels = output.samples = 1;
-        output.d.target = NVN_TEXTURE_TARGET_2D; output.aspect = VK_IMAGE_ASPECT_COLOR_BIT;
-        output.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-    }
-    gen[0] = &output;
+    gen[0] = output;
     // Use the requested 2x cadence for both images. The observed interval includes FIFO waits
     // caused by our previous desiredPresentTime. Feeding it back extends those same waits.
     *hold = *out_period;

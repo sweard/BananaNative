@@ -142,7 +142,9 @@ The optional SM8850 / HTP v81 test build offers FSR 4 for this game's `dlss_stan
 
 In six consecutive runs (the test build still logged each generated presentation) at 60.3 Hz with the fixed policy, FSR 3.1 + MLFI averaged 29.3–29.5 game fps per run and FSR 4 + MLFI 27.8–28.1. At a median GPU busy time of 21–22 ms, SurfaceFlinger showed 49–52 distinct presentations per second for the former and about 28 for the latter. The compositor assigned multiple submitted images the same presentation timestamp. Game and submission rates alone therefore overstate screen delivery in these conditions.
 
-Four runs of the final build with per-frame diagnostics removed started below 38 °C skin and 40 °C battery temperature. During the pan, FSR 3.1 + MLFI reached 30.0 game fps and 60.0 distinct presentations per second. FSR 4 + MLFI reached 30.0 and 59.8–59.9 respectively.
+Four 1080p runs with per-frame diagnostics removed started below 38 °C skin and 40 °C battery temperature. During the pan, FSR 3.1 + MLFI reached 30.0 game fps and 60.0 distinct presentations per second. FSR 4 + MLFI reached 30.0 and 59.8–59.9 respectively.
+
+**Output and quality presets.** The optional Vela build takes the same four output sizes and five render percentages as FSR 3.1. Native, Quality, Balanced and Performance share FSR 4.1.1's standard network. Ultra performance uses its own weights. At 720p and 1080p the matching HTP graphs run directly. At 1440p the standard network runs the v81 1440p graph. The original 1152p output and 1440p Ultra performance use overlapping neural feature tiles. Motion vectors, temporal history and final reconstruction cover the whole output. MLFI keeps its motion model's input size and synthesizes the midpoint at the selected output size. A resolution change starts a new interpolation pair.
 
 ### AV1 movies on dav1d
 

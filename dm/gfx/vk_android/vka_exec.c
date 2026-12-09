@@ -1508,7 +1508,7 @@ static void copy_t2t(const p_copy_t2t *c) {
     vka_barrier(g_cb);
 }
 
-// The local v81 model reconstructs to 1080p. The final copy preserves NVN alpha and the output view's encoding.
+// The local v81 model reconstructs into the game DLSS output rectangle. The final copy preserves NVN alpha and the output view's encoding.
 static VkCommandBuffer vela_flush(VkFence done) {
     VkCommandBuffer before = g_cb;
     vka_part_split();
@@ -1526,12 +1526,14 @@ static VelaImage vela_input(vka_img *im, VkFormat fmt, VkImageAspectFlags aspect
 
 static int vela_dlss(const p_dlss *o, vka_img *src, VkFormat fmt, vka_img *dst, int enc,
                      int iw, int ih, int ow, int oh, int dx, int dy, uint32_t dl) {
-    static int failed;
-    if (!DM_GAME_DLSS_STANDIN || failed || !V.vela_sr || src == dst || ow != 1920 || oh != 1080 ||
+    static uint64_t failed_size, logged_size;
+    uint64_t size = (uint64_t)(uint16_t)iw << 48 | (uint64_t)(uint16_t)ih << 32 |
+                    (uint64_t)(uint16_t)ow << 16 | (uint16_t)oh;
+    if (!DM_GAME_DLSS_STANDIN || failed_size == size || !V.vela_sr || src == dst || ow < 8 || oh < 8 || ow > 3840 || oh > 2160 || (ow & 1) || (oh & 1) ||
         iw > ow || ih > oh || o->base[DLSS_COLOR][0] || o->base[DLSS_COLOR][1] ||
         o->base[DLSS_DEPTH][0] || o->base[DLSS_DEPTH][1] || o->base[DLSS_MOTION][0] || o->base[DLSS_MOTION][1] ||
         !o->tex[DLSS_DEPTH] || !o->tex[DLSS_MOTION]) return 0;
-    VelaScene scene = {.frame = g_frame, .exposure = o->pre_exposure, .reset = o->reset};
+    VelaScene scene = {.target = {(uint32_t)ow,(uint32_t)oh}, .frame = g_frame, .exposure = o->pre_exposure, .reset = o->reset};
     scene.color = vela_input(src, fmt, VK_IMAGE_ASPECT_COLOR_BIT, iw, ih);
     scene.depth = vela_input(vka_tex_get(o->tex[DLSS_DEPTH], g_cb), 0, VK_IMAGE_ASPECT_DEPTH_BIT, iw, ih);
     scene.motion = vela_input(vka_tex_get(o->tex[DLSS_MOTION], g_cb), 0, VK_IMAGE_ASPECT_COLOR_BIT, iw, ih);
@@ -1544,13 +1546,15 @@ static int vela_dlss(const p_dlss *o, vka_img *src, VkFormat fmt, vka_img *dst, 
     vka_enc_sync();
     VkImageView result; double htp_ms;
     if (!api->upscale(&scene, &g_cb, vela_flush, &result, &htp_ms)) {
-        failed = 1;
+        failed_size = size;
         VRED("FSR 4 HTP failed; using FSR 3.1");
         return 0;
     }
     vka_compute_push_invalidate();
     static unsigned count;
-    if (!(count++ % 120)) VLOG("FSR 4 HTP: %dx%d to %dx%d, graph %.2f ms", iw, ih, ow, oh, htp_ms);
+    int report = !(count++ % 120) || logged_size != size;
+    logged_size = size;
+    if (report) VLOG("FSR 4 HTP: %dx%d to %dx%d, graph %.2f ms", iw, ih, ow, oh, htp_ms);
     return vka_dlss_scale_alpha(g_cb, result, 0, 0, ow, oh, ow, oh, scene.color.view, o->jitter[0], o->jitter[1],
                                 iw, ih, iw, ih, dst, dl, dx, dy, ow, oh, enc);
 }

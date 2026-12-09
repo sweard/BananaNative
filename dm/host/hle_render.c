@@ -41,6 +41,9 @@ static rset_t g_pend, g_logged; static int g_have_logged;
 static _Atomic int g_max_res = -1;   // the largest-buffer answer: raised as soon as a live change asks for more, lowered only when the change is written
 static int g_dbg_max = -1, g_uncapped, g_cap_pool;
 static unsigned g_cap_w, g_cap_h;   // the max_render in effect: the render_cfg row's, or the rt_pool row's (g_cap_pool)
+// Publish the output the game actually accepted, for the presentation thread.
+static _Atomic uint64_t g_output_extent;
+uint64_t dm_render_output_extent(void) { return atomic_load(&g_output_extent); }
 static unsigned g_last[4]; static int g_wrote;
 static unsigned g_red;   // [RED] reasons already logged (one line each)
 static int g_where_nh = -1;   // configurations in the heap at the last region line (logged when it changes)
@@ -155,6 +158,7 @@ int dm_render_perf_mode(void) {
     rset_t s = g_pend; rout_t o = rset_eval(&s);
     int ok = rcfg_write(s.ow, s.oh, o.rw, o.rh);
     atomic_store(&g_max_res, o.max_res);   // lowered (or kept) now that the game reads the configurations again
+    if (ok) atomic_store(&g_output_extent, ((uint64_t)s.ow << 32) | s.oh);
     if (ok && (!g_have_logged || memcmp(&s, &g_logged, sizeof s))) {
         g_logged = s; g_have_logged = 1;
         LOG("[res] output %ux%u, render %ux%u (%d %%), graphics quality %s (performance mode %s), max-res %d, clamped %s: %u configurations written", s.ow, s.oh, o.rw, o.rh, s.pct,

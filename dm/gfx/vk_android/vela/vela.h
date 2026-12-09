@@ -12,6 +12,7 @@ typedef struct {
 } VelaImage;
 typedef struct {
     VelaImage color, depth, motion;
+    VkExtent2D target;
     float jitter[2], mv[2], exposure;
     uint32_t reset;
     uint64_t frame;
@@ -21,6 +22,9 @@ typedef struct {
     VkOffset3D crop[2];
     uint64_t ticket;
     int interpolate, concurrent;
+    VkExtent2D target;
+    VkImage midpoint;
+    VkImageView midpoint_view;
 } VelaFgInput;
 typedef struct {
     VkImage image;

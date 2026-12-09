@@ -32,8 +32,9 @@ using fsr4core::check;
 using fsr4core::Image;
 using fsr4core::Buffer;
 using Clock=std::chrono::steady_clock;
-constexpr uint32_t out_w=1920, out_h=1080;
-constexpr size_t tensor_size=8294400;
+struct GraphShape { const char *suffix; uint32_t width,height,input_pitch; };
+constexpr GraphShape shapes[]={{".bin",960,540,960},{"_360.bin",640,360,960},
+                               {"_452.bin",800,452,960},{"_720_1440p.bin",1280,720,1280}};
 static void log(const char *s) { __android_log_print(ANDROID_LOG_INFO,"BananaNPU","%s",s); }
 
 template <typename T> T sym(void *library, const char *name) {
@@ -61,8 +62,7 @@ struct Runtime {
     QNN_SYSTEM_INTERFACE_VER_TYPE system{};
     Qnn_BackendHandle_t backend_handle{};
     Qnn_DeviceHandle_t device_handle{};
-    Qnn_ContextHandle_t ctx{};
-    Qnn_GraphHandle_t graph{};
+
     struct Shared { VkBuffer buffer{}; VkDeviceMemory memory{}; VkDeviceAddress address{}; void *ptr{}; };
     void *(*alloc)(int,uint32_t,int){};
     int (*fd_of)(void*){};
@@ -73,12 +73,24 @@ struct Runtime {
     std::atomic<unsigned> htp_in_flight{0};
     std::atomic<uint64_t> htp_overlaps{0};
     struct Job {
+        QnnSystemContext_Handle_t metadata{};
+        Qnn_ContextHandle_t context{};
+        Qnn_GraphHandle_t graph{};
+        std::vector<uint8_t> binary;
         Qnn_Tensor_t tensors[2]{};
         Shared io[2];
         VkFence fence{};
         double fence_ms{}, htp_ms{};
-    } jobs[1];
-    unsigned submitting = 0;
+    };
+    std::unique_ptr<Job> models[2][std::size(shapes)];  // performance / ultra, then graph size
+    Job *active{};
+    uint32_t out_w{}, out_h{};
+    bool direct{}, single_window{}, ready{};
+    GraphShape shape{};
+    Buffer assembled{};
+    VkDeviceAddress assembled_address{};
+    VkPipelineLayout tile_layout{};
+    VkPipeline tile_pipeline{};
     uint32_t last_width{}, last_height{};
     uint64_t last_frame{};
     std::unique_ptr<fsr4core::QualityContext> core;
@@ -146,9 +158,16 @@ struct Runtime {
         QCHECK(q.deviceCreate(nullptr,nullptr,&device_handle));
     }
 
-    void open_sr() {
-        model=fsr4core::read_bytes(capture_root/"nf4_k1h.bin");
-        QnnSystemContext_Handle_t metadata{};
+    Job &open_sr(bool ultra,unsigned kind) {
+        auto &slot=models[ultra][kind];
+        if(slot) return *slot;
+        auto candidate=std::make_unique<Job>();
+        auto &job=*candidate;
+        const auto &spec=shapes[kind];
+        std::string name=ultra ? "nf4up_k1h" : "nf4_k1h";
+        job.binary=fsr4core::read_bytes(capture_root/(name+spec.suffix));
+        auto &metadata=job.metadata;
+        auto &model=job.binary;
         QCHECK(system.systemContextCreate(&metadata));
         const QnnSystemContext_BinaryInfo_t *info{};
         Qnn_ContextBinarySize_t metadata_size{};
@@ -158,20 +177,21 @@ struct Runtime {
         const auto &g=info->contextBinaryInfoV3.graphs[0];
         if(g.version!=QNN_SYSTEM_CONTEXT_GRAPH_INFO_VERSION_3 || g.graphInfoV3.numGraphInputs!=1 ||
            g.graphInfoV3.numGraphOutputs!=1) throw std::runtime_error("unexpected FSR4 tensor schema");
-        QCHECK(q.contextCreateFromBinary(backend_handle,device_handle,nullptr,model.data(),model.size(),&ctx,nullptr));
-        QCHECK(q.graphRetrieve(ctx,g.graphInfoV3.graphName,&graph));
-        for(auto &job:jobs) {
+        QCHECK(q.contextCreateFromBinary(backend_handle,device_handle,nullptr,model.data(),model.size(),&job.context,nullptr));
+        QCHECK(q.graphRetrieve(job.context,g.graphInfoV3.graphName,&job.graph));
+        {
             VkFenceCreateInfo f{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
             check(vkCreateFence(dev,&f,nullptr,&job.fence),"create FSR slot fence");
             job.tensors[0]=g.graphInfoV3.graphInputs[0];
             job.tensors[1]=g.graphInfoV3.graphOutputs[0];
             for(int i=0;i<2;++i) {
                 auto &tensor=job.tensors[i];
-                const uint32_t shape[]={1,540,480,32};
+                const uint32_t shape[]={1,spec.height,(i==0 ? spec.input_pitch : spec.width)/2,32};
+                const size_t tensor_size=size_t(shape[1])*shape[2]*shape[3];
                 if(tensor.version!=QNN_TENSOR_VERSION_2 || tensor.v2.dataType!=QNN_DATATYPE_UFIXED_POINT_8 ||
                    tensor.v2.rank!=4 || std::memcmp(tensor.v2.dimensions,shape,sizeof(shape)))
                     throw std::runtime_error("unexpected FSR4 graph tensor dimensions");
-                constexpr size_t alloc_size=(tensor_size+65535)&~size_t(65535);
+                const size_t alloc_size=(tensor_size+65535)&~size_t(65535);
                 auto &s=job.io[i];
                 s.ptr=alloc(25,1,alloc_size);
                 const int fd=s.ptr?fd_of(s.ptr):-1;
@@ -187,16 +207,17 @@ struct Runtime {
                 desc.memType=QNN_MEM_TYPE_CUSTOM;
                 desc.customInfo=&mem;
                 Qnn_MemHandle_t handle{};
-                QCHECK(q.memRegister(ctx,&desc,1,&handle));
+                QCHECK(q.memRegister(job.context,&desc,1,&handle));
                 tensor.v2.memType=QNN_TENSORMEMTYPE_MEMHANDLE;
                 tensor.v2.memHandle=handle;
             }
         }
         // QNN metadata owns the dimension and name strings used by tensors.
-        log("Registered FSR4.1.1 HTP DMA-BUF tensors");
+        slot=std::move(candidate);
+        return *slot;
     }
 
-    std::vector<uint8_t> model;
+
 
     void image_barrier(VkCommandBuffer cb,VkImage image,VkImageAspectFlags aspect,
                        VkImageLayout old_layout,VkImageLayout new_layout) {
@@ -212,13 +233,13 @@ struct Runtime {
                              0,0,nullptr,0,nullptr,1,&bar);
     }
 
-    void ownership(VkCommandBuffer cb,int slot,int i,bool acquire) {
+    void ownership(VkCommandBuffer cb,int i,bool acquire) {
         VkBufferMemoryBarrier bar{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
         bar.srcAccessMask=acquire?0:VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_SHADER_WRITE_BIT;
         bar.dstAccessMask=acquire?VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_SHADER_WRITE_BIT:0;
         bar.srcQueueFamilyIndex=acquire?VK_QUEUE_FAMILY_FOREIGN_EXT:family;
         bar.dstQueueFamilyIndex=acquire?family:VK_QUEUE_FAMILY_FOREIGN_EXT;
-        bar.buffer=jobs[slot].io[i].buffer;
+        bar.buffer=active->io[i].buffer;
         bar.size=VK_WHOLE_SIZE;
         vkCmdPipelineBarrier(cb,acquire?VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT:VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                              acquire?VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT:VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
@@ -248,50 +269,88 @@ struct Runtime {
             std::shared_lock concurrent_lock(htp,std::defer_lock);
             if(htp_concurrent.load()) concurrent_lock.lock();
             else serial_lock.lock();
-            execute_graph(HtpClient::SuperResolution,graph,&job.tensors[0],&job.tensors[1],1);
+            execute_graph(HtpClient::SuperResolution,job.graph,&job.tensors[0],&job.tensors[1],1);
         }
         job.htp_ms=elapsed(start);
     }
 
-    VkCommandBuffer submit_head(VkCommandBuffer cb,int slot) {
-        auto &job=jobs[slot];
-        check(vkResetFences(dev,1,&job.fence),"reset FSR4 input fence");
-        ownership(cb,slot,0,false);
-        auto next=flush(job.fence);
+    VkCommandBuffer run_graph(VkCommandBuffer cb) {
+        check(vkResetFences(dev,1,&active->fence),"reset FSR input fence");
+        ownership(cb,0,false);
+        auto next=flush(active->fence);
         if(!next) throw std::runtime_error("could not split game submission for HTP");
+        infer(*active);
+        htp_ms+=active->htp_ms;
+        ownership(next,1,true);
         return next;
     }
 
-    VkCommandBuffer execute(VkCommandBuffer cb) {
-        auto next=submit_head(cb,submitting);
-        auto &job=jobs[submitting];
-        infer(job);
-        htp_ms=job.htp_ms;
+    #include "tensor_tiles.inc"
 
-        ownership(next,submitting,1,true);
-        return next;
-    }
-
-    void prepare_sr() {
-        open_sr();
-        const auto bundle=capture_root/"general"/"1080"/"performance";
+    void prepare_sr(const VelaScene &s,VkCommandBuffer &cb) {
+        const bool small=s.target.width==1280 && s.target.height==720;
+        const bool ultra=uint64_t(s.color.width)*5<=uint64_t(s.target.width)*2 &&
+                         uint64_t(s.color.height)*5<=uint64_t(s.target.height)*2;
+        const bool large=!ultra && s.target.width==2560 && s.target.height==1440;
+        // Both 1152p axes fit two overlapping 640x360 windows. The ultra network has
+        // no native 1440p graph; four overlapping 800x452 windows cover that output.
+        const bool original=s.target.width==2048 && s.target.height==1152;
+        unsigned kind=large ? 3 : (small || original) ? 1 :
+                      (ultra && s.target.width==2560 && s.target.height==1440) ? 2 : 0;
+        auto &selected=open_sr(ultra,kind);
+        if(ready && out_w==s.target.width && out_h==s.target.height && active==&selected) return;
+        ready=false;
+        if(core) {
+            // Previous evaluations may still be in the current game command buffer.
+            check(vkResetFences(dev,1,&active->fence),"reset FSR resize fence");
+            cb=flush(active->fence);
+            if(!cb) throw std::runtime_error("could not flush previous FSR extent");
+            check(vkWaitForFences(dev,1,&active->fence,VK_TRUE,5000000000ull),"retire previous FSR extent");
+            core.reset();
+            fsr4core::destroy_image(dev,output);
+            if(assembled.buffer) fsr4core::destroy_buffer(dev,assembled);
+            assembled={}; assembled_address=0;
+        }
+        active=&selected;
+        out_w=s.target.width; out_h=s.target.height;
+        shape=shapes[kind];
+        single_window=out_w==shape.width*2 && out_h==shape.height*2;
+        direct=small || (out_w==1920 && out_h==1080);
+        const char *capacity=out_w>1920 || out_h>1080 ? "2160" : "1080";
+        const auto bundle=capture_root/"general"/capacity/(ultra ? "ultraperf" : "performance");
         core=std::make_unique<fsr4core::QualityContext>(pd,dev,bundle,
             bundle/"initializers.bin",std::filesystem::path{},true,get_device_proc_addr,
             out_w,out_h,out_w,out_h,VK_API_VERSION_1_3,false,true,
-            false,false,[](const std::string &s){ log(s.c_str()); },family);
-        if(!core->android_htp_compatible()) throw std::runtime_error("incompatible FSR4 shader bundle");
+            false,false,[](const std::string &message){ log(message.c_str()); },family);
+        if(!core->android_htp_compatible(direct)) throw std::runtime_error("incompatible FSR4 shader bundle");
         output=fsr4core::create_image(pd,dev,out_w,out_h,VK_FORMAT_R16G16B16A16_SFLOAT,
               VK_IMAGE_USAGE_STORAGE_BIT|VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+        if(!direct) {
+            init_tiles();
+        }
+        if(!single_window) {
+            assembled=fsr4core::create_buffer(pd,dev,VkDeviceSize(out_w/2)*(out_h/2)*16,
+                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT|VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+                VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,true);
+            VkBufferDeviceAddressInfo info{VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO,nullptr,assembled.buffer};
+            assembled_address=vkGetBufferDeviceAddress(dev,&info);
+            if(!assembled_address) throw std::runtime_error("missing FSR4 feature buffer address");
+        }
+        last_width=last_height=0;
+        ready=true;
+        log(("FSR4 target "+std::to_string(out_w)+"x"+std::to_string(out_h)+
+            (ultra ? " ultra performance" : " performance network")+(direct ? ", direct HTP" : large ? ", native 1440p HTP" : ", tiled HTP")).c_str());
     }
 
     VkImageView record(const VelaScene &s, VkCommandBuffer &cb);
 };
 std::atomic<Runtime *> runtime;
-VkCommandBuffer execute_htp(VkCommandBuffer cb) { return runtime.load()->execute(cb); }
+VkCommandBuffer execute_htp(VkCommandBuffer cb,VkDeviceAddress scratch) { return runtime.load()->execute(cb,scratch); }
 Image image(VelaImage i) { return {i.image,VK_NULL_HANDLE,i.view,i.format,i.width,i.height,0}; }
 
 VkImageView Runtime::record(const VelaScene &s, VkCommandBuffer &cb) {
-    if(!core) prepare_sr();
+    prepare_sr(s,cb);
+    htp_ms=0;
     const auto general=VK_IMAGE_LAYOUT_GENERAL, read=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     const uint32_t w=s.color.width,h=s.color.height;
     fsr4core::OptimizedConstants c{};
@@ -306,8 +365,9 @@ VkImageView Runtime::record(const VelaScene &s, VkCommandBuffer &cb) {
     c.pre_exposure=s.exposure>0 ? s.exposure : 1.f;
     image_barrier(cb,output.image,VK_IMAGE_ASPECT_COLOR_BIT,last_width?general:VK_IMAGE_LAYOUT_UNDEFINED,general);
     for(auto i:{s.color,s.depth,s.motion}) image_barrier(cb,i.image,i.aspect,general,read);
-    ownership(cb,0,0,true);
-    fsr4::AndroidHtpPass job{jobs[0].io[0].address,jobs[0].io[1].address,execute_htp,0};
+    if(direct) ownership(cb,0,true);
+    fsr4::AndroidHtpPass job{direct ? active->io[0].address : 0,
+                             (single_window) ? active->io[1].address : assembled_address,execute_htp,0};
     fsr4::android_htp=&job;
     try { core->record(cb,image(s.color),image(s.depth),image(s.motion),{},output,c); }
     catch(...) {
@@ -316,7 +376,7 @@ VkImageView Runtime::record(const VelaScene &s, VkCommandBuffer &cb) {
         throw;
     }
     fsr4::android_htp=nullptr;
-    ownership(cb,0,1,false);
+    if(single_window) ownership(cb,1,false);
     for(auto i:{s.color,s.depth,s.motion}) image_barrier(cb,i.image,i.aspect,read,general);
     image_barrier(cb,output.image,VK_IMAGE_ASPECT_COLOR_BIT,general,general);
     last_frame=s.frame; last_width=w; last_height=h;

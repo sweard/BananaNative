@@ -1,0 +1,27 @@
+#version 460
+#extension GL_EXT_buffer_reference2 : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+layout(local_size_x=16, local_size_y=16) in;
+layout(buffer_reference, std430, buffer_reference_align=16) buffer Features { uvec4 pixels[]; };
+layout(push_constant) uniform Tile {
+    uvec2 source, dest;
+    uvec2 origin, grid;
+    uvec2 keep_begin, keep_end;
+    uint source_pitch, dest_pitch, unpack, tile_w, tile_h;
+} t;
+
+void main() {
+    uvec2 local = gl_GlobalInvocationID.xy;
+    uvec2 pixel = t.origin + local;
+    if (any(greaterThanEqual(local, uvec2(t.tile_w,t.tile_h)))) return;
+    if (t.unpack == 0) {
+        // The provider's X0 has a one-cell border and signed features. The QNN input is offset binary.
+        uvec4 v = uvec4(0);
+        if (all(lessThan(pixel, t.grid)))
+            v = Features(t.source).pixels[(pixel.y + 1) * t.source_pitch + pixel.x + 1];
+        Features(t.dest).pixels[local.y * t.dest_pitch + local.x] = v ^ uvec4(0x80808080u);
+    } else if (all(greaterThanEqual(pixel,t.keep_begin)) && all(lessThan(pixel,t.keep_end))) {
+        Features(t.dest).pixels[pixel.y * t.dest_pitch + pixel.x] =
+            Features(t.source).pixels[local.y * t.source_pitch + local.x];
+    }
+}

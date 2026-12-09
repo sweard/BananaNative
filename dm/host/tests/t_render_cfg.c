@@ -185,7 +185,9 @@ int main(int argc, char **argv) {
         CHECK(dm_render_perf_mode() == 1 && all_hold(2560, 1440, 2560, 1440) && g_next_start == 0);
         // the panel: 1152p (original) 100 %, then 1080p 67 % performance; nothing above this run's cap
         nxhost_render_set(0, -1, -1);
+        CHECK(dm_render_output_extent() == ((uint64_t)2560 << 32 | 1440));
         CHECK(dm_render_perf_mode() == 1 && all_hold(2048, 1152, 2048, 1152) && notified == 1);
+        CHECK(dm_render_output_extent() == ((uint64_t)2048 << 32 | 1152));
         nxhost_render_set(1080, 67, 0);
         CHECK(dm_render_perf_mode() == 0 && all_hold(1920, 1080, 1280, 720) && dm_render_max_res() == 1 && notified == 2 && g_next_start == 0);
         nxhost_render_set(500, 40, 7);   // none taken: unchanged
@@ -202,6 +204,7 @@ int main(int argc, char **argv) {
               && dm_render_max_res() == 1);
         CHECK(dm_render_script("rscale", 101) && dm_render_perf_mode() == 0 && all_hold(1920, 1080, 640, 360));   // 101 refused: unchanged
     } else if (!strcmp(argv[1], "wrong")) {
+        CHECK(dm_render_output_extent() == 0);
         CHECK(!dm_render_active() && dm_render_perf_mode() == -1 && dm_render_max_res() == -1 && dm_render_script("outh", 720) == 1);
         CHECK(all_hold(2560, 1440, 1280, 720) == 0 && cfg(3)[0] == 1920 && cfg(3)[2] == 960 && prepared == 0 && notified == 0);   // the game's own sizes
     } else {
