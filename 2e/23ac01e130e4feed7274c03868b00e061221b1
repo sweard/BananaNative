@@ -1,0 +1,26 @@
+android/app/src/variant-npu/res/drawable/ic_launcher_monochrome.xml
+  s_618630359ade92::t_29f53f016bb1ab 1-9
+android/app/src/variant-npu/res/drawable/ic_launcher_badge_mono.xml
+  s_618630359ade92::t_789bb7cf6ecd6b 1-4
+android/app/build.gradle
+  s_618630359ade92::t_789bb7cf6ecd6b 329
+  s_618630359ade92::t_29f53f016bb1ab 342-345
+android/app/src/variant-npu/res/drawable/ic_launcher_badge.xml
+  s_618630359ade92::t_789bb7cf6ecd6b 1-6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2e23ac01e130e4feed7274c03868b00e061221b1",
+  "prompts": {},
+  "sessions": {
+    "s_618630359ade92": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25964-d05a-7dd0-8ca4-bae08262aefc",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
