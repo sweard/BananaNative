@@ -1,0 +1,33 @@
+dm/gfx/vk_android/vela/provider-files.tsv
+  s_618630359ade92::t_1732c43df091ac 9-10,12-14,16-17,22,24,40
+dm/gfx/vk_android/vela/provider.patch
+  s_618630359ade92::t_1732c43df091ac 3,17,32-34,47,61,63-67,70,76,82-89
+dm/gfx/vk_android/vela/bridge.cpp
+  s_618630359ade92::t_1732c43df091ac 374,400
+scripts/build_vela_android.py
+  s_618630359ade92::t_1732c43df091ac 21-31,77,118-120
+android/README.md
+  s_618630359ade92::t_12a526c2ebfc3e 129-132
+  s_618630359ade92::t_1824e5ff5964af 124-128,133-138
+dm/games/04007EF01F8AE000/README.md
+  s_618630359ade92::t_cdb53f031f4a84 178-179
+  s_618630359ade92::t_e495da74cacbf9 169-177
+dm/gfx/vk_android/vela/vk_functions.inc
+  s_618630359ade92::t_6835c4b5e3582d 62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5de80d43bcd4a2bf085a78956becf7875ff0b0b9",
+  "prompts": {},
+  "sessions": {
+    "s_618630359ade92": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25964-d05a-7dd0-8ca4-bae08262aefc",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
