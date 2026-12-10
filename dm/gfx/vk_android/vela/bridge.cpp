@@ -67,6 +67,7 @@ struct Runtime {
 
     struct Shared { VkBuffer buffer{}; VkDeviceMemory memory{}; VkDeviceAddress address{}; void *ptr{}; };
     void *(*alloc)(int,uint32_t,int){};
+    void (*free_rpc)(void*){};
     int (*fd_of)(void*){};
     // Shared access allows overlap while an exclusive job waits for in-flight calls to finish.
     std::shared_timed_mutex htp;
@@ -141,6 +142,7 @@ struct Runtime {
         auto *rpc=dlopen("libcdsprpc.so",RTLD_NOW|RTLD_GLOBAL);
         auto init=sym<void(*)()>(rpc,"rpcmem_init");
         alloc=sym<void*(*)(int,uint32_t,int)>(rpc,"rpcmem_alloc");
+        free_rpc=sym<void(*)(void*)>(rpc,"rpcmem_free");
         fd_of=sym<int(*)(void*)>(rpc,"rpcmem_to_fd");
         init();
 

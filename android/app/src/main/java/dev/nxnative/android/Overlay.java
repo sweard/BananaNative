@@ -227,7 +227,7 @@ final class Overlay {
             else s.append(String.format(Locale.ROOT, "%.0f fps", rate[0]));
         }
         if (fps && fresh) line(s, String.format(Locale.ROOT, "%.1f ms", rate[2]));
-        if (fps && (rate[3] == 1 || rate[3] == 2)) line(s, rate[6] == 2 ? "RIFE 2×" : rate[6] == 1 ? "MLFI 2×" : "LSFG");
+        if (fps && (rate[3] == 1 || rate[3] == 2)) line(s, rate[6] > 0 ? VelaNpu.selectedLabel((int)rate[6]) + " 2×" : "LSFG");
         if (fps && rate[3] < 0) line(s, rate[6] > 0 ? "no NPU FG" : "no LSFG");
         if (gpu && fresh && rate[5] >= 0) line(s, String.format(Locale.ROOT, "GPU %.1f ms", rate[5]));
         if (cpu) caps(s);

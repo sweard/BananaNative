@@ -353,22 +353,27 @@ static VkResult vela_fg_submit(VkCommandBuffer cb, VkFence fence) {
     return vka_submit_fence(cb, 0, fence, 0);
 }
 
-static int vela_fg(int rife, uint64_t serial, int format, const int *crop, double period, uint64_t fence, vka_img **gen,
+static int vela_fg(int selected, int changed, uint64_t serial, int format, const int *crop, double period, uint64_t fence, vka_img **gen,
                    double *hold, double *out_period, double game_t) {
     static vka_img *output;
     static VkImageView output_view;
     static uint64_t ticket;
     static double last;
-    static int failed[2];
-    const char *model = rife ? "RIFE" : "MLFI";
+    static int failed[VELA_FG_COUNT];
+    static const char *const names[VELA_FG_COUNT] = {"", "MLFI FG2", "RIFE Quality", "MLFI Fused", "RIFE Ultra Fast", "RIFE Fast"};
+    if (selected <= 0 || selected >= VELA_FG_COUNT) { reason("%s", "Unknown Vela model"); vka_fps_fg(-1, 1); atomic_store(&g_state, -1); return 0; }
+    const char *model = names[selected];
+    int rife = selected == VELA_FG_RIFE_QUALITY || selected == VELA_FG_RIFE_ULTRA_FAST || selected == VELA_FG_RIFE_FAST;
+    if (changed) last = 0;
     extern VkResult vka_tl_wait(VkSemaphore, uint64_t, uint64_t);
-    if (!V.vela_fg || (rife && !V.vela_rife) || failed[rife]) {
+    if (!V.vela_fg || (rife && !V.vela_rife) || failed[selected]) {
         atomic_store(&g_state, -1); vka_fps_fg(-1, 1); reason("%s", "Vela NPU unavailable"); return 0;
     }
     const vka_vela_api *api = vka_vela_get();
-    if (!api || (rife && !api->interpolate_rife)) { failed[rife] = 1; atomic_store(&g_state, -1); vka_fps_fg(-1, 1); reason("%s", "Vela HTP unavailable"); return 0; }
-    if (!rife && api->mlfi_fg40 && !V.vela_fg40) {
-        failed[0] = 1; atomic_store(&g_state, -1); vka_fps_fg(-1, 1); reason("%s", "MLFI FG2 shader features unavailable"); return 0;
+    if (!api || (!api->interpolate_model && (selected > VELA_FG_RIFE_QUALITY || (rife && !api->interpolate_rife)))) { failed[selected] = 1; atomic_store(&g_state, -1); vka_fps_fg(-1, 1); reason("%s", "Vela HTP unavailable"); return 0; }
+    if (selected == VELA_FG_MLFI_FG2 && !api->mlfi_fg40) model = "MLFI";
+    if (!rife && (selected == VELA_FG_MLFI_FUSED || api->mlfi_fg40) && !V.vela_fg40) {
+        failed[selected] = 1; atomic_store(&g_state, -1); vka_fps_fg(-1, 1); reason("%s", "MLFI shader features unavailable"); return 0;
     }
     if (fence && vka_tl_wait(V.tl, fence, vka_hang_ns()) != VK_SUCCESS) return 0;
     vka_img *im = vka_tex_acquire(serial);
@@ -423,17 +428,18 @@ static int vela_fg(int rife, uint64_t serial, int format, const int *crop, doubl
     VelaFgInput input = {im->img, {{x,y,0},{x+w,y+h,1}}, ++ticket, last > 0 && interval > 0 && interval < 0.125, 0, target, output->img, output_view};
     last = game_t;
     VelaFgOutput out = {0};
-    int ok = rife ? api->interpolate_rife(&input, copy_fmt, vela_fg_submit, &out) :
+    int ok = api->interpolate_model ? api->interpolate_model(selected, &input, copy_fmt, vela_fg_submit, &out) :
+             rife ? api->interpolate_rife(&input, copy_fmt, vela_fg_submit, &out) :
              copy_fmt ? api->interpolate_format(&input, copy_fmt, vela_fg_submit, &out) : api->interpolate(&input, vela_fg_submit, &out);
     vka_tex_drop(im);
-    if (!ok) { failed[rife]=1; atomic_store(&g_state, -1); vka_fps_fg(-1, 1); reason("%s graph failed", model); return 0; }
+    if (!ok) { failed[selected]=1; atomic_store(&g_state, -1); vka_fps_fg(-1, 1); reason("%s graph failed", model); return 0; }
     *out_period = period/2;
     if (!out.image) { atomic_store(&g_state, 2); reason("%s", "waiting for adjacent frames"); vka_fps_fg(2, 1); return 0; }
     gen[0] = output;
     // Use the requested 2x cadence for both images. The observed interval includes FIFO waits
     // caused by our previous desiredPresentTime. Feeding it back extends those same waits.
     *hold = *out_period;
-    atomic_store(&g_state, 1); reason("%s", "Vela NPU 2x"); vka_fps_fg(1, 2);
+    atomic_store(&g_state, 1); reason("%s 2x", model); vka_fps_fg(1, 2);
     if (!(ticket % 120) || ticket==2 || VKA_ENV("DM_FG_TIMINGS", 0))
         VLOG("%s HTP 2x: pack %.2f ms, graph %.2f ms", model, out.pack_ms, out.htp_ms);
     return 1;
@@ -446,6 +452,11 @@ int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence
     // below had no end (the present thread never came back, and the host's exit after the hang ran into its time limit)
     if (vka_hung()) return 0;
     int on = atomic_load(&g_on) > 0, mult = atomic_load(&g_mult), target = atomic_load(&g_target), flow = atomic_load(&g_flow);
+    static int prev_npu;
+    int npu = on && DM_GAME_VELA_FG ? VKA_ENV("DM_VELA_FG", 0) : 0;
+    int changed = npu != prev_npu;
+    prev_npu = npu;
+    vka_fps_npu_fg(npu);
     if (!on) {
         if (F.chain) { teardown(); VLOG("frame generation off"); }
         if (F.state >= 0) { atomic_store(&g_state, 0); reason("%s", "off"); }
@@ -457,10 +468,11 @@ int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence
     // (DM_PRESENT_INTERVAL=display, 8.3 ms at 120 Hz) whatever its limit
     int nxhost_fps_limit_get(void) __attribute__((weak)), nxhost_fps_decoupled(void) __attribute__((weak));
     { int lim = &nxhost_fps_limit_get ? nxhost_fps_limit_get() : 0; if (lim > 0 && period < 1.0 / lim) period = 1.0 / lim; }
-    int npu = DM_GAME_VELA_FG ? VKA_ENV("DM_VELA_FG", 0) : 0;
-    vka_fps_npu_fg(npu);
-    if (npu)
-        return vela_fg(npu == 2, serial, format, crop, period, fence, gen, hold, out_period, game_t);
+    if (npu) {
+        // Returning to LSFG needs a fresh pair of game frames and a fresh pacing history.
+        if (changed && F.chain) teardown();
+        return vela_fg(npu, changed, serial, format, crop, period, fence, gen, hold, out_period, game_t);
+    }
     if (!load()) { vka_fps_fg(-1, 1); return 0; }
     // The window's frame rate: a shorter output period at once, a longer one only after it held for 2 s. DKB switches its own present interval between 1 and 2 (60 and
     // 30 fps) many times a minute, and each switch would change the panel's mode (120 <-> 60 Hz); the generated frames are paced by hold, not by the panel's rate

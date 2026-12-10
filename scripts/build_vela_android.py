@@ -11,7 +11,19 @@ MLFI_MODEL = 'mlfi_fg2_192_s160_3lvl_u8.bin'
 RIFE_MODEL = 'rife415_lite_288x160_pyr_gs16_b23.bin'
 
 
-def stage_framegen(source, graph, target, compiler, rife):
+FUSED_MODEL = 'mlfi_fused_320_w8a8.bin'
+RIFE_EXTRA = {
+    'ultra_fast': ('rife415_lite_224x128_pyr_gs16_b23.bin', 'af7ba127bdb99ad3cd2c2ef9e8f3d7c4c5aa25534ff78838422f96dce12cb002'),
+    'fast': ('rife415_lite_256x160_pyr_gs16_b23.bin', 'da5b904d8c33443b8596ebc9594b8b4ff943274298c7525a459b0da45ea429c7'),
+}
+
+
+def verify_graph(graph, digest):
+    if hashlib.sha256(graph.read_bytes()).hexdigest() != digest:
+        raise ValueError(f'Unexpected Package 40 v81 graph: {graph.name}')
+
+
+def stage_framegen(source, graph, target, compiler, model):
     """Stage only the SDR 2x optical-flow path from Vela v0.25.1."""
     shaders = {
         'pack_mlfi_qrgb': ('6cb28cff364b3504224b0ffb907c884bc38bab7a9c2162fde8daa2fe4748c378', '0:0'),
@@ -21,16 +33,17 @@ def stage_framegen(source, graph, target, compiler, rife):
         'warp_mlfi': ('c444a30b4d3609202a9f2b953f2a95a6c65fefdff6e29ef787ad48c61b1216cc', '0:1 1:0 2:1 3:1 4:0'),
     }
     digest = '860048601760ffb329f37e7cd37c3ee028cdc53fc79796beeb6aa460bb24b071'
-    if not rife:
+    if model != RIFE_MODEL:
         digest = 'c5ef16bf1719abbc97d68aed1193d1693992a159cc9e95f722e98bd30a1d3b3f'
         del shaders['pack_rife'], shaders['decode_rife']
         shaders.update({
             'pack_mlfi_fused': ('bc6d95de60e2cfa430304b10349b2eafd51985cdf1cef8e315b8cde4dfbe5b05', '0:0'),
             'decode_mlfi_s3': ('ef4b14eedef5dc8489a3340eebf5e72243093334af0dcde93d7c3c914e278a9a', ''),
-            'warp_mlfi': (shaders['warp_mlfi'][0], '0:0 1:0 2:1 3:1 4:0'),
+            'warp_mlfi': (shaders['warp_mlfi'][0], f'0:0 1:0 2:{int(model == MLFI_MODEL)} 3:1 4:0'),
         })
-    if hashlib.sha256(graph.read_bytes()).hexdigest() != digest:
-        raise ValueError(f'Unexpected Package 40 v81 graph: {graph.name}')
+    if model == FUSED_MODEL:
+        digest = 'e5405c61769e3b3f818eeeacca2e28f6b37bd094aff45df9a80081984118cc7a'
+    verify_graph(graph, digest)
     target.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         intermediate = Path(tmp) / 'shader.spv'
@@ -43,7 +56,7 @@ def stage_framegen(source, graph, target, compiler, rife):
             spv = target / (name + '.spv')
             subprocess.run([compiler.with_name('spirv-opt'), *specialize, '-O', intermediate, '-o', spv], check=True)
             subprocess.run([compiler.with_name('spirv-val'), '--target-env', 'vulkan1.2', spv], check=True)
-    shutil.copy2(graph, target / (RIFE_MODEL if rife else MLFI_MODEL))
+    shutil.copy2(graph, target / model)
 
 
 def main():
@@ -54,7 +67,14 @@ def main():
     parser.add_argument('--rife-source', type=Path, help='Vela v0.25.1 checkout for optional RIFE 2x')
     parser.add_argument('--rife-graph', type=Path, help='Package 40 HTP v81 RIFE 4.15 Lite 288x160 graph')
     parser.add_argument('--mlfi-graph', type=Path, help='Package 40 HTP v81 MLFI FG2 Fast 192x112 graph')
+    parser.add_argument('--mlfi-fused-graph', type=Path, help='Package 40 MLFI Fused 320x180 graph')
+    for tier in RIFE_EXTRA:
+        parser.add_argument('--rife-' + tier.replace('_', '-') + '-graph', type=Path)
     args = parser.parse_args()
+    if args.mlfi_fused_graph and not args.mlfi_graph:
+        parser.error('--mlfi-fused-graph requires --mlfi-graph')
+    if any(getattr(args, 'rife_' + tier + '_graph') for tier in RIFE_EXTRA) and not args.rife_graph:
+        parser.error('Extra RIFE graphs require --rife-graph')
     if args.mlfi_graph and not args.rife_source:
         parser.error('--mlfi-graph requires the v0.25.1 shader source')
     if bool(args.rife_source) != bool(args.rife_graph):
@@ -107,9 +127,20 @@ def main():
     glslc = next((args.ndk / 'shader-tools').glob('*/glslc'))
     rife = payload / 'fg/rife'
     if args.rife_source:
-        stage_framegen(args.rife_source, args.rife_graph, rife, glslc, True)
+        stage_framegen(args.rife_source, args.rife_graph, rife, glslc, RIFE_MODEL)
         if args.mlfi_graph:
-            stage_framegen(args.rife_source, args.mlfi_graph, fg / 'mlfi', glslc, False)
+            stage_framegen(args.rife_source, args.mlfi_graph, fg / 'mlfi', glslc, MLFI_MODEL)
+        if args.mlfi_fused_graph:
+            stage_framegen(args.rife_source, args.mlfi_fused_graph, fg / 'mlfi_fused', glslc, FUSED_MODEL)
+        for tier, (name, digest) in RIFE_EXTRA.items():
+            graph = getattr(args, 'rife_' + tier + '_graph')
+            if graph:
+                verify_graph(graph, digest)
+                shutil.copy2(graph, rife / name)
+            elif (rife / name).exists():
+                parser.error('Use a fresh stage when removing a RIFE model')
+        if not args.mlfi_fused_graph and (fg / 'mlfi_fused').exists():
+            parser.error('Use a fresh stage when removing MLFI Fused')
     elif rife.exists():
         parser.error('Use a fresh output directory for a stage without RIFE')
     subprocess.run([glslc, '--target-env=vulkan1.2', '-O', SOURCE / 'tensor_tile.comp',

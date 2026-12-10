@@ -20,18 +20,59 @@ final class VelaNpu {
         Profile profile = Profile.of(id);
         return profile != null && profile.offersVelaFg();
     }
-    // Called for games that offer this backend.
-    static String fgLabel(String id, int model) {
-        return Tx.s(Profile.of(id).velaFg.equals("1") ? R.string.vela_fg : R.string.vela_fg_experimental, model == 2 ? "RIFE" : "MLFI");
+    static boolean offersFg(String id) {
+        return id == null ? supported() && BuildConfig.NX_LSFG : fgGame(id);
     }
-    static boolean fg(Context c, String id) {
-        return fgModel(c, id) != 0;
+
+    // Engine IDs are the original vela_fg_model preference values. Model IDs also travel to the host.
+    static final int LSFG = 0, MLFI = 1, RIFE = 2;
+    static final int FG2 = 1, QUALITY = 2, FUSED = 3, ULTRA_FAST = 4, FAST = 5;
+    private static boolean staged(int model) { return (BuildConfig.NX_FG_MODELS & (1 << model)) != 0; }
+
+    static int[] models(int engine) {
+        if (engine == MLFI) return staged(FUSED) ? new int[]{FG2, FUSED} : new int[]{FG2};
+        return java.util.stream.IntStream.of(ULTRA_FAST, FAST, QUALITY).filter(VelaNpu::staged).toArray();
+    }
+    static String modelName(int model) {
+        switch (model) {
+            case FG2: return staged(FG2) ? "FG2 Fast · 192×112" : "MLFI";
+            case FUSED: return "Fused · 320×180";
+            case ULTRA_FAST: return "Ultra Fast · 224×128";
+            case FAST: return "Fast · 256×160";
+            case QUALITY: return "Quality · 288×160";
+            default: return "LSFG";
+        }
+    }
+    static String engineName(int engine) { return engine == MLFI ? "MLFI" : engine == RIFE ? "RIFE" : "LSFG"; }
+    static String selectedLabel(int model) {
+        if (model == LSFG) return "LSFG";
+        if (model == FG2 && !staged(FG2)) return "MLFI";
+        return engineName(model == FG2 || model == FUSED ? MLFI : RIFE) + " " + modelName(model);
+    }
+    static String fgLabel(String id, int model) {
+        boolean trial = id != null && !Profile.of(id).velaFg.equals("1");
+        return Tx.s(trial ? R.string.vela_fg_experimental : R.string.vela_fg, selectedLabel(model));
+    }
+    static boolean fg(Context c, String id) { return engine(c, id) != LSFG; }
+    static int engine(Context c, String id) {
+        if (!offersFg(id)) return LSFG;
+        android.content.SharedPreferences p = Prefs.of(c);
+        int global = p.getInt("vela_fg_model", p.getBoolean("vela_fg", false) ? MLFI : LSFG);
+        String old = OwnSetting.key("vela_fg", id);
+        int inherited = id != null && p.contains(old) ? (p.getBoolean(old, false) ? MLFI : LSFG) : global;
+        int choice = p.getInt(OwnSetting.key("vela_fg_model", id), inherited);
+        return choice == MLFI || (choice == RIFE && staged(QUALITY)) ? choice : LSFG;
+    }
+    static String presetKey(int engine) { return engine == MLFI ? "vela_mlfi_preset" : "vela_rife_preset"; }
+    static int preset(Context c, String id, int engine) {
+        int fallback = engine == MLFI ? FG2 : QUALITY;
+        int selected = OwnSetting.num(Prefs.store(Prefs.of(c)), presetKey(engine), id, fallback);
+        for (int model : models(engine)) if (model == selected) return model;
+        return fallback;
     }
     static int fgModel(Context c, String id) {
-        if (!fgGame(id)) return 0;
-        int legacy = Prefs.of(c).getBoolean(Prefs.gameKey("vela_fg", id), false) ? 1 : 0;
-        int model = Prefs.of(c).getInt(Prefs.gameKey("vela_fg_model", id), legacy);
-        return model == 2 && BuildConfig.NX_RIFE ? 2 : model == 1 ? 1 : 0;
+        int backend = engine(c, id);
+        return backend == LSFG ? LSFG : preset(c, id, backend);
     }
     static String[] dlssModes() {
         String[] modes = Tx.arr(R.array.arr_dlss_modes);

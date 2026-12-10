@@ -292,7 +292,19 @@ android {
         buildConfigField 'String', 'NX_DIRTY', "\"${commit ? dirty : ''}\""
         buildConfigField 'String', 'NX_RELEASE_KIND', "\"${nxVersion.endsWith('-preview') ? 'preview' : nxReleaseKind}\""
         buildConfigField 'String', 'NX_MOVED_TO', "\"${nxMovedTo}\""
-        buildConfigField 'boolean', 'NX_RIFE', "${velaStage != null && new File(velaStage, 'assets/vela/fg/rife/rife415_lite_288x160_pyr_gs16_b23.bin').isFile()}"
+        def fgGraphs = [
+            1: 'mlfi/mlfi_fg2_192_s160_3lvl_u8.bin',
+            2: 'rife/rife415_lite_288x160_pyr_gs16_b23.bin',
+            3: 'mlfi_fused/mlfi_fused_320_w8a8.bin',
+            4: 'rife/rife415_lite_224x128_pyr_gs16_b23.bin',
+            5: 'rife/rife415_lite_256x160_pyr_gs16_b23.bin'
+        ]
+        def fgMask = 0
+        fgGraphs.each { id, path ->
+            if (velaStage && new File(velaStage, "assets/vela/fg/${path}").isFile()) fgMask |= 1 << id
+        }
+        buildConfigField 'int', 'NX_FG_MODELS', "${fgMask}"
+
         buildConfigField 'boolean', 'NX_VELA', "${velaStage != null}"
         buildConfigField 'boolean', 'NX_LSFG', "$nxLsfg"
         buildConfigField 'int', 'NX_MIN_SDK', "$nxMinSdk"

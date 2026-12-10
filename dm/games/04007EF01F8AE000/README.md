@@ -149,6 +149,21 @@ Four 1080p runs with per-frame diagnostics removed started below 38 °C skin and
 
 **Package 40 interpolation on Android.** On the PMA110 with Mainline Turnip v32, Fire Emblem 1.1.1 used the existing FSR 4 path from 640×360 to 1280×720. The original right-stick script reached a dialogue that held the map still. For the moving-map comparison, each launch loaded a copy of the same save, advanced the dialogue and swept the map cursor horizontally in alternating directions for 20 seconds. The local build offered MLFI FG2 Fast (192×112), RIFE 4.15 Lite Quality (288×160) and LSFG 2×. The older 320×180 MLFI graph and its matching shaders were loaded separately for comparison. Across two unrecorded sweeps per engine, the game averaged 29.97–30.03 fps and SurfaceFlinger recorded 60.01–60.12 distinct presentations per second. The p99 presentation interval was 16.59 ms in each run, with occasional longer intervals. In one sweep per engine, median HTP graph execution took 8.98 ms for FG2, 11.14 ms for RIFE and 13.13 ms for the older MLFI. LSFG's timestamped GPU pass took 0.70 ms. Skin temperature rose 0.30–0.46 °C during each 20-second sweep on USB power. The NPU build uses Vela's 480×270 perceptual luma images for flow refinement. In the map recordings FG2 and RIFE weakened the moving white selection corners on some frames. LSFG showed a translucent second outline.
 
+**Five-model local build (Package 40).** Each run used the same 1.1.1 save copy, alternating map sweep, Turnip v32 and FSR 4 at 640×360 to 1280×720. The launcher remembers a model per engine in both the defaults and game settings. MLFI defaults to FG2 Fast and RIFE to 4.15 Lite Quality. Each midpoint uses the selected output size.
+
+| Engine and inference input | Median graph or GPU pass (ms) | Game fps | Distinct presentations/s | p99 present interval (ms) |
+|---|---:|---:|---:|---:|
+| MLFI FG2 Fast, 192×112 | 8.95 | 30.00 | 60.04 | 16.59 |
+| MLFI Fused, 320×180 | 27.01 | 29.60 | 59.19 | 33.17 |
+| RIFE Ultra Fast, 224×128 | 6.69 | 30.03 | 60.10 | 16.59 |
+| RIFE Fast, 256×160 | 9.26 | 30.03 | 59.97 | 16.59 |
+| RIFE Quality, 288×160 | 11.14 | 30.03 | 60.03 | 16.59 |
+| LSFG 2×, 50% motion estimation | 0.70 (GPU) | 30.03 | 60.10 | 16.59 |
+
+With the native libraries and model assets used in the final APK, a single session switched from LSFG through all five models and back through LSFG, RIFE Fast and LSFG. Loading each NPU graph took 67–195 ms from application of the control. All engines resumed generating frames. No black or predominantly purple map center appeared in 2,075 captured frames during switching.
+
+The first eight seconds of each 20-second sweep were recorded. In a repeat without recording, Fused reached 29.50/58.95 with a 27.04 ms median graph and a 33.18 ms p99 presentation interval. Terrain colors held across the recordings. The moving targeting brackets lost detail in some NPU midpoints and showed a doubled edge with LSFG. Skin temperature increased by 0.04–0.28 °C during the recorded sweeps. The runs began at different temperatures and are too short to rank sustained heat.
+
 **Output and quality presets.** The optional Vela build takes the same four output sizes and five render percentages as FSR 3.1. Native, Quality, Balanced and Performance share FSR 4.1.1's standard network. Ultra performance uses its own weights. At 720p and 1080p the matching HTP graphs run directly. At 1440p the standard network runs the v81 1440p graph. The original 1152p output and 1440p Ultra performance use overlapping neural feature tiles. Motion vectors, temporal history and final reconstruction cover the whole output. MLFI keeps its motion model's input size and synthesizes the midpoint at the selected output size. A resolution change starts a new interpolation pair.
 
 ### AV1 movies on dav1d

@@ -2,7 +2,7 @@
 // match npu-layer/npufg. Android owns queue submission, history and presentation.
 struct VelaFgPasses {
     int width{}, height{};
-    bool rife{};
+    bool rife{}, fg2{};
     static constexpr auto general=VK_IMAGE_LAYOUT_GENERAL;
     static constexpr auto read=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     FgPass pack, luma_pack, flow_decode, mask_decode, warp;
@@ -11,8 +11,9 @@ struct VelaFgPasses {
     unsigned slot{};
     bool has_prior{};
 
-    void init(Runtime &sr,const std::filesystem::path &path,bool use_rife,int input_w,int input_h) {
+    void init(Runtime &sr,const std::filesystem::path &path,bool use_rife,bool use_fg2,int input_w,int input_h) {
         rife=use_rife;
+        fg2=use_fg2;
         width=input_w;
         height=input_h;
         constexpr auto sample=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -38,6 +39,13 @@ struct VelaFgPasses {
         if(rife) check(vkMapMemory(sr.dev,stats.memory,0,16,0,&stats.mapped),"map RIFE cut statistics");
     }
 
+    void destroy(VkDevice device) {
+        for(auto pass : {&pack,&luma_pack,&flow_decode,&mask_decode,&warp}) pass->destroy(device);
+        for(auto im : {&flows[0],&flows[1],&hud[0],&hud[1],&luma[0],&luma[1],&mask})
+            fsr4core::destroy_image(device,*im);
+        fsr4core::destroy_buffer(device,stats);
+    }
+
     void resize(Runtime &sr,uint32_t w,uint32_t h) {
         for(auto &im:hud) {
             if(im.image) fsr4core::destroy_image(sr.dev,im);
@@ -59,8 +67,8 @@ struct VelaFgPasses {
     void pack_pair(Runtime &sr,VkCommandBuffer cb,const Image &prev,const Image &cur,VkSampler sampler,
                    const Runtime::Shared &packed) {
         if(!rife) {
-            const int pc[]{0,width,height,1};  // Two RGB pairs per invocation in the FG2 U8 input.
-            pack.record(cb,width/2,height,{FgResource::sample(prev,sampler),FgResource::sample(cur,sampler),
+            const int pc[]{0,width,height,int(fg2)};
+            pack.record(cb,fg2 ? width/2 : width,height,{FgResource::sample(prev,sampler),FgResource::sample(cur,sampler),
                         FgResource::storage(packed)},pc,sizeof(pc));
             return;
         }
@@ -89,7 +97,7 @@ struct VelaFgPasses {
         const auto color=VK_IMAGE_ASPECT_COLOR_BIT;
         sr.image_barrier(cb,flows[slot].image,color,VK_IMAGE_LAYOUT_UNDEFINED,general);
         const struct { int out_w,out_h,hdr,w,h,prior; float t; } params{
-            int(cur.width),int(cur.height),0,rife ? width : 160,rife ? height : 90,int(has_prior),0.5f};
+            int(cur.width),int(cur.height),0,rife ? width : (fg2 ? 160 : 240),rife ? height : (fg2 ? 90 : 135),int(has_prior),0.5f};
         flow_decode.record(cb,480,270,{FgResource::storage(flow_words),FgResource::store(flows[slot]),
             FgResource::sample(luma[index^1],sampler),FgResource::sample(luma[index],sampler),
             FgResource::sample(has_prior ? flows[slot^1] : cur,sampler)},&params,sizeof(params));
@@ -99,8 +107,8 @@ struct VelaFgPasses {
                 FgResource::storage(flow_words)},&weights,sizeof(weights));
         } else {
             sr.image_barrier(cb,mask.image,color,VK_IMAGE_LAYOUT_UNDEFINED,general);
-            const int pc[]{width,height,1};  // Four quantized FG2 weights5 pixels per invocation.
-            mask_decode.record(cb,width/4,height,{FgResource::storage(mask_words),FgResource::store(mask)},pc,sizeof(pc));
+            const int pc[]{width,height,int(fg2)};
+            mask_decode.record(cb,fg2 ? width/4 : width/2,height,{FgResource::storage(mask_words),FgResource::store(mask)},pc,sizeof(pc));
         }
         sr.image_barrier(cb,flows[slot].image,color,general,read);
         sr.image_barrier(cb,mask.image,color,general,read);
@@ -121,7 +129,7 @@ struct VelaFgPasses {
         // Vela's SDR 2x specialization uses HUD history and the mask inferred at native t=0.5.
         constexpr int hud_update=8|16, unbiased=64, rife_native_t=128|256, reset_hud=32;
         const struct { int w,h,swap,flags; float t; int mv_w,mv_h; } pc{
-            int(out.width),int(out.height),0,hud_update | unbiased | (rife ? rife_native_t : 0) | int(cut) | (has_prior ? 0 : reset_hud),0.5f,480,270};
+            int(out.width),int(out.height),0,hud_update | ((fg2 || rife) ? unbiased : 0) | (rife ? rife_native_t : 0) | int(cut) | (has_prior ? 0 : reset_hud),0.5f,480,270};
         warp.record(cb,out.width,out.height,{FgResource::sample(prev,sampler),FgResource::sample(cur,sampler),
             FgResource::sample(cut ? cur : flows[slot],sampler),FgResource::sample(cut ? cur : mask,sampler),
             FgResource::store(out),FgResource::sample(cur,sampler),FgResource::sample(hud[slot^1],sampler),

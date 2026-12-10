@@ -56,7 +56,7 @@ final class Lsfg {
     private static SharedPreferences prefs(Context c) { return Prefs.of(c); }
     // The settings: the main screen's defaults (Settings › Frame generation: "lsfg", "lsfg_mult", ...), then each game's own value of each (Game settings › Frame
     // generation, the in-game panel: "<key>@<title ID>"). A game without its own value takes the default; titleId null reads and writes the defaults
-    static final String[] KEYS = {"lsfg", "lsfg_mult", "lsfg_target", "lsfg_flow", "lsfg_quality", "vela_fg", "vela_fg_model"};
+    static final String[] KEYS = {"lsfg", "lsfg_mult", "lsfg_target", "lsfg_flow", "lsfg_quality", "vela_fg", "vela_fg_model", "vela_mlfi_preset", "vela_rife_preset"};
     private static String key(String k, String titleId) { return OwnSetting.key(k, titleId); }
     private static boolean bool(Context c, String k, String titleId, boolean d) { return OwnSetting.bool(Prefs.store(prefs(c)), k, titleId, d); }
     private static int num(Context c, String k, String titleId, int d) { return OwnSetting.num(Prefs.store(prefs(c)), k, titleId, d); }
@@ -158,11 +158,11 @@ final class Lsfg {
         for (int i = 0; i < values.length; i++) {
             RadioButton b = new RadioButton(c);
             b.setText(labels[i]);
-            b.setId(1000 + i);
+            b.setId(View.generateViewId());
             g.addView(b);
             if (values[i] == current) b.setChecked(true);
         }
-        g.setOnCheckedChangeListener((gr, id) -> pick.accept(values[id - 1000]));
+        g.setOnCheckedChangeListener((gr, id) -> pick.accept(values[gr.indexOfChild(gr.findViewById(id))]));
         return g;
     }
 
@@ -172,13 +172,15 @@ final class Lsfg {
      */
     static TextView rows(Context c, LinearLayout box, String status, Runnable apply, String titleId) {
         TextView head = new TextView(c);
-        head.setText(Tx.s(VelaNpu.fgGame(titleId) ? R.string.settings_frame_generation : R.string.game_frame_generation_lossless_scaling_yo));
+        head.setText(Tx.s(VelaNpu.offersFg(titleId) ? R.string.settings_frame_generation : R.string.game_frame_generation_lossless_scaling_yo));
         head.setPadding(0, 24, 0, 0);
         box.addView(head);
         if (!BuildConfig.NX_LSFG) { TextView t = new TextView(c); t.setText(Tx.s(R.string.game_not_in_this_build_built)); box.addView(t); return null; }
         // The options only where they apply: everything below the switch only with frame generation on; the frames per game frame only with a fixed rate (with a
         // target the multiplier follows the target)
         LinearLayout opts = new LinearLayout(c), lsfg = new LinearLayout(c), fixed = new LinearLayout(c);
+        LinearLayout presets = new LinearLayout(c);
+        presets.setOrientation(LinearLayout.VERTICAL);
         opts.setOrientation(LinearLayout.VERTICAL);
         lsfg.setOrientation(LinearLayout.VERTICAL);
         fixed.setOrientation(LinearLayout.VERTICAL);
@@ -188,7 +190,7 @@ final class Lsfg {
             fixed.setVisibility(target(c, titleId) == 0 ? View.VISIBLE : View.GONE);
         };
         CheckBox on = new CheckBox(c);
-        on.setText(Tx.s(VelaNpu.fgGame(titleId) ? R.string.settings_frame_generation : R.string.game_frame_generation_lsfg));
+        on.setText(Tx.s(VelaNpu.offersFg(titleId) ? R.string.settings_frame_generation : R.string.game_frame_generation_lsfg));
         on.setChecked(on(c, titleId));
         on.setOnCheckedChangeListener((b, v) -> { prefs(c).edit().putBoolean(key("lsfg", titleId), v).commit(); vis.run(); apply.run(); });
         box.addView(on);
@@ -201,20 +203,43 @@ final class Lsfg {
         String[] tl = new String[tv.length], ml = new String[mv.length];
         for (int i = 0; i < tv.length; i++) tl[i] = tv[i] == 0 ? Tx.s(R.string.game_fixed) : String.valueOf(tv[i]);
         for (int i = 0; i < mv.length; i++) ml[i] = mv[i] + "x";
-        if (VelaNpu.fgGame(titleId)) {
-            int[] models = BuildConfig.NX_RIFE ? new int[]{0, 1, 2} : new int[]{0, 1};
-            String[] labels = new String[models.length];
-            labels[0] = "LSFG";
-            for (int i = 1; i < models.length; i++) labels[i] = VelaNpu.fgLabel(titleId, i);
-            RadioGroup npu = choice(c, models, VelaNpu.fgModel(c, titleId), labels, model -> {
-                prefs(c).edit().putInt(key("vela_fg_model", titleId), model).commit();
+        if (VelaNpu.offersFg(titleId)) {
+            int[] engines = VelaNpu.models(VelaNpu.RIFE).length > 0 ? new int[]{0, 1, 2} : new int[]{0, 1};
+            String[] labels = new String[engines.length];
+            for (int i = 0; i < engines.length; i++) labels[i] = VelaNpu.engineName(engines[i]);
+            Runnable update = () -> {
                 if (c instanceof GameActivity) VelaNpu.push(c, titleId);
-                st.setText(model != 0 ? "" : status);
                 apply.run();
+            };
+            Runnable showPresets = () -> {
+                presets.removeAllViews();
+                int engine = VelaNpu.engine(c, titleId);
+                if (engine == VelaNpu.LSFG) return;
+                TextView header = new TextView(c);
+                Profile profile = titleId == null ? null : Profile.of(titleId);
+                header.setText(Tx.s(profile != null && !profile.velaFg.equals("1") ?
+                                    R.string.vela_model_experimental : R.string.vela_model));
+                presets.addView(header);
+                int[] models = VelaNpu.models(engine);
+                String[] names = new String[models.length];
+                for (int i = 0; i < models.length; i++) names[i] = VelaNpu.modelName(models[i]);
+                RadioGroup tiers = choice(c, models, VelaNpu.preset(c, titleId, engine), names, model -> {
+                    prefs(c).edit().putInt(key(VelaNpu.presetKey(engine), titleId), model).commit();
+                    update.run();
+                });
+                tiers.setOrientation(LinearLayout.VERTICAL);
+                presets.addView(tiers);
+            };
+            RadioGroup backends = choice(c, engines, VelaNpu.engine(c, titleId), labels, engine -> {
+                prefs(c).edit().putInt(key("vela_fg_model", titleId), engine).commit();
+                st.setText(engine == VelaNpu.LSFG ? status : "");
+                showPresets.run();
                 vis.run();
+                update.run();
             });
-            npu.setOrientation(LinearLayout.VERTICAL);
-            opts.addView(npu);
+            opts.addView(backends);
+            opts.addView(presets);
+            showPresets.run();
         }
         TextView l2 = new TextView(c); l2.setText(Tx.s(R.string.game_target_frame_rate)); lsfg.addView(l2);
         lsfg.addView(choice(c, tv, target(c, titleId), tl, v -> { prefs(c).edit().putInt(key("lsfg_target", titleId), v).commit(); vis.run(); apply.run(); }));
