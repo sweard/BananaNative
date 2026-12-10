@@ -92,6 +92,7 @@ DM_FASTBOOT	developer	Game			text			both
 DM_FD_LOG	developer	Diagnostics			text			both							
 DM_FG_ENGINE	developer	Performance			text			both							
 DM_FG_MENU	developer	Performance			text			both							
+DM_FG_TIMINGS	developer	Diagnostics			text			both
 DM_FIXED_TIME	developer	Game			text			both							
 DM_FONT_DIR	developer	Diagnostics			text			both							
 DM_FORCE_STRICT	developer	Diagnostics			text			both							
@@ -528,7 +529,7 @@ DM_UE_TEXTURE_POOL	internal	Memory			text			both						Mac or iOS only
 DM_UE_TRANSLUCENT_VOLUME_OFF	developer	Game			text			both							
 DM_USER	developer	Game			text			both							
 DM_USERS	developer	Game			text			both							
-DM_VELA_FG	internal	Graphics			text			both						set by the supported game’s frame generation control	
+DM_VELA_FG	internal	Graphics			text			both						selected in the supported game settings
 DM_VELA_ROOT	internal	Graphics			text			both						model directory set by the launcher	
 DM_VK_ADPF	developer	Graphics			text			both							
 DM_VK_ADPF_GPU	developer	Graphics			text			both							

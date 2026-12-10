@@ -292,6 +292,7 @@ android {
         buildConfigField 'String', 'NX_DIRTY', "\"${commit ? dirty : ''}\""
         buildConfigField 'String', 'NX_RELEASE_KIND', "\"${nxVersion.endsWith('-preview') ? 'preview' : nxReleaseKind}\""
         buildConfigField 'String', 'NX_MOVED_TO', "\"${nxMovedTo}\""
+        buildConfigField 'boolean', 'NX_RIFE', "${velaStage != null && new File(velaStage, 'assets/vela/fg/rife/rife415_lite_288x160_pyr_gs16_b23.bin').isFile()}"
         buildConfigField 'boolean', 'NX_VELA', "${velaStage != null}"
         buildConfigField 'boolean', 'NX_LSFG', "$nxLsfg"
         buildConfigField 'int', 'NX_MIN_SDK', "$nxMinSdk"

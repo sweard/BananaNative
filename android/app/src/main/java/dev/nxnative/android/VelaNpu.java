@@ -21,11 +21,17 @@ final class VelaNpu {
         return profile != null && profile.offersVelaFg();
     }
     // Called for games that offer this backend.
-    static String fgLabel(String id) {
-        return Tx.s(Profile.of(id).velaFg.equals("1") ? R.string.vela_fg : R.string.vela_fg_experimental);
+    static String fgLabel(String id, int model) {
+        return Tx.s(Profile.of(id).velaFg.equals("1") ? R.string.vela_fg : R.string.vela_fg_experimental, model == 2 ? "RIFE" : "MLFI");
     }
     static boolean fg(Context c, String id) {
-        return fgGame(id) && Prefs.of(c).getBoolean(Prefs.gameKey("vela_fg", id), false);
+        return fgModel(c, id) != 0;
+    }
+    static int fgModel(Context c, String id) {
+        if (!fgGame(id)) return 0;
+        int legacy = Prefs.of(c).getBoolean(Prefs.gameKey("vela_fg", id), false) ? 1 : 0;
+        int model = Prefs.of(c).getInt(Prefs.gameKey("vela_fg_model", id), legacy);
+        return model == 2 && BuildConfig.NX_RIFE ? 2 : model == 1 ? 1 : 0;
     }
     static String[] dlssModes() {
         String[] modes = Tx.arr(R.array.arr_dlss_modes);
@@ -38,7 +44,7 @@ final class VelaNpu {
         File dir = c.getExternalFilesDir(null);
         if (dir == null) return;
         try (FileWriter w = new FileWriter(new File(dir, "ctl.txt"), true)) {
-            w.write("env DM_VELA_FG=" + (fg(c, id) ? "1" : "0") + "\n");
+            w.write("env DM_VELA_FG=" + fgModel(c, id) + "\n");
         } catch (IOException e) { Native.note("[RED] Vela live setting: " + e); }
     }
     private static void unpack(AssetManager assets, String key, File dest) throws IOException {
@@ -64,7 +70,7 @@ final class VelaNpu {
                 if (!tmp.renameTo(root) && !root.isDirectory()) throw new IOException("Cannot publish model stage");
             }
             env.add("DM_VELA_ROOT=" + root.getPath());
-            env.add("DM_VELA_FG=" + (fg(c, id) ? "1" : "0"));
+            env.add("DM_VELA_FG=" + fgModel(c, id));
         } catch (Exception e) { Native.note("[RED] Vela models: " + e); }
     }
 }

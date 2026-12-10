@@ -278,6 +278,7 @@ static void gputime_take(unsigned k) {   // slot k's fence is signalled
     if (TA.serial != F.fr[k].serial || TA.cgen != F.fr[k].cgen) { memset(&TA, 0, sizeof TA); TA.serial = F.fr[k].serial; TA.cgen = F.fr[k].cgen; }
     double ms = (double)(t[1] - t[0]) * T.tick / 1e6;
     if (F.fr[k].ng && F.fr[k].flow == F.flow) { F.fg_ms = F.fg_ms > 0 ? F.fg_ms + (ms - F.fg_ms) * 0.1 : ms; F.fg_at = mono_s(); }   // (autoflow: this chain's frames that generated)
+    if (F.fr[k].ng && VKA_ENV("DM_FG_TIMINGS", 0)) VLOG("LSFG GPU: %.2f ms", ms);
     TA.n++; TA.sum += ms; TA.ng += (double)F.fr[k].ng; if (ms > TA.max) TA.max = ms;
     if (TA.n == 600) {
         VLOG("frame generation: GPU %.2f ms a game frame on average (%.2f at most), %.2f generated frames a game frame, %s order, %s shaders, %ux%u flow %d%%; %u game frames "
@@ -352,19 +353,23 @@ static VkResult vela_fg_submit(VkCommandBuffer cb, VkFence fence) {
     return vka_submit_fence(cb, 0, fence, 0);
 }
 
-static int vela_fg(uint64_t serial, int format, const int *crop, double period, uint64_t fence, vka_img **gen,
+static int vela_fg(int rife, uint64_t serial, int format, const int *crop, double period, uint64_t fence, vka_img **gen,
                    double *hold, double *out_period, double game_t) {
     static vka_img *output;
     static VkImageView output_view;
     static uint64_t ticket;
     static double last;
-    static int failed;
+    static int failed[2];
+    const char *model = rife ? "RIFE" : "MLFI";
     extern VkResult vka_tl_wait(VkSemaphore, uint64_t, uint64_t);
-    if (!V.vela_fg || failed) {
+    if (!V.vela_fg || (rife && !V.vela_rife) || failed[rife]) {
         atomic_store(&g_state, -1); vka_fps_fg(-1, 1); reason("%s", "Vela NPU unavailable"); return 0;
     }
     const vka_vela_api *api = vka_vela_get();
-    if (!api) { failed = 1; atomic_store(&g_state, -1); vka_fps_fg(-1, 1); reason("%s", "Vela HTP unavailable"); return 0; }
+    if (!api || (rife && !api->interpolate_rife)) { failed[rife] = 1; atomic_store(&g_state, -1); vka_fps_fg(-1, 1); reason("%s", "Vela HTP unavailable"); return 0; }
+    if (!rife && api->mlfi_fg40 && !V.vela_fg40) {
+        failed[0] = 1; atomic_store(&g_state, -1); vka_fps_fg(-1, 1); reason("%s", "MLFI FG2 shader features unavailable"); return 0;
+    }
     if (fence && vka_tl_wait(V.tl, fence, vka_hang_ns()) != VK_SUCCESS) return 0;
     vka_img *im = vka_tex_acquire(serial);
     if (!im) return 0;
@@ -393,15 +398,15 @@ static int vela_fg(uint64_t serial, int format, const int *crop, double period, 
     vk.vkGetPhysicalDeviceFormatProperties(V.pd, read_fmt, &props);
     if ((props.optimalTilingFeatures & needed) != needed) { last = 0; vka_tex_drop(im); return 0; }
     if (copy_fmt) {
-        if (!api->interpolate_format) {
+        if (!rife && !api->interpolate_format) {
             VRED_ONCE("MLFI: the staged Vela bridge lacks window-format input");
             reason("%s", "Vela bridge lacks window-format input");
             atomic_store(&g_state, -1); vka_fps_fg(-1, 1);
             last = 0; vka_tex_drop(im); return 0;
         }
         static int told;
-        if (!told++) VLOG("MLFI: copy window pixels in VkFormat %d from image format %d, crop %dx%d -> %ux%u",
-                          read_fmt, im->f.vk, w, h, target.width, target.height);
+        if (!told++) VLOG("%s: copy window pixels in VkFormat %d from image format %d, crop %dx%d -> %ux%u",
+                          model, read_fmt, im->f.vk, w, h, target.width, target.height);
     }
     if (!output || output->w != target.width || output->h != target.height) {
         if (output) {
@@ -412,15 +417,16 @@ static int vela_fg(uint64_t serial, int format, const int *crop, double period, 
         output = out_new(target, LSFG_MAX_GENERATIONS, &output_view);
         if (!output) { vka_tex_drop(im); return 0; }
         last = 0;
-        VLOG("MLFI midpoint target %ux%u", target.width, target.height);
+        VLOG("%s midpoint target %ux%u", model, target.width, target.height);
     }
     double interval = game_t-last;
     VelaFgInput input = {im->img, {{x,y,0},{x+w,y+h,1}}, ++ticket, last > 0 && interval > 0 && interval < 0.125, 0, target, output->img, output_view};
     last = game_t;
     VelaFgOutput out = {0};
-    int ok = copy_fmt ? api->interpolate_format(&input, copy_fmt, vela_fg_submit, &out) : api->interpolate(&input, vela_fg_submit, &out);
+    int ok = rife ? api->interpolate_rife(&input, copy_fmt, vela_fg_submit, &out) :
+             copy_fmt ? api->interpolate_format(&input, copy_fmt, vela_fg_submit, &out) : api->interpolate(&input, vela_fg_submit, &out);
     vka_tex_drop(im);
-    if (!ok) { failed=1; atomic_store(&g_state, -1); vka_fps_fg(-1, 1); reason("%s", "MLFI graph failed"); return 0; }
+    if (!ok) { failed[rife]=1; atomic_store(&g_state, -1); vka_fps_fg(-1, 1); reason("%s graph failed", model); return 0; }
     *out_period = period/2;
     if (!out.image) { atomic_store(&g_state, 2); reason("%s", "waiting for adjacent frames"); vka_fps_fg(2, 1); return 0; }
     gen[0] = output;
@@ -428,7 +434,8 @@ static int vela_fg(uint64_t serial, int format, const int *crop, double period, 
     // caused by our previous desiredPresentTime. Feeding it back extends those same waits.
     *hold = *out_period;
     atomic_store(&g_state, 1); reason("%s", "Vela NPU 2x"); vka_fps_fg(1, 2);
-    if (!(ticket % 120) || ticket==2) VLOG("MLFI HTP 2x: pack %.2f ms, graph %.2f ms", out.pack_ms, out.htp_ms);
+    if (!(ticket % 120) || ticket==2 || VKA_ENV("DM_FG_TIMINGS", 0))
+        VLOG("%s HTP 2x: pack %.2f ms, graph %.2f ms", model, out.pack_ms, out.htp_ms);
     return 1;
 }
 
@@ -450,10 +457,10 @@ int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence
     // (DM_PRESENT_INTERVAL=display, 8.3 ms at 120 Hz) whatever its limit
     int nxhost_fps_limit_get(void) __attribute__((weak)), nxhost_fps_decoupled(void) __attribute__((weak));
     { int lim = &nxhost_fps_limit_get ? nxhost_fps_limit_get() : 0; if (lim > 0 && period < 1.0 / lim) period = 1.0 / lim; }
-    int npu = DM_GAME_VELA_FG && VKA_ENV("DM_VELA_FG", 0);
+    int npu = DM_GAME_VELA_FG ? VKA_ENV("DM_VELA_FG", 0) : 0;
     vka_fps_npu_fg(npu);
     if (npu)
-        return vela_fg(serial, format, crop, period, fence, gen, hold, out_period, game_t);
+        return vela_fg(npu == 2, serial, format, crop, period, fence, gen, hold, out_period, game_t);
     if (!load()) { vka_fps_fg(-1, 1); return 0; }
     // The window's frame rate: a shorter output period at once, a longer one only after it held for 2 s. DKB switches its own present interval between 1 and 2 (60 and
     // 30 fps) many times a minute, and each switch would change the panel's mode (120 <-> 60 Hz); the generated frames are paced by hold, not by the panel's rate

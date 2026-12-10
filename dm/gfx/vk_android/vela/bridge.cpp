@@ -3,6 +3,8 @@
 #include "vela.h"
 #include <android/log.h>
 #include <dlfcn.h>
+#include <linux/dma-buf.h>
+#include <sys/ioctl.h>
 #include <unistd.h>
 #include <atomic>
 #include <chrono>

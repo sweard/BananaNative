@@ -100,7 +100,7 @@ void vka_exec_counts(uint64_t *ops, uint64_t *subs, uint64_t *rec_ns);   // vka_
 
 // ---------- Device (vka_dev.c) ----------
 typedef struct {
-    int vela_sr, vela_fg;
+    int vela_sr, vela_fg, vela_fg40, vela_rife;
     VkInstance inst; VkPhysicalDevice pd; VkDevice dev; VkQueue q; uint32_t qf;
     VkPhysicalDeviceProperties props; VkPhysicalDeviceMemoryProperties memp;
     int placed, placed_range, unmap_reserve, fd_alias, bda, uab, display_timing, has_android_surface;
