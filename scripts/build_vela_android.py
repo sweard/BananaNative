@@ -18,6 +18,17 @@ RIFE_EXTRA = {
 }
 
 
+# Package 40 fsr4.wpack compiled for SM8850 using the OEM QNN HTP backend.
+SR_MODELS = {
+    'nf4_k1h.bin': '895841949fa8b829e1faab66124f195541f23c3877c996ab16502f60a034e238',
+    'nf4_k1h_360.bin': '785ee60ddc5e0f99a27471509d24d1630ad1c03fbea34e62e771d244cbc7d3bb',
+    'nf4_k1h_720_1440p.bin': '02fc44c4acbe8d882a5e57433839054ac5cdb711cdee6431f65f4f4433c295ba',
+    'nf4up_k1h.bin': '1715ac524e947a468b0277f7285ce4952bd70f628bae195e0bb24f2f7df6f49f',
+    'nf4up_k1h_360.bin': '25e03c3fa0a2c04a36b3b9bca6b6612ed8b90685a0bbda8b90dbe77a7e00d70b',
+    'nf4up_k1h_452.bin': '23026038ebc94ff3b3e76459b9f466fc029f0ed488cd46b7a9d3165aa1152c66',
+}
+
+
 def verify_graph(graph, digest):
     if hashlib.sha256(graph.read_bytes()).hexdigest() != digest:
         raise ValueError(f'Unexpected Package 40 v81 graph: {graph.name}')
@@ -63,7 +74,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('ndk', 'vulkan-headers', 'vela-provider', 'qnn-sdk', 'runtime', 'out'):
         parser.add_argument('--' + name, type=Path, required=True)
-    parser.add_argument('--models', type=Path, help='Directory of Vela v81 QNN graphs (defaults to runtime/fsr4)')
+    parser.add_argument('--models', type=Path, help='Package 40 SM8850 SR graphs compiled from fsr4.wpack (defaults to runtime/fsr4)')
     parser.add_argument('--rife-source', type=Path, help='Vela v0.25.1 checkout for optional RIFE 2x')
     parser.add_argument('--rife-graph', type=Path, help='Package 40 HTP v81 RIFE 4.15 Lite 288x160 graph')
     parser.add_argument('--mlfi-graph', type=Path, help='Package 40 HTP v81 MLFI FG2 Fast 192x112 graph')
@@ -104,8 +115,9 @@ def main():
     payload = args.out / 'assets/vela'
     payload.mkdir(exist_ok=True, parents=True)
     models = args.models or args.runtime / 'fsr4'
-    for name in ('nf4_k1h', 'nf4_k1h_360', 'nf4_k1h_720_1440p', 'nf4up_k1h', 'nf4up_k1h_360', 'nf4up_k1h_452'):
-        shutil.copy2(models / (name + '.bin'), payload)
+    for name, digest in SR_MODELS.items():
+        verify_graph(models / name, digest)
+        shutil.copy2(models / name, payload)
     fg = payload / 'fg'
     if args.mlfi_graph:
         if (fg / 'mlfi_fused.bin').exists():

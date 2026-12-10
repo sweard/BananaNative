@@ -371,7 +371,7 @@ VkImageView Runtime::record(const VelaScene &s, VkCommandBuffer &cb) {
     for(auto i:{s.color,s.depth,s.motion}) image_barrier(cb,i.image,i.aspect,general,read);
     if(direct) ownership(cb,0,true);
     fsr4::AndroidHtpPass job{direct ? active->io[0].address : 0,
-                             (single_window) ? active->io[1].address : assembled_address,execute_htp,0};
+                             (single_window) ? active->io[1].address : assembled_address,execute_htp};
     fsr4::android_htp=&job;
     try { core->record(cb,image(s.color),image(s.depth),image(s.motion),{},output,c); }
     catch(...) {
@@ -397,6 +397,7 @@ int vela_init(VkInstance instance,VkPhysicalDevice pd,VkDevice dev,uint32_t fami
             auto state=std::make_unique<Runtime>();
             state->dev=dev; state->pd=pd; state->family=family; state->capture_root=root;
             state->get_device_proc_addr=gdpa;
+            setenv("VELA_PIPE_CACHE_DIR",(state->capture_root/"pipeline-cache").c_str(),0);
             state->open_htp(root);
             runtime.store(state.release());
             return true;

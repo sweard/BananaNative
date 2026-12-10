@@ -166,6 +166,17 @@ The first eight seconds of each 20-second sweep were recorded. In a repeat witho
 
 **Output and quality presets.** The optional Vela build takes the same four output sizes and five render percentages as FSR 3.1. Native, Quality, Balanced and Performance share FSR 4.1.1's standard network. Ultra performance uses its own weights. At 720p and 1080p the matching HTP graphs run directly. At 1440p the standard network runs the v81 1440p graph. The original 1152p output and 1440p Ultra performance use overlapping neural feature tiles. Motion vectors, temporal history and final reconstruction cover the whole output. MLFI keeps its motion model's input size and synthesizes the midpoint at the selected output size. A resolution change starts a new interpolation pair.
 
+**Package 40 FSR 4 on SM8850.** On Turnip v32, the same 20-second map sweep on 1.1.1 ran at 640×360 to 1280×720 with RIFE Ultra Fast 2×. Replacing the previous Vulkan provider and Package 37 HTP graphs with the v0.25.1 provider and Package 40 graphs gave the following results. Each graph median uses five samples taken during the sweep.
+
+| FSR 4 build | SR graph median (ms) | Game FPS | Presented FPS | Present p99 (ms) |
+|---|---:|---:|---:|---:|
+| Previous | 3.87 | 30.07 | 60.09 | 16.59 |
+| Package 40 | 4.05 | 30.03 | 60.16 | 16.59 |
+
+The updated run started the sweep with a warmer battery (36.7 °C versus 36.2 °C). Both clips retained normal terrain colors. The thin selection brackets still showed breaks in some intermediate frames with RIFE Ultra Fast.
+
+With frame generation off, Turnip ran the HTP graph at all five render scales for each of the 720p, 1080p, original 1152p and 1440p outputs. The system Adreno driver also ran the 640×360 to 1280×720 graph in a separate launch.
+
 ### AV1 movies on dav1d
 
 The 82 movies are AV1 at 2560x1440. Android's default sends AV1 to the phone's hardware decoder ([Movie pictures late: decoding on the player's thread, AV1 on the CPU](../../../docs/reference/movies.md#movie-pictures-late-decoding-on-the-players-thread-av1-on-the-cpu-android)), and other games keep it. This game's profile has `av1_decoder dav1d`: dav1d frame-parallel (8 task threads and 5 frames in flight on an 8-core phone), its arm64 assembly built into the Android host, each picture converted to RGBA on the decode thread and written into the image pool's tracked pages in one go (`hle_movie_av1.c`, `hle_codec_video.c`). Measured on the same Thor:

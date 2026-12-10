@@ -121,6 +121,21 @@ Linux can build the stage with Zsh, the .NET 10 SDK and the Linux Android NDK. S
 
 `-PnxExperimentalGames=<title ID>,<title ID>,...` adds profiles to the selected roster in dev, play and production builds. Each extra profile needs a build row and `shader_map.tsv`. A bundled profile without an Android readiness status shows the same bring-up warning as the experimental ports. This controls APK inclusion. The game still needs a compatible dump and the Android host features and shader translation its build uses.
 
+### Local Vela NPU build for SM8850
+
+The Android bridge uses the Vulkan provider and FSR 4.1.1 weights from [Vela v0.25.1 (NPU Package 40)](https://github.com/zrprod9-cmyk/vela/releases/tag/v0.25.1). Pass that checkout's `provider/` to `--vela-provider`. Extract `packs/fsr4.wpack` from the release's `vela-npu-user-40.tar.zst`. Compile each of the six graph names listed in [the staging script](../scripts/build_vela_android.py) with the Package 40 Android graph compiler and the X9U's OEM QNN HTP backend:
+
+```sh
+export ADSP_LIBRARY_PATH=/odm/lib/rfsa/adsp
+export LD_LIBRARY_PATH=/system/lib64:/odm/lib64:/vendor/lib64
+# Example graph name, without the .bin suffix
+graph=nf4_k1h_360
+vela-npu-compile --wpack fsr4.wpack --graph "$graph" --out "$graph.bin" \
+  --soc-model 660 --lib /odm/lib64/libQnnHtp.so
+```
+
+Pass the directory containing the six binaries to `--models`. The staging script checks their SHA-256 digests before packaging them. The five MLFI and RIFE graphs use the separate frame-generation arguments shown by `--help`.
+
 ## The launcher
 
 - **Icon and background**: the icon is an original banana drawn as vector paths with a small happy face (`res/drawable/ic_banana_happy.xml`, the face of Home's header; the plain banana is `ic_banana.xml`; no game art), an adaptive icon (`mipmap-anydpi-v26/ic_launcher` and `ic_launcher_round`: green background, the happy banana in front, inside the safe zone, and its silhouette with the face cut out for themed icons, `ic_banana_happy_mono.xml`; `drawable/ic_launcher` is the legacy one). The test app's icon has a red-orange "T" dot at the lower right, the play app's has none: `build.gradle` adds `src/variant-test/res` or, with `-PnxPlay=true`, `src/variant-play/res`, which hold `ic_launcher_badge*.xml`. Behind the main screen, `BananaBackgroundView` tiles the same banana faintly in a tilted diagonal grid that drifts slowly and wraps seamlessly; it animates (Choreographer, at most about 60 redraws a second) only while the main screen is resumed, so never while a game runs, and stays still when the system's animations are off (animator duration scale 0). A tap on a banana where the page shows nothing (no card, row or button) pops it (`BananaGrid` finds it by undoing the grid's tilt and drift; it bursts into flecks, stays away 5 s and grows back; a light haptic tick; the count is `Prefs.bananasPopped`, shown as **Bananas Popped** in Settings › About).
