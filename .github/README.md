@@ -1,11 +1,11 @@
 # Banana Native NPU
 
-**[Download the X9U-tested Banana Native NPU APK](https://github.com/sweard/BananaNative/releases/download/npu-x9u-a205e244/banana-native-npu-a205e244-x9u.apk)** · [Release notes and SHA-256](https://github.com/sweard/BananaNative/releases/tag/npu-x9u-a205e244)
+**[Download Banana Native NPU for Snapdragon 8 Elite Gen 5 (8e5)](https://github.com/sweard/BananaNative/releases/download/npu-8e5-5de80d43/banana-native-npu-5de80d43-8e5.apk)** · [Release notes and SHA-256](https://github.com/sweard/BananaNative/releases/tag/npu-8e5-5de80d43)
 
 This fork adapts Vela’s FSR 4 upscaling and 2× NPU frame generation for Banana Native on Snapdragon 8 Elite Gen 5 Android phones (SM8850, HTP v81). [Vela on GitHub](https://github.com/zrprod9-cmyk/vela) · [Banana Native upstream on Forgejo](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative)
 
 - **FSR 4 NPU upscaling.** Games with `dlss_standin 1` in their profile offer **FSR 4 (NPU)** in the upscaler menu. It uses the same output resolutions and five quality presets as FSR 3.1, from Native to Ultra performance.
-- **NPU 2× frame generation.** Enable frame generation in the game's settings and select **Vela NPU 2× (MLFI)**. It generates the intermediate frame at the selected output resolution. *Fire Emblem Fortune's Weave* is marked as tested (`vela_fg 1`). Other profiles with NVN shaders offer it as experimental unless they set `vela_fg 0`.
+- **NPU 2× frame generation.** In the game’s frame generation settings, choose MLFI (FG2 Fast or Fused) or RIFE (Ultra Fast, Fast or Quality). Each model generates the intermediate frame at the selected output resolution. *Fire Emblem Fortune's Weave* is marked as tested (`vela_fg 1`). Other profiles with NVN shaders offer it as experimental unless they set `vela_fg 0`.
 - **Frame colors and pacing.** NPU interpolation reads the game's window pixel format, fixing the purple noise that appeared on alternating frames in *Fortune's Weave*. On the OPPO X9U with Turnip v32 and FSR 4 at 1280×720, both NPU 2× and LSFG 2× delivered about 30 game frames and 60 displayed frames per second across three fixed-orientation camera pans per mode. [Test results](../dm/games/04007EF01F8AE000/README.md#local-android-npu-test)
 - **Shader translation.** The fork updates the bundled translator and Vulkan shader library version (`f26831b9b5fe`). All 16,888 shaders in the tested *Fortune's Weave* 1.1.1 pack were retranslated and all 16,895 generated Vulkan modules passed validation.
 - **Android app identity.** The test app appears as **Banana Native NPU** in the launcher and in-game build tag, with an **NPU** badge on its icon. Its package ID, `dev.nxnative.android`, lets it install alongside the upstream release.
