@@ -359,6 +359,13 @@ Games read this count as a position in their own command memory and size their h
 - **Open:** a called list's pieces (`CallCommands`) are still read in place at submit, by design, and the replay keeps a SET_RT's pointers in its queue state across submissions (`vka_exec.c` `S.rt`), so a later submission that draws without setting its targets again reads snapshots in command memory the game may have recorded over since. `vka_draw.c` `rt_same` compares those pointers, so it takes two SET_RT records of the same targets as different.
 - **Found on:** none (reading; see Symptom).
 
+### NVN2 program bindings read a guest object after the scene changes
+
+- **Symptom:** switching from a title screen to an expansion faults in `vka_prog_stage_mask` on the program serial, on either the queue worker or the submitting thread.
+- **Cause:** `OP_BIND_PROGRAM` kept the guest program pointer. Recording, submitting and drawing can span the lifetime of that object. Replaying synchronously still reads the object later than the bind.
+- **Fix:** for NVN2 stages with known keys and control sections, record the shader descriptors and serial when binding. Intern immutable control sections and keys per game process. Each queue takes its own copy of the bound descriptors. Keep the API object's identity for finalize notifications and emit portable program keys when capturing.
+- **Found on:** [Xenoblade Chronicles 2 – Nintendo Switch 2 Edition](../../dm/games/0400E95004038001/README.md#torna-expansion-opening-picture-resolved).
+
 ### Recorded commands patched in place by the game (`OP_BIND_TEX1`)
 
 - **Symptom:** the title showed one stretched 64×64 icon over the 3D scene, a new game a white screen; post-process passes with stale texture handles; `[RED] bind record … overwritten after recording`.

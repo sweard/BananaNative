@@ -347,7 +347,15 @@ static int cap_enc_obj(void *ctx, int kind, uint64_t *field, uint8_t *payload, u
             }
             *field = cap_tex_obj((const tex_t *)(uintptr_t)v); return 1;
         case CAP_K_PROG: {
-            const prog_t *p = (const prog_t *)(uintptr_t)v; uint64_t k[2] = {v, p->serial};
+            prog_t snapshot;
+            p_bind_program *b = (p_bind_program *)payload;
+            const prog_t *p = (const prog_t *)(uintptr_t)v;
+            if (size >= sizeof *b && nvn_saved_program(b, size, &snapshot)) {
+                p = &snapshot;
+                b->saved_stages = 0;
+                memset(b + 1, 0, size - sizeof *b);   // the portable capture uses cap_prog's keys
+            }
+            uint64_t k[2] = {v, p->serial};
             void *have = nvn_hm_get(&g_cap_prog, k); if (have) { *field = cap_obj(CAP_K_PROG, (uint64_t)(uintptr_t)have - 1); return 1; }
             uint32_t idx = g_cap_nprog++; nvn_hm_put(&g_cap_prog, k, (void *)(uintptr_t)(idx + 1));
             cap_prog o = {idx, p->nstage, p->serial, {{0}}, 0, {0}, {0}};

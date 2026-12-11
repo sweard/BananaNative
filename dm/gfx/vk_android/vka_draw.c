@@ -93,7 +93,7 @@ void vka_dstate_reset(vka_dstate *d) {   // NVN's defaults (nvn_mtl.m state_rese
 static _Atomic uint64_t g_stamp;
 uint64_t vka_stamp(void) { return atomic_fetch_add_explicit(&g_stamp, 1, memory_order_relaxed) + 1; }
 int nvn_dpool_base(const void *pool, int tex);   // hle_nvn.c: where a descriptor pool's IDs start in the host table
-int vka_state_op(vka_dstate *d, uint32_t op, const void *a) {
+int vka_state_op(vka_dstate *d, uint32_t op, const void *a, uint32_t size) {
     if (!d->inited) vka_dstate_reset(d);
     if (op != OP_BIND_UBO && op != OP_BIND_UBO_SMALL) { d->bind_gen++; }
     switch (op) {
@@ -101,14 +101,28 @@ int vka_state_op(vka_dstate *d, uint32_t op, const void *a) {
         for (int st = 0; st < VKA_NSTAGE; st++) d->s_tex[st] = vka_stamp();
         break; }
     case OP_BIND_PROGRAM: { const p_bind_program *b = a; int stages = b->stages;
+        prog_t recorded;
+        int saved = nvn_saved_program(b, size - sizeof(op_hdr), &recorded);
+        const prog_t *program = saved ? &recorded : b->prog;
         if (stages & 0x20) d->cprog = b->prog;
         // A graphics program bound with the vertex bit that has another graphics stage but neither a vertex nor a mesh shader leaves the vertex stage as it was, as the hardware does:
         // Little Busters! Converted Edition makes one program per shader and binds each with every graphics bit (BindProgram(vs, 0x1f), then BindProgram(ps, 0x1f)); the pixel bind
         // replaced the vertex stage and every draw lacked a vertex shader (a black screen). A stage the program lacks is still unbound otherwise (Xenoblade Chronicles 2 binds
         // vertex-only programs with 0x1f after vertex + pixel ones; Mario Kart World and Ocarina of Time bind depth-only task / mesh programs with 0xff / 0xc3). A program with a
         // shader the library lacks binds as it says. After upstream nxnative (PR #3055)
-        if (b->prog && (stages & 1)) { unsigned m = vka_prog_stage_mask(b->prog); if ((m & 0x1e) && !(m & (0x81u | VKA_STAGE_UNKNOWN))) stages &= ~1; }
-        for (int st = 0; st < VKA_NSTAGE; st++) if (st != 5 && (stages >> st & 1)) d->bst[st] = b->prog;   // NVN binds per stage (nvn_mtl.m bind_stages); 6 / 7: NVN2's task and mesh
+        if (b->prog && (stages & 1)) { unsigned m = vka_prog_stage_mask(program); if ((m & 0x1e) && !(m & (0x81u | VKA_STAGE_UNKNOWN))) stages &= ~1; }
+        d->saved_mask &= ~(unsigned)stages;
+        for (int st = 0; st < VKA_NSTAGE; st++) if (stages >> st & 1) {
+            if (st != 5) d->bst[st] = b->prog;
+            if (saved) {
+                d->saved_mask |= 1u << st;
+                prog_t *dst = &d->saved_program[st];
+                if (dst->serial != recorded.serial || dst->magic != NVN_SAVED_PROGRAM) {
+                    dst->magic = recorded.magic; dst->serial = recorded.serial; dst->nstage = recorded.nstage;
+                    memcpy(dst->sd, recorded.sd, recorded.nstage * sizeof *dst->sd);
+                }
+            }
+        }   // NVN binds per stage (nvn_mtl.m bind_stages); 6 / 7: NVN2's task and mesh
         break; }
     case OP_BIND_STATE: {
         const p_bind_state *b = a; blend_st bs;
@@ -499,7 +513,7 @@ void vka_rtlog_skip(const p_set_rt *rt, int has_rt, const vka_dstate *d, const c
     if (!rtl_size(t->d.width, t->d.height) || !rtl_room()) return;
     uint64_t vka_frame(void);
     VLOG("rt log draw: frame %llu into %ux%u (colour 0 serial %llu): vertex %016llx mesh %016llx fragment %016llx %s", (unsigned long long)vka_frame(), t->d.width, t->d.height,
-         (unsigned long long)t->serial, (unsigned long long)key_of(d->bst[0], 0), (unsigned long long)key_of(d->bst[7], 7), (unsigned long long)key_of(d->bst[1], 1), why);
+         (unsigned long long)t->serial, (unsigned long long)key_of(vka_bound_program(d, 0), 0), (unsigned long long)key_of(vka_bound_program(d, 7), 7), (unsigned long long)key_of(vka_bound_program(d, 1), 1), why);
 }
 static int zlog_room(void) { static int lim = -1; if (lim < 0) lim = VKA_ENV("DM_VK_ZLOG_LINES", 30000); return g_zlog_n < (uint32_t)lim && (g_zlog_n++, 1); }
 void vka_rp_zstats(char *b, size_t n) {
@@ -2657,9 +2671,9 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
         if (!V.mesh && !V.memu) SKIPD(VKS_MESH, "mesh draw (nvnCommandBufferDrawMeshTasks) on a device without VK_EXT_mesh_shader (or DM_VK_MESH=0): skipped");
         // The program whose task and mesh shaders run: the fragment stage's when it has a mesh shader (a program's stages are bound together), else the one bound at the
         // mesh stage bit. Task and mesh come from the same program (a program's task shader feeds its own mesh shader)
-        const prog_t *mp = d->bst[7];
-        { vka_shader *m = NULL; unsigned b2 = 0; if (d->bst[1] && d->bst[1] != mp && resolve(d->bst[1], 7, &m, &b2) && (m || (b2 & 1u << 7))) mp = d->bst[1]; }
-        if (!resolve(mp, 6, &sh[6], &bad) || !resolve(mp, 7, &sh[7], &bad) || !resolve(d->bst[1], 1, &sh[1], &bad)) SKIP("mesh draw skipped: no shader library");
+        const prog_t *mp = vka_bound_program(d, 7);
+        { vka_shader *m = NULL; unsigned b2 = 0; if (d->bst[1] && d->bst[1] != d->bst[7] && resolve(vka_bound_program(d, 1), 7, &m, &b2) && (m || (b2 & 1u << 7))) mp = vka_bound_program(d, 1); }
+        if (!resolve(mp, 6, &sh[6], &bad) || !resolve(mp, 7, &sh[7], &bad) || !resolve(vka_bound_program(d, 1), 1, &sh[1], &bad)) SKIP("mesh draw skipped: no shader library");
         if (bad) { g_skipped++; SKIP_COUNT(bad); return; }   // a refused or missing shader (logged when it was made; a missing one is not the device's: vka_skipwarn.h)
         if (!sh[7]) SKIP("mesh draw with no mesh shader bound: skipped");
         if (vegetation_cut(d, sh)) return;
@@ -2676,7 +2690,7 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
           if (c < 0) { prepass_side(d, rt, has_rt, sc, has_sc, dw, sh); g_skipped++; return; }
           eq_relax = c == 1 || (c >= 2 && !prepass_draw(d, rt, has_rt, sc, has_sc, dw, c - 2)); }
         if (g_fs_sub) sh[1] = g_fs_sub;   // prepass_draw's depth: the prepass's pixel shader, its inputs moved for this mesh module
-        if (d->bst[6] && d->bst[6] != mp) VRED_ONCE("mesh draw: a program bound at the task stage bit apart from the mesh program; drawn with the mesh program's own task shader, if any");
+        if (d->bst[6] && d->bst[6] != (mp == vka_bound_program(d, 1) ? d->bst[1] : d->bst[7])) VRED_ONCE("mesh draw: a program bound at the task stage bit apart from the mesh program; drawn with the mesh program's own task shader, if any");
         // A pixel shader with per-primitive inputs reads what its mesh shader writes per primitive (Vulkan matches only equally decorated interfaces). The other way round
         // (a mesh shader with per-primitive outputs, a pixel shader without the decoration: vk_android_build.py leaves a pixel shader also drawn with vertex shaders per
         // vertex) the flags cannot tell whether it reads those locations: a red line
@@ -2698,7 +2712,7 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
             sh[0] = memu_e->vs; sh[6] = sh[7] = NULL; mesh = 0;
         }
     } else {
-        for (int st = 0; st < 5; st++) if (!resolve(d->bst[st], st, &sh[st], &bad)) SKIP("draw skipped: no shader library");
+        for (int st = 0; st < 5; st++) if (!resolve(vka_bound_program(d, st), st, &sh[st], &bad)) SKIP("draw skipped: no shader library");
         if (bad) { g_skipped++; SKIP_COUNT(bad); return; }   // a refused or missing shader (logged when it was made; a missing one is not the device's: vka_skipwarn.h)
         if (!sh[0]) SKIP("draw with no vertex shader bound: skipped");
         if (sh[1] && (sh[1]->e->flags & DMSH_VK_F_MESH_PRIM)) SKIP("pixel shader %016llx reads per-primitive mesh outputs and is drawn with a vertex shader: skipped", (unsigned long long)sh[1]->key);
@@ -3568,7 +3582,7 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
     if (!d->inited) vka_dstate_reset(d);
     vka_rp_end();
     vka_shader *sh[VKA_NSTAGE] = {0}; unsigned bad = 0;
-    if (!resolve(d->cprog, 5, &sh[5], &bad)) SKIP("dispatch skipped: no shader library");
+    if (!resolve(vka_bound_program(d, 5), 5, &sh[5], &bad)) SKIP("dispatch skipped: no shader library");
     if (bad) { g_skipped++; SKIP_COUNT(bad); return; }   // (a missing compute shader: logged once per key by vka_shader.c miss_compute; resolved again when the layer grows)
     if (!sh[5]) SKIP("dispatch with no compute shader bound: skipped");
     if (VKA_ENV("DM_VK_SKIP_NDVE", 1) && vka_is_ndve_key(sh[5]->key)) {

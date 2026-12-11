@@ -588,6 +588,8 @@ double vka_gpu_span_ms(uint64_t f);   // frame f's submissions from first part's
 typedef struct {
     vka_bstate b;
     const prog_t *bst[VKA_NSTAGE], *cprog;   // the program bound per graphics stage (NVN stage bits; [5] unused, [6] / [7] NVN2's task and mesh bits), the compute program
+    prog_t saved_program[VKA_NSTAGE];
+    uint32_t saved_mask;
     blend_st blend[8]; color_st color; chmask_st chmask; ms_st ms; poly_st poly; ds_st ds;
     va_st attr[32]; int nattr; vs_st stream[16]; int nstream; NVNbufferRange vbuf[16];
     uint32_t st_vmask[2], st_wmask[2], st_ref[2];
@@ -605,13 +607,18 @@ typedef struct {
     // it: the vertex attribute formats and streams, the vertex buffers, each stage's storage buffers, its texture / sampler / image handles, the pushed constants
     uint64_t s_vfmt, s_vbuf, s_ssbo[VKA_NSTAGE], s_tex[VKA_NSTAGE], s_push;
 } vka_dstate;
+// Queue state is copied by value, so derive the address of its saved program on each read.
+static inline const prog_t *vka_bound_program(const vka_dstate *d, unsigned st) {
+    const prog_t *guest = st == 5 ? d->cprog : d->bst[st];
+    return guest && (d->saved_mask & (1u << st)) ? &d->saved_program[st] : guest;
+}
 uint64_t vka_stamp(void);   // a new stamp, never 0 and never given twice
 void vka_dstate_reset(vka_dstate *d);
 int vka_classic_rp(void);   // DM_VK_CLASSIC_RP: the game's passes as VkRenderPasses with imageless framebuffers (vka_draw.c)
 VkRenderPass vka_rp_compat(const VkFormat *cf, uint32_t n, VkFormat df, VkFormat sf, uint32_t samples);   // a render pass pipelines of those targets are made against
 void vka_rp_refused(VkRenderPass rp, VkResult r);   // the driver refused a whole pipeline made against rp: not given to later pipelines (vka_rplist.h)
 void vka_rp_crash_note(uint64_t rp);   // the crash report's line on a render pass being begun (signal handler)
-int vka_state_op(vka_dstate *d, uint32_t op, const void *a);   // 1 = a state record, taken
+int vka_state_op(vka_dstate *d, uint32_t op, const void *a, uint32_t size);   // 1 = a state record, taken
 // The render pass the draws of a submission go into: opened at a draw, closed by anything that is not a draw or state (vka_rp_end), and by a new SET_RT
 void vka_draw_sub_begin(VkCommandBuffer cb, unsigned slot);    // the slot's per-draw descriptor sets are free again (its last fence is done)
 void vka_pso_trim(void);   // called by the replay thread between submissions

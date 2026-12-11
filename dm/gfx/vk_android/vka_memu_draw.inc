@@ -105,8 +105,8 @@ int vka_memu_batch(int phase, const vka_dstate *d, const p_draw *dw, const uint8
     if (phase == MEMU_ADD) {
         if (MB.o.n == MEMU_MAX || !g_cb) return 1;
         vka_shader *ts = NULL, *ms = NULL; unsigned bad = 0;
-        const prog_t *mp = d->bst[7];   // (as draw_body: the fragment stage's program when it has a mesh shader)
-        { vka_shader *m = NULL; unsigned b2 = 0; if (d->bst[1] && d->bst[1] != mp && resolve(d->bst[1], 7, &m, &b2) && (m || (b2 & 1u << 7))) mp = d->bst[1]; }
+        const prog_t *mp = vka_bound_program(d, 7);   // (as draw_body: the fragment stage's program when it has a mesh shader)
+        { vka_shader *m = NULL; unsigned b2 = 0; if (d->bst[1] && d->bst[1] != d->bst[7] && resolve(vka_bound_program(d, 1), 7, &m, &b2) && (m || (b2 & 1u << 7))) mp = vka_bound_program(d, 1); }
         int res = resolve(mp, 6, &ts, &bad) && resolve(mp, 7, &ms, &bad) && !bad && ms;
         if (bars > 0 && (!res || !memu_hoistable(ts) || !memu_hoistable(ms))) return 0;
         if (!MB.live) {

@@ -56,6 +56,10 @@ static int dec_addr(void *ctx, uint64_t *field, uint64_t len, int writable) {
 static int dec_obj(void *ctx, int kind, uint64_t *field, uint8_t *payload, uint32_t size);
 static const cap_ops rp_dec = {dec_addr, dec_obj};
 static int dec_obj(void *ctx, int kind, uint64_t *field, uint8_t *payload, uint32_t size) {
+    // A portable capture resolves a program through its object table; saved stage pointers belong to the live process.
+    if (kind == CAP_K_PROG && (size < sizeof(p_bind_program) ||
+        (size > sizeof(p_bind_program) && ((p_bind_program *)payload)->saved_stages))) return 0;
+
     (void)ctx; uint64_t v = *field; if (!v) return 1;
     int k = cap_obj_kind(v); uint64_t i = cap_obj_index(v);
     if (k != kind && !(kind == CAP_K_TEX && k == CAP_K_TEXIN)) { rp_bad++; *field = 0; return 0; }
