@@ -1,0 +1,21 @@
+dm/gfx/vk_android/vela/provider.patch
+  s_20487d6feddfa3::t_325a35df3d0a19 3,9,18,34,48,54-55,63,92-104
+dm/games/04007EF01F8AE000/README.md
+  s_20487d6feddfa3::t_8b333ba2d810f7 184-185
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5692659b60435619353d616053479a7343679688",
+  "prompts": {},
+  "sessions": {
+    "s_20487d6feddfa3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a25964-d05a-7dd0-8ca4-bae08262aefc",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
