@@ -1,0 +1,26 @@
+dm/gfx/vk_android/vela/bridge.cpp
+  s_618630359ade92::t_a2e636b01ef067 365-367
+docs/reference/rendering.md
+  s_618630359ade92::t_a2e636b01ef067 2062-2068
+docs/agents/symptoms.md
+  s_618630359ade92::t_90744e4760de8a 1110
+dm/games/04007EF01F8AE000/README.md
+  s_618630359ade92::t_a2e636b01ef067 66-67,182
+  s_618630359ade92::t_4812eef7c02c04 183
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ba2499e435f202af8fce10256eaabdb816e98883",
+  "prompts": {},
+  "sessions": {
+    "s_618630359ade92": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25964-d05a-7dd0-8ca4-bae08262aefc",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
