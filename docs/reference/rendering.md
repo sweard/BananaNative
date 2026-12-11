@@ -2059,6 +2059,13 @@ The slot is freed by the waiter when the compile finished in time, else by the c
 - **Fix:** `nvnDlssNetworkResize` succeeds, logging the first size (`hle_nvn.c`).
 - **Found on:** [Star Fox](../../dm/games/0400E88025B1A000/README.md): 768x432, once; its evaluations run 768x432 to 768x432.
 
+### FSR 4 NPU history sampling (Android)
+
+- **Symptom:** Fine edges shimmer from frame to frame with FSR 4 NPU upscaling, even with frame generation disabled.
+- **Cause:** The Android bridge supplied the render extent in `tex_size`. Vela divides reprojected output pixel positions by this field to sample the previous frame's color and recurrent state. At 2× upscaling this doubled both texture coordinates.
+- **Fix:** In `Runtime::record`, set `tex_size` to the allocated output extent on each evaluation.
+- **Found on:** [Fire Emblem Fortune's Weave, title-screen stairs](../../dm/games/04007EF01F8AE000/README.md#local-android-npu-test).
+
 ### The DLSS stand-in ignored sRGB textures (Android)
 
 - **Symptom:** (Android, NVN2's DLSS on the stand-in, `dlss_standin 1`) players report the 3D picture too bright with the Upscaler row on FSR (which of FSR 1 and FSR 3.1 not reported); GSR 2, the default, looks right, and so does Fire Emblem Fortune's Weave in every mode. No `[RED]` line. What the cause below predicts for a game whose colour is sRGB and output linear: FSR 3.1 and Bilinear too bright, FSR 1 and GSR 2 right.

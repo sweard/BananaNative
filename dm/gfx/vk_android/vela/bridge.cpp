@@ -362,7 +362,9 @@ VkImageView Runtime::record(const VelaScene &s, VkCommandBuffer &cb) {
     c.inv_size[0]=1.f/out_w; c.inv_size[1]=1.f/out_h;
     c.scale[0]=float(out_w)/w; c.scale[1]=float(out_h)/h;
     c.inv_scale[0]=1.f/c.scale[0]; c.inv_scale[1]=1.f/c.scale[1];
-    c.tex_size[0]=c.max_render_size[0]=w; c.tex_size[1]=c.max_render_size[1]=h;
+    // Vela normalizes reprojected pixel positions by the history texture's extent.
+    c.tex_size[0]=out_w; c.tex_size[1]=out_h;
+    c.max_render_size[0]=w; c.max_render_size[1]=h;
     std::copy_n(s.jitter,2,c.jitter);
     c.mv_scale[0]=s.mv[0]/w; c.mv_scale[1]=s.mv[1]/h;
     c.reset=s.reset || last_frame+1!=s.frame || last_width!=w || last_height!=h;

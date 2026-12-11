@@ -63,6 +63,8 @@ Keyboard in a window: J K U I are A B X Y, WASD the left stick, Shift + arrows t
 
 ## Found on this game
 
+- [FSR 4 NPU history sampling on Android](../../../docs/reference/rendering.md#fsr-4-npu-history-sampling-android) (resolved). See the [title-screen test](#local-android-npu-test).
+
 - [Window formats in NPU-generated frames on Android](../../../docs/reference/rendering.md#window-formats-in-npu-generated-frames-on-android).
 - [Frame generation's pacing fed on its own present backlog](../../../docs/reference/frame-rate.md#frame-generations-pacing-fed-on-its-own-present-backlog-android) with fixed 2× NPU interpolation during a camera pan.
 - [The Switch 2's order inside a GOB](../../../docs/reference/nvn-objects.md#the-switch-2s-order-inside-a-gob): its native SDK 22.2.0 driver confirms the owning-device layout flag; its main initializes device flags `0x400` (offline evidence, not a gameplay retest).
@@ -176,6 +178,8 @@ The first eight seconds of each 20-second sweep were recorded. In a repeat witho
 The updated run started the sweep with a warmer battery (36.7 °C versus 36.2 °C). Both clips retained normal terrain colors. The thin selection brackets still showed breaks in some intermediate frames with RIFE Ultra Fast.
 
 With frame generation off, Turnip ran the HTP graph at all five render scales for each of the 720p, 1080p, original 1152p and 1440p outputs. The system Adreno driver also ran the 640×360 to 1280×720 graph in a separate launch.
+
+**Title-screen stair shimmer (resolved).** On the X9U with Turnip v32, the 1.1.1 title screen ran at 640×360 to 1280×720 with frame generation off. Recordings started at game frame 165. On the same stair crop, the mean absolute grayscale change between consecutive frames (0–255) was 16.86 with the original FSR 4 constants, 4.61 with only the history texture extent corrected, and 4.35 with FSR 3.1.
 
 ### AV1 movies on dav1d
 
