@@ -1,11 +1,12 @@
 --- a/native/fsr411-recorder.hpp
 +++ b/native/fsr411-recorder.hpp
-@@ -48,6 +48,12 @@
+@@ -48,6 +48,13 @@
  // part: 0 the whole frame, 1 HEAD (pre + border_0 + HTP kick) after a TAIL, 4 HEAD without a TAIL (zero-length stamps for passes 2..26),
  // 2 TAIL of the previous frame (passes 2..26, its constants), 3 only the TAIL's history/recurrent/reprojected layout transitions
 +struct AndroidHtpPass {
 +    VkDeviceAddress input, output;
 +    VkCommandBuffer (*execute)(VkCommandBuffer,VkDeviceAddress);
++    VkDeviceAddress k2_constants = 0;
 +};
 +inline thread_local AndroidHtpPass* android_htp = nullptr;
 +
@@ -14,7 +15,7 @@
 +    VkCommandBuffer& command_buffer, VkPipelineLayout pipeline_layout,
      std::span<const VkPipeline> pipelines,
      const std::array<VkDeviceAddress,3>& descriptor_addresses,
-@@ -121,8 +127,11 @@
+@@ -121,8 +128,11 @@
                                  VK_BUFFER_USAGE_RESOURCE_DESCRIPTOR_BUFFER_BIT_EXT;
      }
 -    bind_descriptor_buffers(command_buffer,3,bindings.data());
@@ -30,7 +31,7 @@
 +    bind();
      const uint32_t i0=part==2 ? 2u : 0u, i1=(part==1 || part==4) ? 2u : 27u;
      // Slim HEAD (no X0, no border_0) / slim TAIL (no fallback block, K2b on the other k1 slot) for BOTH npuexact=1 (part 1/2/4) and npuexact=0 (part 0)
-@@ -132,4 +141,13 @@
+@@ -132,4 +142,13 @@
      if (fvb && part != 2) fvb->fp_prev_head = false;
      for (uint32_t i=i0;i<i1;++i) {
 +        if (android_htp && i == 2) {
@@ -44,13 +45,14 @@
 +
          if (i==26) tail_layouts(!fx);
          if(fvb && i==2) fv_ind=part==2 ? fvb->tail_net(command_buffer) : fvb->before_net(command_buffer,fv_sadr);
-@@ -156,4 +174,13 @@
+@@ -156,4 +175,14 @@
              std::fprintf(stderr,"Vela pre: dispatch %ux%u groups (%s) for output %ux%u\n",groups[0],groups[1],pre_wg ? "half group rows" : "full grid",width,height); } }
          const bool split=(i==26 && post_k2!=VK_NULL_HANDLE);
 +        if (android_htp && i==26) {
 +            if (!split) throw std::runtime_error("Android HTP requires the K2 split post");
 +            const VkDeviceAddress k1=android_htp->output;
-+            const uint32_t p6[]{push[0],push[1],push[2],push[3],uint32_t(k1),uint32_t(k1>>32)};
++            const auto cb = android_htp->k2_constants ? android_htp->k2_constants : constants_address;
++            const uint32_t p6[]{uint32_t(cb),uint32_t(cb>>32),push[2],push[3],uint32_t(k1),uint32_t(k1>>32)};
 +            vkCmdBindPipeline(command_buffer,VK_PIPELINE_BIND_POINT_COMPUTE,post_k2);
 +            vkCmdPushConstants(command_buffer,pipeline_layout,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(p6),p6);
 +            vkCmdDispatch(command_buffer,groups[0],groups[1],1);
@@ -58,7 +60,7 @@
 +        }
          if(split){ const bool kh=fv_ind && fvb && fvb->k1h_frame;   // K1 (fallback only) and K2b always use the scratch InterBuf; K2a the HTP k1 slot of N-1
              const VkDeviceAddress ia=inter_address;
-@@ -184,5 +211,5 @@
+@@ -184,5 +213,5 @@
          }
          vkCmdBindPipeline(command_buffer,VK_PIPELINE_BIND_POINT_COMPUTE,(i==0 && pre_pipe_override) ? pre_pipe_override : pipelines[i]);
 -        if(i==0){ const VkDeviceAddress pd0=fvb?fvb->pf_din():0; if(!pd0) { fp_hs=false; if(part==0) fp_ts=false; } const VkDeviceAddress pd=pd0 | (fp_hs ? 1u : 0u);   // Bit 0 = pre skips X0
@@ -87,3 +89,16 @@
 +        auto fv_bridge_ref = fsr411 && !fsr4::android_htp ? fv::get_for(this, physical_device, device) : nullptr;
          fv::Bridge* const fv_bridge = fv_bridge_ref.get();
          if(fv_bridge) fv_bridge->pre_fused=x_pre_fused && pipelines[0]==x_pre_fused;
+@@ -1594,2 +1595,12 @@
+             std::memcpy(static_cast<uint8_t*>(frame.constants.mapped) + 112, &vx, sizeof(vx));
++            if (fsr4::android_htp && x_k2_v14) {
++                // K2 uses scale.y only as Gaussian tap spacing. Widen the current-frame
++                // vertical kernel while the prepass and learned history blend use their original inputs.
++                constexpr size_t post_offset = 256;  // SPD constants start at byte 512
++                static_assert(112 + sizeof(vx) <= post_offset);
++                auto* post = static_cast<uint8_t*>(frame.constants.mapped) + post_offset;
++                std::memcpy(post, frame.constants.mapped, 112 + sizeof(vx));
++                reinterpret_cast<OptimizedConstants*>(post)->scale[1] *= 0.70f;
++                fsr4::android_htp->k2_constants = buffer_address(frame.constants) + post_offset;
++            }
+         }
