@@ -55,6 +55,25 @@ With `DM_VK_BIGIMG_MB=20`, first-write records for the 13 images showed ten colo
 
 In a separate run, `DM_VK_IMG_SUPERSEDE=1` marked 119 images by the first battle. The automatic cache budget admitted all of them. Setting `DM_VK_IMG_LIMIT_MB=1024` live at frame 3206 triggered one 23.4 ms prune. The cache released 22 images (262.6 MiB), including 13 marked as superseded. The forest, characters, enemy and damage numbers were visible afterwards. Median process PSS was 6285 MiB in the 15 seconds before the change and 6262 MiB 10–30 seconds afterwards. Complete five-second frame-rate windows after the change ranged from 27.8 to 30.0 FPS. This short run does not establish a sustained process-memory saving or rendering correctness in later scenes.
 
+A repeat held the first forest battle tutorial on screen and sampled Android graphics accounting alongside the allocator. The same live cache limit evicted 23 images (282.9 MiB) in 35.1 ms. Dedicated Vulkan image allocations fell from 780 to 499 MiB. The eight shared allocation blocks stayed at 512 MiB total. The table uses the last sample before setting the limit and two samples after it, all in MiB.
+
+| Counter | Before | After 3 s | After 40 s |
+|---|---:|---:|---:|
+| Android graphics driver accounting (`dumpsys meminfo`, GL mtrack) | 1374.8 | 1093.5 | 1093.5 |
+| Android GPU service, game PID (`dumpsys gpu --gpumem`) | 2909.5 | 2628.2 | 2628.2 |
+| Process RSS (`smaps_rollup`) | 5979.9 | 5959.1 | 5964.4 |
+| Process PSS (`smaps_rollup`) | 5845.5 | 5829.5 | 5834.8 |
+
+Both graphics counters recorded the same 281 MiB decrease. They overlap and should be compared separately. The game's overlay reads process `VmRSS`, which captured only a small change at this point. The player resumed combat after the 40-second sample.
+
+### Android adaptation TODO
+
+Use the [Torna opening and first-battle measurements](#torna-opening-memory-on-turnip) as the baseline for these memory tests.
+
+- [ ] Validate the 256 MiB pool threshold beyond the opening. Compare it with 1024 MiB along the same route through the first battle and the following scene on Turnip and the system driver. Keep 16 MiB granules and the 30 FPS cap. Compare peak process PSS, minimum system `MemAvailable` and frame times, and check whether the system driver still exits under memory pressure.
+- [ ] Spread texture eviction across frames. Repeat the forest tutorial with a small positive `DM_VK_PRUNE_MS` budget and compare it with the single-pass run (`0`). Keep the superseded-image switch and cache limit fixed. Check the longest frame against the 33.3 ms frame budget and verify that graphics memory still drops by roughly 281 MiB on this scene.
+- [ ] Check whether evicted textures are recreated or their contents needed again. Continue through later battles and scene transitions with eviction enabled and disabled. Compare matching frames for missing effects, log texture recreations and frame-time spikes, and sample Android graphics memory alongside process PSS to see how long the saving lasts before choosing a default.
+
 ### Found on this game
 
 - [NVN2 program bindings read a guest object after the scene changes](../../../docs/reference/nvn-objects.md#nvn2-program-bindings-read-a-guest-object-after-the-scene-changes).
