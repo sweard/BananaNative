@@ -34,7 +34,26 @@ The original DLC opening showed a flat blue background behind its logo and Chine
 
 With the prepared library alone, the system driver still exited while switching to Torna, even with inline replay. After fixing recorded NVN2 program bindings, both drivers reached the expansion's title and opening sequence on separate test saves. On Turnip with the default replay worker, matching Chinese subtitles put the before and after frames at the same point in the narration. The opening map now renders under the logo where the old frame was flat blue. Consecutive five-second samples in the opening measured about 30 FPS with the 30 FPS cap.
 
-The system driver with inline replay also drew the map and logo. Android subsequently reported a low-memory exit for that game process. Later DLC battles and events, including the 25 unreadable files, remain unverified.
+The system driver with inline replay also drew the map and logo. Android subsequently reported a low-memory exit for that game process. The first DLC battle on Turnip is described below. Coverage of later battles and events, including the 25 unreadable files, remains open.
+
+### Torna opening memory on Turnip
+
+On the Adreno 840 test phone, two cold starts used Turnip 27.0.0-R3, the prepared shader library, the default replay worker, a 30 FPS cap and 16 MiB pool granules. Only the pool size at which Vulkan starts placing touched granules (`DM_VK_PLACE_PART_MB`) differed. Both runs drew the parchment map and logo at the same Chinese subtitle. The table covers 12–42 seconds after confirming the difficulty, with nine process memory samples and five complete five-second frame-rate windows per run.
+
+| Pool threshold | Process PSS, median / highest sample | Lowest system MemAvailable | Frame rate |
+|---|---:|---:|---:|
+| 1024 MiB | 6857 / 6867 MiB | 465 MiB | 29.4–30.0 FPS |
+| 256 MiB | 6387 / 6435 MiB | 1043 MiB | 30.0 FPS |
+
+The opening pool reports counted 105 whole pools at 1024 MiB. At 256 MiB they counted 101 whole pools and four placed by parts. This comparison covers one opening per setting on Turnip. The system driver's low-memory exit and memory use in later playable scenes still need separate measurements.
+
+A separate 256 MiB run sampled the main title, Torna title and two points in the opening. Each of the four largest-image lists contained the same 13 GPU-written 3072×1728 images, about 316 MiB combined. Their recorded last use stayed at frame 10 or 11 through frame 4276. The two held 3840×2160 images were last used within two frames at every sample. The opening cache classified 747 MiB as retained because the GPU had written the contents.
+
+Skipping the opening narration reached the first forest battle on Turnip. The player could draw a weapon and fight the level-two enemy. Across 19 samples from the battle, game-process RSS was 6065–6179 MiB and PSS was 5938–6050 MiB. The prepared shader subset still reported missing stages in this run.
+
+With `DM_VK_BIGIMG_MB=20`, first-write records for the 13 images showed ten colour clears, one depth/stencil clear and two render-target bindings. For each image the game later created 1536×864 and 1024×576 textures over the same guest storage base, with separate Vulkan images. Through frame 4344 in the battle, the 13 originals' recorded last-use frames remained 10 or 11 and their combined sampled-draw count stayed at 12.
+
+In a separate run, `DM_VK_IMG_SUPERSEDE=1` marked 119 images by the first battle. The automatic cache budget admitted all of them. Setting `DM_VK_IMG_LIMIT_MB=1024` live at frame 3206 triggered one 23.4 ms prune. The cache released 22 images (262.6 MiB), including 13 marked as superseded. The forest, characters, enemy and damage numbers were visible afterwards. Median process PSS was 6285 MiB in the 15 seconds before the change and 6262 MiB 10–30 seconds afterwards. Complete five-second frame-rate windows after the change ranged from 27.8 to 30.0 FPS. This short run does not establish a sustained process-memory saving or rendering correctness in later scenes.
 
 ### Found on this game
 
