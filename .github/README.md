@@ -1,12 +1,12 @@
 # Banana Native NPU
 
-**[Download Banana Native NPU for Snapdragon 8 Elite Gen 5 (8e5)](https://github.com/sweard/BananaNative/releases/download/npu-8e5-d0a83f33/banana-native-npu-d0a83f33-8e5.apk)** · [Release notes and SHA-256](https://github.com/sweard/BananaNative/releases/tag/npu-8e5-d0a83f33)
+**[Download Banana Native NPU for Snapdragon 8 Elite Gen 5 (8e5)](https://github.com/sweard/BananaNative/releases/download/npu-8e5-cda4916a/banana-native-npu-cda4916a-8e5.apk)** · [Release notes and SHA-256](https://github.com/sweard/BananaNative/releases/tag/npu-8e5-cda4916a)
 
 This fork adapts Vela’s FSR 4 upscaling and 2× NPU frame generation for Banana Native on Snapdragon 8 Elite Gen 5 Android phones (SM8850, HTP v81). [Vela on GitHub](https://github.com/zrprod9-cmyk/vela) · [Banana Native upstream on Forgejo](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative)
 
 ### Xenoblade Chronicles 2 – Nintendo Switch 2 Edition
 
-The `android` branch adds experimental support for **version 3.0.1** of the main game and *Torna – The Golden Country*. These changes came after the linked `d0a83f33` APK. Build from this branch to try them.
+The linked `cda4916a` APK includes experimental support for **version 3.0.1** of the main game and *Torna – The Golden Country*.
 
 - **Frame rate and resolution.** The game defaults to 30 FPS to reduce heat and advances two engine ticks per frame. Phone optimized fits the 16:9 picture to the display. Handheld uses a 1920×1080 output buffer. Docked keeps the original settings.
 - **Upscaling.** GSR 2 can output [1080p directly in Handheld or 1440p on a compatible phone display](../dm/games/0400E95004038001/README.md#gsr-2-output-on-the-test-phone). Phone optimized also offers [1080p + SGSR 1](../dm/games/0400E95004038001/README.md#optional-1080p--sgsr-1) with FSR 4 (NPU) or GSR 2.
