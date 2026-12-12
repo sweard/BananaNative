@@ -8,6 +8,7 @@
 #if defined(__ANDROID__)
 #include "vka.h"
 #include "vka_prim_restart.h"
+#include "vka_ndsr_coverage.h"
 #include "vka_skipwarn.h"
 #include "vka_gmem.h"
 #include "../nvn/nvn_mtl.h"
@@ -3657,6 +3658,12 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
         if (vka_env_str("DM_VK_NDSR_INPUT", iv, sizeof iv) > 0 && iv[0]) sq = !strcmp(iv, "sqrt") ? 1 : !strcmp(iv, "linear") ? 0 : sq;
         int fits = a && b && sq >= 0 && a->aspect == VK_IMAGE_ASPECT_COLOR_BIT && b->aspect == VK_IMAGE_ASPECT_COLOR_BIT && a->samples <= 1 && b->samples <= 1
                    && (known || fb == VK_FORMAT_B10G11R11_UFLOAT_PACK32);
+        if (fits && !dp->ind && vka_ndsr_partial(sh[5]->ndsr_writes, ce->local, dp->x, dp->y, dp->z, b->w, b->h)) {
+          static _Atomic int logged;
+          if (!atomic_exchange(&logged, 1)) VLOG("NDSR: %ux%ux%u groups with at most %u writes per invocation cannot fill %ux%u: running the network",
+                                                 dp->x, dp->y, dp->z, sh[5]->ndsr_writes, b->w, b->h);
+          goto ndsr_net;
+        }
         if (fits) atomic_store_explicit(&g_ndsr_fits, 1, memory_order_relaxed);
         if (!on) goto ndsr_net;   // DM_VK_NDSR=0: the network itself
         if (a && b && !fits) { static uint64_t seen[16]; int k = 0; for (; k < 16 && seen[k] && seen[k] != sh[5]->key; k++) {}

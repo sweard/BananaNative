@@ -13,6 +13,11 @@ project(nxhost C ASM)
 if(NOT ANDROID OR NOT CMAKE_ANDROID_ARCH_ABI STREQUAL "arm64-v8a")
   message(FATAL_ERROR "libnxhost is built for Android arm64-v8a only: use the NDK toolchain file with -DANDROID_ABI=arm64-v8a")
 endif()
+# Standalone builds bypass the launcher's linker flags. Keep replacement hosts
+# and their companion libraries loadable on 16 KiB devices with NDK r27 too.
+if(PROJECT_IS_TOP_LEVEL)
+  add_link_options(-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384)
+endif()
 if(NX_GAMES)
   string(REPLACE "," ";" NX_GAME_LIST "${NX_GAMES}")
 elseif(NOT GAME)

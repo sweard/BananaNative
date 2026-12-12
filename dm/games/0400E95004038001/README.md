@@ -2,15 +2,15 @@
 
 Program `0400E95004038001`, version 3.0.1, SDK 21.4.4 (Ounce), Monolith's engine, NVN2 and Wwise audio.
 
-### Frame limit for the December 12, 2026 device test
+### Frame rate (3.0.1, Android)
 
-The test phone uses **30 FPS** for XC2 to reduce heat. Its per-title `env-0400E95004038001.txt` sets `DM_FPS_LIMIT=30`. The host waits before each present. The in-game `fps 30` target alone was ignored by this build. Earlier December 11 measurements used the game's own frame rate. Label new measurements with the cap used. To restore the game's own rate on the test phone, remove the `DM_FPS_LIMIT=30` line and restart XC2.
+**30 FPS by default** to reduce heat. Choose the game's own rate or 60 in the frame-rate panel to undo it. The December 12 test originally used a per-title `DM_FPS_LIMIT=30`. That wait alone slowed presentation while the game still advanced one 60 Hz tick per frame. Remove that override when upgrading and prepare the game again if the old main fixups lack `MONOLITH_INTERVAL`.
 
-On Turnip, the host confirmed `frame limit 30 fps (DM_FPS_LIMIT)`. Two successive five-second samples measured 30.0 and 30.2 FPS. The game was stopped after the measurement.
+The game sets interval 1 at startup. The wait, elapsed-time reader and setter in this build match the reviewed NVN2 implementation in `monolith_fps.py`. The rewriter derives their shared interval at main+0xe95460 from relocations. The host sets it to 2 for `fps_target 30`, so each game frame advances two ticks. On Turnip, the first Torna battle tutorial switched live from 30 to 60 and back. The last two 60-frame samples took 16.66 and 33.32 ms per game frame, respectively. With frame generation on, the corresponding presentation rates were 120.0 and 59.9 FPS. The opening narration reached the same subtitle about 22 seconds after confirming difficulty under both limits. Narration alone does not measure gameplay speed.
 
 ### Resolution on the test phone
 
-The title screen and King Crustip tutorial used a 1024×576 scene input and a 1536×864 GSR2 output. A startup transition used 1536×864 into 2048×1152. The guest allocated a 3840×2160 swapchain. Android presented the game on a 3168×1440 landscape surface. These are measurements at the observed stages of the frame, and the scene input can change during play.
+The launcher offers Docked (864p) and Handheld (720p) and the DLSS replacement controls. In Docked the title and King Crustip tutorial used a 1024×576 scene input and a 1536×864 GSR2 output. A startup transition used 1536×864 into 2048×1152. In Handheld the system driver ran FSR 3.1 at 960×540 and then 792×444 into 1280×720. Turnip also ran GSR2 at 792×444 into 1280×720. The guest allocated a 3840×2160 swapchain. Android presented on a 3168×1440 landscape surface. These scene sizes can change during play.
 
 ## Android bring-up
 
@@ -66,17 +66,30 @@ A repeat held the first forest battle tutorial on screen and sampled Android gra
 
 Both graphics counters recorded the same 281 MiB decrease. They overlap and should be compared separately. The game's overlay reads process `VmRSS`, which captured only a small change at this point. The player resumed combat after the 40-second sample.
 
+### Follow-up with the engine at 30 FPS
+
+The profile lowers the pool threshold to 256 MiB on devices with at most 12 GiB of RAM. The 15,075 MiB test phone uses a per-title `DM_VK_PLACE_PART_MB=256` for the same setting. With inline replay, Handheld and FSR 3.1, the system driver reached the forest battle on the separate test save. The earlier low-memory exit did not recur on that route. The changes in graphics settings and timing prevent attributing the result to the threshold alone.
+
+On Turnip in Docked, the forest tutorial with `DM_VK_IMG_SUPERSEDE=1` and a live 1024 MiB image limit repeated the eviction test with `DM_VK_PRUNE_MS=2`. The first slice took 3.8 ms (the budget is checked between evictions). Across 150 captured frames the longest took 34.51 ms, slightly over 33.33 ms. Dedicated image allocations fell from 809 to 534 MiB, the shared blocks stayed at 512 MiB and GL mtrack fell from 1417.3 to 1142.9 MiB. The party defeated the first enemy and reached the next group. GL mtrack was then about 1128 MiB. The cache limit and supersession remain test settings only.
+
 ### Android adaptation TODO
 
 Use the [Torna opening and first-battle measurements](#torna-opening-memory-on-turnip) as the baseline for these memory tests.
 
 - [ ] Validate the 256 MiB pool threshold beyond the opening. Compare it with 1024 MiB along the same route through the first battle and the following scene on Turnip and the system driver. Keep 16 MiB granules and the 30 FPS cap. Compare peak process PSS, minimum system `MemAvailable` and frame times, and check whether the system driver still exits under memory pressure.
-- [ ] Spread texture eviction across frames. Repeat the forest tutorial with a small positive `DM_VK_PRUNE_MS` budget and compare it with the single-pass run (`0`). Keep the superseded-image switch and cache limit fixed. Check the longest frame against the 33.3 ms frame budget and verify that graphics memory still drops by roughly 281 MiB on this scene.
+- [x] [Measure eviction across frames](#follow-up-with-the-engine-at-30-fps) in the same tutorial with a 2 ms budget.
+- [ ] Compare frame-time tails with 0, 1 and 2 ms budgets at the same engine interval and frame-generation setting. Check overshoot from individual image releases.
 - [ ] Check whether evicted textures are recreated or their contents needed again. Continue through later battles and scene transitions with eviction enabled and disabled. Compare matching frames for missing effects, log texture recreations and frame-time spikes, and sample Android graphics memory alongside process PSS to see how long the saving lasts before choosing a default.
 
 ### Found on this game
 
+- [Android warns that native libraries lack 16 KB alignment](../../../docs/reference/packing.md#android-warns-that-native-libraries-lack-16-kb-alignment).
 - [NVN2 program bindings read a guest object after the scene changes](../../../docs/reference/nvn-objects.md#nvn2-program-bindings-read-a-guest-object-after-the-scene-changes).
+- [NDSR crops the scene in a larger output image](../../../docs/reference/rendering.md#ndsr-crops-the-scene-in-a-larger-output-image). In Handheld, the Torna tutorial showed trees and the edge of the enemy behind an intact HUD on both drivers. Switching to the native network restored both characters on Turnip. Program `9badd23a1111e0ce` dispatched 600 groups of 128 invocations with at most 30 image writes each. That covers at most 2,304,000 texels of the 3840×2160 image.
+
+### Handheld regression (crop resolved, performance open)
+
+With the coverage check active and frame generation off, Turnip with GSR2 drew Rex and the King Crustip on the ship (30.0 FPS over 60 frames). The system driver with FSR 3.1 and inline replay showed both characters and the enemy in the Torna forest, through the first attacks. Two 60-frame samples measured 23.8 and 27.7 FPS. The lowest sampled system `MemAvailable` was 706 MiB. The native network costs GPU time. Measuring its exact output rectangle could allow a regional replacement in the future. The prepared subset still logged missing shaders at startup.
 
 ### Missing 3D behind the battle HUD
 

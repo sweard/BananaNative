@@ -502,6 +502,7 @@ VkSampler vka_samp_pool_zero(void);                 // a sampler pool's slot 0, 
 #include "vka_memu.h"
 typedef struct vka_shader {
     uint64_t key; const dmsh_vk_entry *e; const dmsh_vk_bind *b;
+    uint32_t ndsr_writes;             // upper bound per invocation for whole-image replacements, 0 if unknown
     const vka_shlib *lib;               // the library the entry is in (its header's translator answers; its other modules)
     VkShaderModule mods[5];             // by DMSH_VK_MOD_* variant, made when a pipeline first asks (the base when the shader is made; MOD_DUAL from the base when the library has none)
     int no_dual;                        // a pixel shader whose dual-source module could not be made from its base module (vka_shader_has_dual asks once)

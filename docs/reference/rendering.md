@@ -2052,6 +2052,13 @@ The slot is freed by the waiter when the compile finished in time, else by the c
 - **Fix:** the profile, not the host: such a key leaves `skip_layers`. Before a key goes in, check it in more than the places it was found (a live A/B: `nxctl.sh env DM_VK_SKIP_FS=` and back, screenshots of the same view; one key at a time).
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md#found-on-this-game): `5684f5e658eda176` (2026-11-16).
 
+### NDSR crops the scene in a larger output image
+
+- **Symptom:** the HUD fits the screen but the 3D scene appears zoomed into a corner. Running the network with `DM_VK_NDSR=0` restores the scene.
+- **Cause:** the spatial replacements scaled to the entire storage image even when the game dispatched work for only a subregion and sampled that subregion later.
+- **Fix:** `vka_ndsr_coverage.h` bounds the number of texels a direct dispatch can write. Count the SPIR-V entry point's image stores once at module load. Loops, stores in helpers and indirect dispatches have no such bound here. If even the maximum falls short of the output area, `vka_draw.c` runs the original compute dispatch. The bound does not predict which rectangle the game samples.
+- **Found on:** [Xenoblade Chronicles 2 – Nintendo Switch 2 Edition](../../dm/games/0400E95004038001/README.md#found-on-this-game).
+
 ### The DLSS network resized
 
 - **Symptom:** `[RED] NVN unimplemented function called: nvnDlssNetworkResize (x0=… x1=0x300 x2=0x1b0)` at the title.

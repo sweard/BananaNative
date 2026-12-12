@@ -19,7 +19,14 @@ mem_alias	0x2000000000
 mem_stack	0x10000000
 app_pool	0x240000000
 sys_resource	0x6000000
-# The title and battle render at 1024x576 into the 1536x864 network.
+# Use the engine's interval for both simulation and pacing (monolith_fps.py).
+fps_target	30
+# Place only touched granules of the medium-sized pools on memory-constrained devices.
+low_ram_place_part_mb	256
+# Steady scene outputs, not the startup network or the 3840x2160 swapchain.
+graphics_scale	1536x864	1	console
+graphics_scale	1280x720	0	handheld
+dlss_standin	1
 dlss_input_range	2	1
 
 shader_groups	/stream/=stream /sound/=sound

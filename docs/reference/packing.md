@@ -66,6 +66,13 @@
 - **Fix:** `profile_derivation_reason` treats committed shader tables as covering `shader_versions` plus any additional registered builds explicitly verified in `shader_covers` (upstream: Hades II `v655360`, FIFA 23 `v196608`); any other registered build derives its own shader tables even when `shader_versions` is present (and avoids extracting `shader_versions` unnecessarily). `report_profile_status` compares `pkg_ver`'s module build IDs (ignoring `display`) against `reg.builds().get(pkg_ver)` and reports registered builds without `[RED]`, while mismatched, mixed, or unregistered modules stay red. `dm/tools/tests/test_nsp_registered_update.py` covers all cases.
 - **Found on:** upstream's Mario Kart World 1.8.0 (`v917504`, 11,601 shaders vs `v0`'s 11,558; PR #2621) and multi-build profiles packed without all `shader_versions`. In this repository [Mario Kart World](../../dm/games/0400C3F00006E000/README.md) registers its 1.8.0 dump as `v0`, so it needs neither key, and no profile uses `shader_covers` yet; [Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md) is a multi-build profile the status check applies to.
 
+### Android warns that native libraries lack 16 KB alignment
+
+- **Symptom:** the Android compatibility dialog lists several libraries with "Unknown error" after replacing one host in a debug APK. `zipalign -c -P 16 4` passes.
+- **Cause:** building `android/host` directly with NDK r27 bypassed the launcher's linker flags. The replacement host had 4 KB ELF load segments. ZIP alignment cannot change the segment layout inside a library.
+- **Fix:** the standalone CMake project links with both maximum and common page sizes set to 16384. Check every arm64 library's `LOAD` alignment and `GNU_RELRO` layout with `llvm-readelf -lW` as described in the [Android page size guide](https://developer.android.com/guide/practices/page-sizes). Check ZIP alignment separately for uncompressed libraries.
+- **Found on:** [Xenoblade Chronicles 2 – Nintendo Switch 2 Edition](../../dm/games/0400E95004038001/README.md#found-on-this-game). Replacing only the affected host changed the test package's `pageSizeCompat` from 4 to 0 on a 4 KB device.
+
 ## IPA archives
 
 ### A streamed file changes size and the IPA fails its CRC check
