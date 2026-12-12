@@ -25,4 +25,26 @@ int main(void) {
     assert(!vka_ndsr_partial(1, local, 1,2,3, 768,1));
     assert(vka_ndsr_partial(1, local, 1,2,3, 769,1));
     assert(!vka_ndsr_partial(30, local, UINT32_MAX,UINT32_MAX,UINT32_MAX, 3840,2160));
+
+    uint32_t push[] = {0,0,1535,863, 0,0,3071,1727}, w = 3840, h = 2160;
+    const uint8_t *p = (const uint8_t *)push;
+    assert(vka_ndsr_region(p,30,local,32,48,1,1536,864,&w,&h));
+    assert(w == 3072 && h == 1728);
+    assert(vka_ndsr_region(p,30,local,64,24,1,1536,864,&w,&h));
+    uint32_t handheld[] = {0,0,1279,719, 0,0,1919,1079};
+    p = (const uint8_t *)handheld;
+    w = 3840; h = 2160;
+    assert(!vka_ndsr_region(p,30,local,40,14,1,1280,720,&w,&h));   // missing tile row
+    assert(!vka_ndsr_region(p,30,local,40,15,2,1280,720,&w,&h));
+    assert(!vka_ndsr_region(p,30,local,40,15,1,960,540,&w,&h));    // stale input
+    assert(!vka_ndsr_region(p,29,local,40,15,1,1280,720,&w,&h));
+    handheld[4] = 16;
+    assert(!vka_ndsr_region(p,30,local,40,15,1,1280,720,&w,&h));   // offset
+    handheld[4] = 0; handheld[6] = UINT32_MAX;
+    assert(!vka_ndsr_region(p,30,local,40,15,1,1280,720,&w,&h));
+    assert(w == 3840 && h == 2160);
+    handheld[6] = 1919;
+    assert(vka_ndsr_region(p,30,local,40,15,1,1280,720,&w,&h));
+    assert(w == 1920 && h == 1080);
+    assert(vka_ndsr_region(p,30,local,20,30,1,1280,720,&w,&h));
 }

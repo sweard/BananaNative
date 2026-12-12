@@ -3331,7 +3331,7 @@ static void nf_pass(VkPipeline pipe, VkImageView src, VkImageLayout ls, VkImageV
     vk.vkCmdPushConstants(g_cb, g_nf.lay, VK_SHADER_STAGE_COMPUTE_BIT, 0, 72, pc);
     vk.vkCmdDispatch(g_cb, (w + 7) / 8, (h + 7) / 8, 1);
 }
-static int ndsr_fsr(int tin, int tout, vka_img *a, vka_img *b, VkFormat fb, int sq, int kernel) {   // fb: the output texture's format (vka_tex_id_vkfmt)
+static int ndsr_fsr(int tin, int tout, vka_img *a, uint32_t ow, uint32_t oh, VkFormat fb, int sq, int kernel) {   // fb: the output texture's format (vka_tex_id_vkfmt)
     if (!nf_ready() || fb != VK_FORMAT_B10G11R11_UFLOAT_PACK32 || !(a->usage & VK_IMAGE_USAGE_SAMPLED_BIT)) return 0;
     static int st_ok = -1;
     if (st_ok < 0) { VkFormatProperties fp; vk.vkGetPhysicalDeviceFormatProperties(V.pd, fb, &fp); st_ok = (fp.optimalTilingFeatures & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT) != 0;
@@ -3342,24 +3342,24 @@ static int ndsr_fsr(int tin, int tout, vka_img *a, vka_img *b, VkFormat fb, int 
     VkImageView vb = packed ? vka_tex_id_view_bits(tout, g_cb, &lb) : vka_tex_id_view_rec(tout, g_cb, 1, 1, &lb);   // (a storage view: the image gains storage use if it had none)
     if (!va || !vb) { VRED_ONCE("NDSR FSR: no %s view (texture IDs %d -> %d)", va ? "output" : "input", tin, tout); return 0; }
     float sharp = VKA_ENVF("DM_VK_NDSR_SHARP", 0.25);   // RCAS's sharpness in stops (0 = the most, AMD's default 0.25); below 0: no RCAS
-    int rcas = kernel == 0 && sharp >= 0 && nf_mid(b->w, b->h);
+    int rcas = kernel == 0 && sharp >= 0 && nf_mid(ow, oh);
     VkPipeline p1 = nf_pipe(rcas ? NF_EASU_MID : packed ? NF_EASU_PACKED : NF_EASU, rcas ? 0 : sq, kernel), p2 = rcas ? nf_pipe(packed ? NF_RCAS_PACKED : NF_RCAS, sq, 0) : VK_NULL_HANDLE;
     if (!p1 || (rcas && !p2)) return 0;
-    float sx = (float)a->w / b->w, sy = (float)a->h / b->h, rw = 1.0f / a->w, rh = 1.0f / a->h;
+    float sx = (float)a->w / ow, sy = (float)a->h / oh, rw = 1.0f / a->w, rh = 1.0f / a->h;
     float easu[16] = {sx, sy, 0.5f * sx - 0.5f, 0.5f * sy - 0.5f, rw, rh, rw, -rh, -rw, 2 * rh, rw, 2 * rh, 0, 4 * rh, 0, 0};   // AMD's FsrEasuCon for the whole image
-    uint32_t pc[18] = {0}; for (int i = 0; i < 16; i++) pc[i] = nf_bits(easu[i]); pc[16] = b->w; pc[17] = b->h;
+    uint32_t pc[18] = {0}; for (int i = 0; i < 16; i++) pc[i] = nf_bits(easu[i]); pc[16] = ow; pc[17] = oh;
     vka_barrier(g_cb);
-    nf_pass(p1, va, la, rcas ? g_nf.mv : vb, rcas ? VK_IMAGE_LAYOUT_GENERAL : lb, pc, b->w, b->h);
+    nf_pass(p1, va, la, rcas ? g_nf.mv : vb, rcas ? VK_IMAGE_LAYOUT_GENERAL : lb, pc, ow, oh);
     if (rcas) {
         vka_barrier(g_cb);
         memset(pc, 0, 64); pc[0] = nf_bits(exp2f(-sharp));   // FsrRcasCon's con0.x (the packed half at word 1 is for the 16-bit path)
-        nf_pass(p2, g_nf.mv, VK_IMAGE_LAYOUT_GENERAL, vb, lb, pc, b->w, b->h);
+        nf_pass(p2, g_nf.mv, VK_IMAGE_LAYOUT_GENERAL, vb, lb, pc, ow, oh);
     }
     vka_barrier(g_cb);
-    static uint32_t lw, lh, lo, lk; if (a->w != lw || a->h != lh || b->w != lo || (uint32_t)(kernel << 2 | sq << 1 | rcas) != lk) {   // logged again at every size or mode change
-        lw = a->w; lh = a->h; lo = b->w; lk = (uint32_t)(kernel << 2 | sq << 1 | rcas);
+    static uint32_t lw, lh, lo, lk; if (a->w != lw || a->h != lh || ow != lo || (uint32_t)(kernel << 2 | sq << 1 | rcas) != lk) {   // logged again at every size or mode change
+        lw = a->w; lh = a->h; lo = ow; lk = (uint32_t)(kernel << 2 | sq << 1 | rcas);
         VLOG("NDSR upscaler replaced by %s: %ux%u -> %ux%u, input %s, output %s (DM_VK_NDSR: 0 the game's network, 1 the stretch, 2 FSR 1, 3 nearest)",
-             kernel == 1 ? "a bilinear sample" : kernel == 2 ? "the nearest texel" : rcas ? "FSR 1 (EASU + RCAS)" : "FSR 1 (EASU)", a->w, a->h, b->w, b->h, sq ? "sqrt(colour), squared at the end" : "linear",
+             kernel == 1 ? "a bilinear sample" : kernel == 2 ? "the nearest texel" : rcas ? "FSR 1 (EASU + RCAS)" : "FSR 1 (EASU)", a->w, a->h, ow, oh, sq ? "sqrt(colour), squared at the end" : "linear",
              packed ? "packed words (R32_UINT view)" : "floats"); }
     return 1;
 }
@@ -3394,7 +3394,7 @@ static int ndsr_iface(const vka_shader *s) {
 // fsr/ndsr_out.h (B10G11R11 as floats where it has storage use, else packed words through an R32_UINT view), sq squares at the end. 0 = not done: the caller runs FSR 1
 #include "vka_ndsr_sgsr.h"
 static struct { VkPipeline p[2][2]; signed char bad[2][2]; } g_sg;   // [packed][sq]
-static int ndsr_sgsr(int tin, int tout, vka_img *a, vka_img *b, VkFormat fb, int sq) {   // fb: the output texture's format (vka_tex_id_vkfmt)
+static int ndsr_sgsr(int tin, int tout, vka_img *a, uint32_t ow, uint32_t oh, VkFormat fb, int sq) {   // fb: the output texture's format (vka_tex_id_vkfmt)
     if (!nf_ready() || fb != VK_FORMAT_B10G11R11_UFLOAT_PACK32 || !(a->usage & VK_IMAGE_USAGE_SAMPLED_BIT)) return 0;
     static int st_ok = -1;
     if (st_ok < 0) { VkFormatProperties fp; vk.vkGetPhysicalDeviceFormatProperties(V.pd, fb, &fp); st_ok = (fp.optimalTilingFeatures & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT) != 0; }
@@ -3417,14 +3417,14 @@ static int ndsr_sgsr(int tin, int tout, vka_img *a, vka_img *b, VkFormat fb, int
     VkImageView vb = packed ? vka_tex_id_view_bits(tout, g_cb, &lb) : vka_tex_id_view_rec(tout, g_cb, 1, 1, &lb);   // (a storage view: the image gains storage use if it had none)
     if (!va || !vb) { VRED_ONCE("NDSR SGSR: no %s view (texture IDs %d -> %d)", va ? "output" : "input", tin, tout); return 0; }
     float vp[4] = {1.0f / a->w, 1.0f / a->h, (float)a->w, (float)a->h};   // SGSR's ViewportInfo
-    uint32_t pc[18] = {0}; for (int i = 0; i < 4; i++) pc[i] = nf_bits(vp[i]); pc[4] = b->w; pc[5] = b->h;
+    uint32_t pc[18] = {0}; for (int i = 0; i < 4; i++) pc[i] = nf_bits(vp[i]); pc[4] = ow; pc[5] = oh;
     vka_barrier(g_cb);
-    nf_pass(*pp, va, la, vb, lb, pc, b->w, b->h);
+    nf_pass(*pp, va, la, vb, lb, pc, ow, oh);
     vka_barrier(g_cb);
-    static uint32_t lw, lh, lo, lk; if (a->w != lw || a->h != lh || b->w != lo || (uint32_t)(sq << 1 | packed) != lk) {   // logged again at every size or mode change
-        lw = a->w; lh = a->h; lo = b->w; lk = (uint32_t)(sq << 1 | packed);
+    static uint32_t lw, lh, lo, lk; if (a->w != lw || a->h != lh || ow != lo || (uint32_t)(sq << 1 | packed) != lk) {   // logged again at every size or mode change
+        lw = a->w; lh = a->h; lo = ow; lk = (uint32_t)(sq << 1 | packed);
         VLOG("NDSR upscaler replaced by SGSR 1: %ux%u -> %ux%u, input %s, output %s (DM_VK_NDSR: 0 the game's network, 1 the stretch, 2 FSR 1, 3 nearest, 4 SGSR 1)",
-             a->w, a->h, b->w, b->h, sq ? "sqrt(colour), squared at the end" : "linear", packed ? "packed words (R32_UINT view)" : "floats"); }
+             a->w, a->h, ow, oh, sq ? "sqrt(colour), squared at the end" : "linear", packed ? "packed words (R32_UINT view)" : "floats"); }
     return 1;
 }
 // ---------- Dispatch order ----------
@@ -3658,11 +3658,14 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
         if (vka_env_str("DM_VK_NDSR_INPUT", iv, sizeof iv) > 0 && iv[0]) sq = !strcmp(iv, "sqrt") ? 1 : !strcmp(iv, "linear") ? 0 : sq;
         int fits = a && b && sq >= 0 && a->aspect == VK_IMAGE_ASPECT_COLOR_BIT && b->aspect == VK_IMAGE_ASPECT_COLOR_BIT && a->samples <= 1 && b->samples <= 1
                    && (known || fb == VK_FORMAT_B10G11R11_UFLOAT_PACK32);
-        if (fits && !dp->ind && vka_ndsr_partial(sh[5]->ndsr_writes, ce->local, dp->x, dp->y, dp->z, b->w, b->h)) {
-          static _Atomic int logged;
-          if (!atomic_exchange(&logged, 1)) VLOG("NDSR: %ux%ux%u groups with at most %u writes per invocation cannot fill %ux%u: running the network",
-                                                 dp->x, dp->y, dp->z, sh[5]->ndsr_writes, b->w, b->h);
-          goto ndsr_net;
+        uint32_t ow = b ? b->w : 0, oh = b ? b->h : 0;
+        if (fits && !dp->ind && vka_ndsr_partial(sh[5]->ndsr_writes, ce->local, dp->x, dp->y, dp->z, ow, oh)) {
+          if (!d->b.nvn2 || !vka_ndsr_region(d->b.push[1], sh[5]->ndsr_writes, ce->local, dp->x, dp->y, dp->z, a->w, a->h, &ow, &oh)) {
+            static _Atomic int logged;
+            if (!atomic_exchange(&logged, 1)) VLOG("NDSR: %ux%ux%u groups with at most %u writes per invocation cannot fill %ux%u: running the network",
+                                                   dp->x, dp->y, dp->z, sh[5]->ndsr_writes, b->w, b->h);
+            goto ndsr_net;
+          }
         }
         if (fits) atomic_store_explicit(&g_ndsr_fits, 1, memory_order_relaxed);
         if (!on) goto ndsr_net;   // DM_VK_NDSR=0: the network itself
@@ -3674,21 +3677,21 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
                 && (fb.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT);
           if (!fmt_ok) VRED("NDSR blit: format %d -> %d cannot be blitted with a linear filter on this device: FSR or the network (DM_VK_NDSR)", a->f.vk, b->f.vk);
         }
-        if (fits && mode == 4 && (ndsr_sgsr(tin, tout, a, b, fb, sq) || ndsr_fsr(tin, tout, a, b, fb, sq, 0))) { g_dispatches++; return; }   // SGSR 1, else FSR 1
+        if (fits && mode == 4 && (ndsr_sgsr(tin, tout, a, ow, oh, fb, sq) || ndsr_fsr(tin, tout, a, ow, oh, fb, sq, 0))) { g_dispatches++; return; }   // SGSR 1, else FSR 1
         // FSR 1, or for sqrt(colour) every mode (a blit cannot square), as compute passes; then the blit; else the network
-        if (fits && (mode == 2 || sq) && ndsr_fsr(tin, tout, a, b, fb, sq, mode == 2 ? 0 : mode == 3 ? 2 : 1)) { g_dispatches++; return; }
+        if (fits && (mode == 2 || sq) && ndsr_fsr(tin, tout, a, ow, oh, fb, sq, mode == 2 ? 0 : mode == 3 ? 2 : 1)) { g_dispatches++; return; }
         if (fits && !sq && fmt_ok > 0 && a->f.vk == fa && b->f.vk == fb &&   // (a blit copies the images' own formats: only where they are the textures')
              (a->usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) && (b->usage & VK_IMAGE_USAGE_TRANSFER_DST_BIT)) {
           VkImageLayout la = VK_IMAGE_LAYOUT_GENERAL, lb = VK_IMAGE_LAYOUT_GENERAL;
           vka_tex_id_view_rec(tin, g_cb, 1, 0, &la); vka_tex_id_view_rec(tout, g_cb, 1, 1, &lb);   // dim 1: 2D   // the layouts the images are kept in
           vka_barrier(g_cb);
           VkImageBlit bl = {{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{0, 0, 0}, {(int32_t)a->w, (int32_t)a->h, 1}},
-                            {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{0, 0, 0}, {(int32_t)b->w, (int32_t)b->h, 1}}};
+                            {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{0, 0, 0}, {(int32_t)ow, (int32_t)oh, 1}}};
           vk.vkCmdBlitImage(g_cb, a->img, la, b->img, lb, 1, &bl, mode == 3 ? VK_FILTER_NEAREST : VK_FILTER_LINEAR);
           vka_barrier(g_cb);
-          static uint32_t lw, lh, lo; if (a->w != lw || a->h != lh || b->w != lo) { lw = a->w; lh = a->h; lo = b->w; noted = 0; }   // logged again at every size change
-          { static uint64_t seen[16]; int k = 0; for (; k < 16 && seen[k] && seen[k] != sh[5]->key; k++) {} if (k < 16 && !seen[k]) { seen[k] = sh[5]->key; VLOG("NDSR network %016llx replaced by a linear blit (%ux%u -> %ux%u)", (unsigned long long)sh[5]->key, a->w, a->h, b->w, b->h); } }
-          if (noted++ < 1) VLOG("NDSR upscaler replaced by a linear blit: texture %d (%ux%u) -> image %d (%ux%u), layouts %d -> %d (DM_VK_NDSR=0: the network)", tin, a->w, a->h, tout, b->w, b->h, la, lb);
+          static uint32_t lw, lh, lo; if (a->w != lw || a->h != lh || ow != lo) { lw = a->w; lh = a->h; lo = ow; noted = 0; }   // logged again at every size change
+          { static uint64_t seen[16]; int k = 0; for (; k < 16 && seen[k] && seen[k] != sh[5]->key; k++) {} if (k < 16 && !seen[k]) { seen[k] = sh[5]->key; VLOG("NDSR network %016llx replaced by a linear blit (%ux%u -> %ux%u)", (unsigned long long)sh[5]->key, a->w, a->h, ow, oh); } }
+          if (noted++ < 1) VLOG("NDSR upscaler replaced by a linear blit: texture %d (%ux%u) -> image %d (region %ux%u of %ux%u), layouts %d -> %d (DM_VK_NDSR=0: the network)", tin, a->w, a->h, tout, ow, oh, b->w, b->h, la, lb);
           g_dispatches++;
           return;
         }

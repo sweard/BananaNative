@@ -87,9 +87,13 @@ Use the [Torna opening and first-battle measurements](#torna-opening-memory-on-t
 - [NVN2 program bindings read a guest object after the scene changes](../../../docs/reference/nvn-objects.md#nvn2-program-bindings-read-a-guest-object-after-the-scene-changes).
 - [NDSR crops the scene in a larger output image](../../../docs/reference/rendering.md#ndsr-crops-the-scene-in-a-larger-output-image). In Handheld, the Torna tutorial showed trees and the edge of the enemy behind an intact HUD on both drivers. Switching to the native network restored both characters on Turnip. Program `9badd23a1111e0ce` dispatched 600 groups of 128 invocations with at most 30 image writes each. That covers at most 2,304,000 texels of the 3840×2160 image.
 
-### Handheld regression (crop resolved, performance open)
+### Partial NDSR replacement (crop and frame-time regression resolved in the tested scenes)
 
-With the coverage check active and frame generation off, Turnip with GSR2 drew Rex and the King Crustip on the ship (30.0 FPS over 60 frames). The system driver with FSR 3.1 and inline replay showed both characters and the enemy in the Torna forest, through the first attacks. Two 60-frame samples measured 23.8 and 27.7 FPS. The lowest sampled system `MemAvailable` was 706 MiB. The native network costs GPU time. Measuring its exact output rectangle could allow a regional replacement in the future. The prepared subset still logged missing shaders at startup.
+The three reviewed compute modules use the same pushed bounds. `fc2f8e5de188c665` and `f809de4b7aab2c96` cover 96 × 36 texels per group, `9badd23a1111e0ce` covers 48 × 72. In Docked the active rectangle is 3072×1728 (32×48 or 64×24 groups). In Handheld it is 1920×1080 (20×30 or 40×15 groups). Both use a 3840×2160 allocation. Changing only the write rectangle to the panel resolution would leave later samples outside it. Handheld keeps the active rectangle below the 2560×1440 picture area on the 3168×1440 test display.
+
+On Turnip 27.0.0-R3 the original network in Docked took the title screen to 15.6 game FPS with FSR 4 NPU, a 60 FPS target and 2× frame generation. Turning generation off gave 15.1. A linear blit to the active rectangle raised the same scene with generation on to 32.5 game FPS at a 60 FPS target, or 30.1 game and 60.1 presented at a 30 FPS target. These are 60-frame samples. The simulation uses the selected interval even when actual game FPS falls below target. Generated frames do not advance it.
+
+Handheld with FSR 4 NPU and 2× frame generation used 792×444 into 1280×720, then a blit into 1920×1080. Turnip drew both characters and the enemy through the first attacks in the Torna forest. Consecutive five-second samples measured 30.0 game FPS at interval 2. The prepared subset still logged missing shaders at startup.
 
 ### Missing 3D behind the battle HUD
 

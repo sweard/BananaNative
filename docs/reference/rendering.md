@@ -2056,7 +2056,7 @@ The slot is freed by the waiter when the compile finished in time, else by the c
 
 - **Symptom:** the HUD fits the screen but the 3D scene appears zoomed into a corner. Running the network with `DM_VK_NDSR=0` restores the scene.
 - **Cause:** the spatial replacements scaled to the entire storage image even when the game dispatched work for only a subregion and sampled that subregion later.
-- **Fix:** `vka_ndsr_coverage.h` bounds the number of texels a direct dispatch can write. Count the SPIR-V entry point's image stores once at module load. Loops, stores in helpers and indirect dispatches have no such bound here. If even the maximum falls short of the output area, `vka_draw.c` runs the original compute dispatch. The bound does not predict which rectangle the game samples.
+- **Fix:** `vka_ndsr_coverage.h` bounds the number of texels a direct dispatch can write by counting SPIR-V image stores at module load. Loops, stores in helpers and indirect dispatches have no such bound here. When the bound falls short, the reviewed NVN2 networks clamp output coordinates to the inclusive maximum in compute push constants `c24[1].zw` and add `c24[1].xy`. Check the corresponding input rectangle in `c24[0]`, both origins, storage bounds, store count and workgroup grid. Use the active width and height for the blit or spatial filter, including its intermediate image. Keep the original dispatch for an unrecognized partial layout.
 - **Found on:** [Xenoblade Chronicles 2 – Nintendo Switch 2 Edition](../../dm/games/0400E95004038001/README.md#found-on-this-game).
 
 ### The DLSS network resized
