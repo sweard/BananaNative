@@ -143,6 +143,16 @@ The profile lowers the pool threshold to 256 MiB on devices with at most 12 GiB 
 
 On Turnip in Docked, the forest tutorial with `DM_VK_IMG_SUPERSEDE=1` and a live 1024 MiB image limit repeated the eviction test with `DM_VK_PRUNE_MS=2`. The first slice took 3.8 ms (the budget is checked between evictions). Across 150 captured frames the longest took 34.51 ms, slightly over 33.33 ms. Dedicated image allocations fell from 809 to 534 MiB, the shared blocks stayed at 512 MiB and GL mtrack fell from 1417.3 to 1142.9 MiB. The party defeated the first enemy and reached the next group. GL mtrack was then about 1128 MiB. The cache limit and supersession remain test settings only.
 
+### Field lighting after loading a save
+
+**Reproduced on Turnip 27.0.0-R3.** In the main story field, hard-edged dark patches covered the cliff and road before opening the save menu. Moving the camera kept the patches in world space. They persisted in Handheld and Phone optimized, with frame generation off, with linear scaling and with image retirement off.
+
+The 512×288 RG32Uint pass in Phone optimized writes the probe list. Removing only `shd_lgt.wishp` var3.219 (`255a55e526fd8840`) exposed the cliff. Restoring it brought the patches back. Removing the whole group also removed much of the scene's lighting. The replay already used NVN and Vulkan logic operation 7 (OR), unlike the [original game's Metal issue](../../../docs/reference/rendering.md#logic-operations-through-a-library-of-its-own). The fragment module used `OpAtomicOr` without early tests. Enabling early tests in a diagnostic build restored the cliff with the probe draws in place.
+
+The 3.0.1 SDK accessor at sdk+0x66c180 reads control +0xa3. The extracted pixel controls set it on 360 light shaders and three post-processing shaders. The [NVN2 early-test fix](../../../docs/reference/shaders.md#nvn2-early-fragment-tests-and-storage-image-writes) uses the shader's own control flag. Existing libraries need rebuilding.
+
+**Resolved on the tested route.** All 22,586 modules of the rebuilt 22,561-shader Android library passed Vulkan 1.3 validation. All 363 flagged NVN2 pixel modules used early tests, none replaced depth, and all 360 light modules retained their atomic OR. In the earlier 5,066-shader subset only the 13 flagged base modules changed. With the normal replay, Handheld, GSR 2 direct 1080p, 2× LSFG and image retirement off, the Gormott cliff rendered correctly after loading, the confirmation and completion dialogs displayed, and the cliff remained lit on return. The last 60 frames after saving averaged 30.1 game FPS and 60.2 presented with zero skipped draws.
+
 ### Android adaptation TODO
 
 Use the [Torna opening and first-battle measurements](#torna-opening-memory-on-turnip) as the baseline for these memory tests.
@@ -154,6 +164,7 @@ Use the [Torna opening and first-battle measurements](#torna-opening-memory-on-t
 
 ### Found on this game
 
+- [NVN2 early fragment tests and storage image writes](../../../docs/reference/shaders.md#nvn2-early-fragment-tests-and-storage-image-writes).
 - [GSR 2 reconstruction above the guest resolution](../../../docs/reference/rendering.md#gsr-2-reconstruction-above-the-guest-resolution).
 - [Repeated sampled view lookups for single-level attachments](../../../docs/reference/rendering.md#repeated-sampled-view-lookups-for-single-level-attachments).
 - [FSR 4 followed by an RGBA8 spatial upscale](../../../docs/reference/rendering.md#fsr-4-followed-by-an-rgba8-spatial-upscale).

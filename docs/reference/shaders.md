@@ -806,6 +806,14 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Fix:** general: `dmsh_build.py` (`early_fragment_tests`) sets `early_fragment_tests` in the translation job of every pixel shader whose control byte +0x718 is set. `dmsh_xlate` passes it to Ryujinx as `earlyZForce`, and the MSL entry point is declared `[[ early_fragment_tests ]]`. A shader whose SPH writes depth (word 19 bit 1) is left as it is, since a test made early would not use the depth it computes.
 - **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#found-on-this-game): 1,677 of its pixel shaders set the flag, and none of them writes depth. Rebuilding the chain changed exactly those 1,677 shaders' MSL, by the attribute alone. Elsewhere the attribute alone changed 699 of Wonder's 16,268 shaders and 51 of Scarlet's 30,142. Breath of the Wild and ANIMAL WELL set the flag in no shader.
 - **Check:** `dm/gfx/tests/test_early_fragment_tests.py`.
+
+### NVN2 early fragment tests and storage image writes
+
+- **Symptom:** Dark rectangular patches stay fixed to the landscape as the camera rotates. The light probe list is incomplete even with Vulkan logic operation OR enabled.
+- **Cause:** The NVN control flag above is outside NVN2's shorter control section. Without SPIR-V `EarlyFragmentTests`, a fragment that fails depth or stencil can still update a storage image. An atomic operation can reserve a probe slot without the corresponding colour attachment write taking place.
+- **Fix:** For version 0xc9 pixel programs, `shader_split.py` reads the flag at control +0xa3 into the profile's `early_fragment_tests` answer. Selected scans keep that byte for omitted programs too. Regenerate the facts and rebuild the library, including any previously compiled layer entries. The existing translator emits the execution mode. Leave the normal depth, stencil and colour logic operations intact.
+- **Found on:** [Xenoblade Chronicles 2, Switch 2 Edition](../../dm/games/0400E95004038001/README.md#field-lighting-after-loading-a-save).
+- **Check:** `dm/gfx/tests/test_bnsh_nvn2.py`.
 - **Open:** with the attribute, a fragment shader that writes memory gives a picture that varies from run to run on Apple's GPU: [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#open)'s `8f470f5ce5864df7`, a per-fragment visibility flag (2026-10-30; the frame's replays: one digest without the attribute, 3 to 7 in 8 with it).
 
 ### A pixel shader with partial colour masks wrote the wrong depth
