@@ -4,6 +4,17 @@
 
 This fork adapts Vela’s FSR 4 upscaling and 2× NPU frame generation for Banana Native on Snapdragon 8 Elite Gen 5 Android phones (SM8850, HTP v81). [Vela on GitHub](https://github.com/zrprod9-cmyk/vela) · [Banana Native upstream on Forgejo](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative)
 
+### Xenoblade Chronicles 2 – Nintendo Switch 2 Edition
+
+The `android` branch adds experimental support for **version 3.0.1** of the main game and *Torna – The Golden Country*. These changes came after the linked `d0a83f33` APK. Build from this branch to try them.
+
+- **Frame rate and resolution.** The game defaults to 30 FPS to reduce heat and advances two engine ticks per frame. Phone optimized fits the 16:9 picture to the display. Handheld uses a 1920×1080 output buffer. Docked keeps the original settings.
+- **Upscaling.** GSR 2 can output [1080p directly in Handheld or 1440p on a compatible phone display](../dm/games/0400E95004038001/README.md#gsr-2-output-on-the-test-phone). Phone optimized also offers [1080p + SGSR 1](../dm/games/0400E95004038001/README.md#optional-1080p--sgsr-1) with FSR 4 (NPU) or GSR 2.
+- **Rendering fixes.** The [Torna opening](../dm/games/0400E95004038001/README.md#torna-expansion-opening-picture-resolved) now shows the map behind the title. The [field lighting fix](../dm/games/0400E95004038001/README.md#field-lighting-after-loading-a-save) removes dark patches on the road and cliff after loading a save. Both fixes were tested on Turnip.
+- **Vulkan memory.** An opt-in setting released 543 MiB of replaced render targets in a [field test on the OPPO X9U](../dm/games/0400E95004038001/README.md#main-story-field-after-loading-a-save). Fast travel, later battles and longer sessions still need testing.
+
+### NPU features
+
 - **FSR 4 NPU upscaling.** Games with `dlss_standin 1` in their profile offer **FSR 4 (NPU)** in the upscaler menu. It uses the same output resolutions and five quality presets as FSR 3.1, from Native to Ultra performance.
 - **NPU 2× frame generation.** In the game’s frame generation settings, choose MLFI (FG2 Fast or Fused) or RIFE (Ultra Fast, Fast or Quality). Each model generates the intermediate frame at the selected output resolution. *Fire Emblem Fortune's Weave* is marked as tested (`vela_fg 1`). Other profiles with NVN shaders offer it as experimental unless they set `vela_fg 0`.
 - **Frame colors and pacing.** NPU interpolation reads the game's window pixel format, fixing the purple noise that appeared on alternating frames in *Fortune's Weave*. On the OPPO X9U with Turnip v32 and FSR 4 at 1280×720, both NPU 2× and LSFG 2× delivered about 30 game frames and 60 displayed frames per second across three fixed-orientation camera pans per mode. [Test results](../dm/games/04007EF01F8AE000/README.md#local-android-npu-test)
