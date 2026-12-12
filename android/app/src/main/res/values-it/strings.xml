@@ -857,6 +857,7 @@
     <string name="game_the_base_game_version_0">il gioco base, versione 0</string>
     <string name="game_the_base_game">il gioco base</string>
     <string name="game_handheld">Portatile</string>
+    <string name="game_phone_optimized">Ottimizzato per smartphone</string>
     <string name="game_docked">Modalità TV</string>
     <string name="game_changed">Modificato</string>
     <string name="game_no_path">nessun percorso</string>

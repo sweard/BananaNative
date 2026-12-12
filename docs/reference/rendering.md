@@ -2052,6 +2052,13 @@ The slot is freed by the waiter when the compile finished in time, else by the c
 - **Fix:** the profile, not the host: such a key leaves `skip_layers`. Before a key goes in, check it in more than the places it was found (a live A/B: `nxctl.sh env DM_VK_SKIP_FS=` and back, screenshots of the same view; one key at a time).
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md#found-on-this-game): `5684f5e658eda176` (2026-11-16).
 
+### Monolith display table and scene size
+
+- **Symptom:** a window larger than the phone display consumes memory even when the active picture is smaller. Reducing only the allocation leaves the game cropping outside the image. Reducing the active dimensions as well lowers the scene resolution.
+- **Cause:** the game uses its display table for both the crop and the base dimensions of the scene and temporal upscaler. The half-size preset verifies the temporal target against the output dimensions before it draws.
+- **Fix:** the Android launcher fits a 16:9 rectangle within the current landscape window at startup, bounded by the handheld crop and maximum window. It sends `DM_WINDOW_SIZE` for Phone and Handheld only. The loader checks the main build and original display table before making any changes. Handheld keeps its crop. Phone sets the active dimensions to the window and keeps the original console reference for scene scale rounding, temporal sizing and the half-size comparison. All instruction sites must match before the loader changes the image. Docked uses the original table and code.
+- **Found on:** [Xenoblade Chronicles 2 – Nintendo Switch 2 Edition](../../dm/games/0400E95004038001/README.md#resolution-on-the-test-phone).
+
 ### NDSR crops the scene in a larger output image
 
 - **Symptom:** the HUD fits the screen but the 3D scene appears zoomed into a corner. Running the network with `DM_VK_NDSR=0` restores the scene.

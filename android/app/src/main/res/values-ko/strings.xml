@@ -847,6 +847,7 @@
     <string name="game_the_base_game_version_0">기본 게임, 버전 0</string>
     <string name="game_the_base_game">기본 게임</string>
     <string name="game_handheld">휴대 모드</string>
+    <string name="game_phone_optimized">스마트폰 최적화 모드</string>
     <string name="game_docked">독 모드</string>
     <string name="game_changed">변경됨</string>
     <string name="game_no_path">경로 없음</string>

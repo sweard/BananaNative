@@ -10,7 +10,17 @@ The game sets interval 1 at startup. The wait, elapsed-time reader and setter in
 
 ### Resolution on the test phone
 
-The launcher offers Docked (864p) and Handheld (720p) and the DLSS replacement controls. In Docked the title and King Crustip tutorial used a 1024×576 scene input and a 1536×864 GSR2 output. A startup transition used 1536×864 into 2048×1152. In Handheld the system driver ran FSR 3.1 at 960×540 and then 792×444 into 1280×720. Turnip also ran GSR2 at 792×444 into 1280×720. The guest allocated a 3840×2160 swapchain. Android presented on a 3168×1440 landscape surface. These scene sizes can change during play.
+Phone optimized is the default when neither the game nor the global settings have a saved resolution. The mode picker in Game settings and Display applies at the next launch. At 3168×1440 the 16:9 picture fits 2560×1440. Window sizes are bounded to 1920×1080 through 3840×2160 so the handheld crop always fits. Scene sizes can change during play.
+
+| Mode | Scene input → temporal output | Active picture | Guest window |
+|---|---|---|---|
+| Phone optimized | 1024×576 → 1536×864 | 2560×1440 | 2560×1440 |
+| Docked (original) | 1024×576 → 1536×864 | 3072×1728 | 3840×2160 |
+| Handheld | 792×444 → 1280×720 | 1920×1080 | 2560×1440 |
+
+The 3.0.1 display table starts its maximum window at main+0xc346bc. Changing just that pair left a 3072×1728 crop and stretched the edges. Changing the console pair too gave 856×480 into 1280×720. Phone keeps the reference dimensions at the scene setup (main+0x7cfd30), scale rounding (main+0x85f0dc) and preset 7 checks (main+0x83f830). In the first ship tutorial on Turnip with FSR 4 NPU and 2× frame generation the picture, target and dialogue fit. The two format 0x25 window images went from 33,316,864 to 14,819,328 bytes each (35.3 MiB less for the pair). This comparison measures the image requirements, not process memory.
+
+**Open — Phone optimized in Torna.** With Turnip 27.0.0-R3, FSR 4 NPU and 2× frame generation, the title screen reached 30.1 game FPS and 60.2 presented. In the forest tutorial the target, characters and HUD fit. The first attacks measured 29.9 game FPS and 59.8 presented over 60 frames. Later five-second windows fell to 25.1–25.4 game FPS. The smaller window alone does not sustain 30 FPS here.
 
 ## Android bring-up
 
@@ -85,11 +95,12 @@ Use the [Torna opening and first-battle measurements](#torna-opening-memory-on-t
 
 - [Android warns that native libraries lack 16 KB alignment](../../../docs/reference/packing.md#android-warns-that-native-libraries-lack-16-kb-alignment).
 - [NVN2 program bindings read a guest object after the scene changes](../../../docs/reference/nvn-objects.md#nvn2-program-bindings-read-a-guest-object-after-the-scene-changes).
+- [Monolith display table and scene size](../../../docs/reference/rendering.md#monolith-display-table-and-scene-size).
 - [NDSR crops the scene in a larger output image](../../../docs/reference/rendering.md#ndsr-crops-the-scene-in-a-larger-output-image). In Handheld, the Torna tutorial showed trees and the edge of the enemy behind an intact HUD on both drivers. Switching to the native network restored both characters on Turnip. Program `9badd23a1111e0ce` dispatched 600 groups of 128 invocations with at most 30 image writes each. That covers at most 2,304,000 texels of the 3840×2160 image.
 
 ### Partial NDSR replacement (crop and frame-time regression resolved in the tested scenes)
 
-The three reviewed compute modules use the same pushed bounds. `fc2f8e5de188c665` and `f809de4b7aab2c96` cover 96 × 36 texels per group, `9badd23a1111e0ce` covers 48 × 72. In Docked the active rectangle is 3072×1728 (32×48 or 64×24 groups). In Handheld it is 1920×1080 (20×30 or 40×15 groups). Both use a 3840×2160 allocation. Changing only the write rectangle to the panel resolution would leave later samples outside it. Handheld keeps the active rectangle below the 2560×1440 picture area on the 3168×1440 test display.
+The three reviewed compute modules use the same pushed bounds. `fc2f8e5de188c665` and `f809de4b7aab2c96` cover 96 × 36 texels per group, `9badd23a1111e0ce` covers 48 × 72. In Docked the active rectangle is 3072×1728 (32×48 or 64×24 groups). In Handheld it is 1920×1080 (20×30 or 40×15 groups). Both originally used a 3840×2160 allocation. The [fitted window](#resolution-on-the-test-phone) now reduces the allocation in Handheld and Phone only. Changing only the write rectangle to the panel resolution would leave later samples outside it. Handheld keeps the active rectangle below the 2560×1440 picture area on the 3168×1440 test display.
 
 On Turnip 27.0.0-R3 the original network in Docked took the title screen to 15.6 game FPS with FSR 4 NPU, a 60 FPS target and 2× frame generation. Turning generation off gave 15.1. A linear blit to the active rectangle raised the same scene with generation on to 32.5 game FPS at a 60 FPS target, or 30.1 game and 60.1 presented at a 30 FPS target. These are 60-frame samples. The simulation uses the selected interval even when actual game FPS falls below target. Generated frames do not advance it.
 

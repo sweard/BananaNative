@@ -862,6 +862,7 @@
     <string name="game_the_base_game_version_0">базова гра, версія 0</string>
     <string name="game_the_base_game">базова гра</string>
     <string name="game_handheld">Портативний</string>
+    <string name="game_phone_optimized">Оптимізовано для телефона</string>
     <string name="game_docked">Док-режим</string>
     <string name="game_changed">Змінено</string>
     <string name="game_no_path">немає шляху</string>

@@ -932,6 +932,27 @@ static int render_cfg_row(const char *build) {
     for (int i = 0; i < DM_GAME_NRENDER_CFG; i++) if (rows[i].build[0] && !strcmp(rows[i].build, build)) return 1;
     return 0;
 }
+#if PLAT_ANDROID && DM_GAME_NMONOLITH_DISPLAY
+#include "monolith_display.h"
+static void monolith_window(module_t *m, unsigned w, unsigned h) {
+    static const monolith_display_t rows[] = DM_GAME_MONOLITH_DISPLAY;
+    const char *scale = getenv("DM_GRAPHICS_SCALE"), *mode = getenv("DM_OPMODE");
+    if (!scale || !mode || strcmp(scale, mode) || (strcmp(scale, "1") && strcmp(scale, "0"))) {
+        LOG("[RED] display: unexpected operation mode or graphics scale; keeping the original window");
+        return;
+    }
+    for (unsigned i = 0; i < DM_GAME_NMONOLITH_DISPLAY; i++) {
+        if (strcmp(m->build_id, rows[i].build)) continue;
+        if (!monolith_display_apply(&rows[i], m->base, m->size, m->text_end, m->ro_off, m->data_off, w, h, *scale == '1')) {
+            LOG("[RED] display: unsupported size %ux%u or unexpected display layout; keeping the original window", w, h);
+            return;
+        }
+        LOG("display: %s, output %ux%u", *scale == '1' ? "phone optimized" : "handheld", w, h);
+        return;
+    }
+    LOG("[RED] display: unrecognized main build %s; keeping the original window", m->build_id);
+}
+#endif
 static void window_apply(module_t *m) {
     if (strcmp(m->name, "main") || m->nro || render_cfg_row(m->build_id)) return;
     const char *e = getenv("DM_WINDOW_SIZE");
@@ -942,6 +963,10 @@ static void window_apply(module_t *m) {
         unsigned a, b; char x;
         if (own) return;
         if (sscanf(e, "%ux%u%c", &a, &b, &x) != 2 || !a || !b) { LOG("[RED] DM_WINDOW_SIZE=%s: must be <width>x<height> or original; the size stays the game's", e); return; }
+#if PLAT_ANDROID && DM_GAME_NMONOLITH_DISPLAY
+        monolith_window(m, a, b);
+        return;
+#endif
         if (!levels_apply(m, a, b)) LOG("[RED] DM_WINDOW_SIZE=%s: the profile has no window_fn or res_levels row for main build %s; the window stays the game's", e, m->build_id);
         return;
     }

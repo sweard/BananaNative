@@ -846,6 +846,7 @@
     <string name="game_the_base_game_version_0">基礎遊戲，版本 0</string>
     <string name="game_the_base_game">基礎遊戲</string>
     <string name="game_handheld">掌機模式</string>
+    <string name="game_phone_optimized">手機最佳化模式</string>
     <string name="game_docked">底座模式</string>
     <string name="game_changed">已更改</string>
     <string name="game_no_path">無路徑</string>

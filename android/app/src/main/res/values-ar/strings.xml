@@ -872,6 +872,7 @@
     <string name="game_the_base_game_version_0">اللعبة الأساسية، الإصدار 0</string>
     <string name="game_the_base_game">اللعبة الأساسية</string>
     <string name="game_handheld">محمول</string>
+    <string name="game_phone_optimized">محسّن للهاتف</string>
     <string name="game_docked">مُرسى</string>
     <string name="game_changed">تم التغيير</string>
     <string name="game_no_path">لا يوجد مسار</string>

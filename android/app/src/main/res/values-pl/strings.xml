@@ -862,6 +862,7 @@
     <string name="game_the_base_game_version_0">gra podstawowa, wersja 0</string>
     <string name="game_the_base_game">gra podstawowa</string>
     <string name="game_handheld">Przenośny</string>
+    <string name="game_phone_optimized">Optymalizacja pod telefon</string>
     <string name="game_docked">Zadokowany</string>
     <string name="game_changed">Zmieniono</string>
     <string name="game_no_path">brak ścieżki</string>

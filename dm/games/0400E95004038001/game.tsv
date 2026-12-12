@@ -23,6 +23,9 @@ sys_resource	0x6000000
 fps_target	30
 # Place only touched granules of the medium-sized pools on memory-constrained devices.
 low_ram_place_part_mb	256
+# The display table, render dimensions, dynamic resolution and half-size checks in main.
+monolith_display	8bef68ed1eebc24bf7278040e63b83f6	0xc346bc	0x7cfd30	0x85f0dc	0x83f830
+android_window	phone
 # Steady scene outputs, not the startup network or the 3840x2160 swapchain.
 graphics_scale	1536x864	1	console
 graphics_scale	1280x720	0	handheld

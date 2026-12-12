@@ -479,7 +479,7 @@ final class Prefs {
     static String defaultWindow(Context c, String titleId) {
         if (of(c).contains("window")) return window(c);
         Profile p = Profile.of(titleId);
-        return p != null && java.util.Arrays.asList(WINDOWS).contains(p.window) ? p.window : WINDOW_DEFAULT;
+        return p != null && (Profile.PHONE.equals(p.window) || java.util.Arrays.asList(WINDOWS).contains(p.window)) ? p.window : WINDOW_DEFAULT;
     }
     /** null: back to the default */
     static void gameWindow(Context c, String titleId, String v) { put(c, gameKey("window", titleId), v); }
