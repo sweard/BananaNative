@@ -163,9 +163,8 @@ static inline int vktl_guard_ws(const vktl_cfg *c, int pinned, uint64_t total_by
 // A prune spread over frames (DM_VK_PRUNE_MS: a budget of replay-thread time a frame gives to evictions). A miss prunes when the cache is over its limit, or when the
 // last prune ran out of its frame's budget (more) before the cache was down to its target (vktl_target's value, given by the caller)
 static inline int vktl_prune_due(uint64_t total, uint64_t limit, uint64_t target, int more) { return limit && (total > limit || (more && total > target)); }
-// Whether the eviction loop stops before candidate k: the frame's budget (0: none) spent, counting this prune's time; the clock is read every 8 evictions, and the first
-// is always made so that a prune moves on even with a budget smaller than one eviction
-static inline int vktl_budget_spent(uint64_t budget_ns, int k, uint64_t spent_ns) { return budget_ns && k && !(k & 7) && spent_ns >= budget_ns; }
+// A single dedicated image can cost the entire slice. Check after each candidate, still allowing the first one to make progress.
+static inline int vktl_budget_spent(uint64_t budget_ns, int k, uint64_t spent_ns) { return budget_ns && k && spent_ns >= budget_ns; }
 
 // Whether an image may be evicted now: not held from outside the recording thread, not a playing video's, its last submission done, unused for VKTL_KEEP_FRAMES frames.
 // An image whose content is the GPU's (gpu_owned: rendered, copied or computed into) is never a candidate: its storage holds what the CPU last wrote, not what the GPU made,
@@ -177,6 +176,14 @@ static inline int vktl_evictable(uint64_t cur_frame, uint64_t last_frame, int ho
     if (gpu_owned) return allow_gpu && cur_frame - last_frame >= (uint64_t)VKTL_GPU_FRAMES;
     return cur_frame - last_frame >= (uint64_t)VKTL_KEEP_FRAMES;
 }
+// Opt-in retirement of a large target written in only one frame. Require the smaller target to have
+// replaced it in at least two later frames and still be in use. The caller checks storage identity and GPU completion.
+static inline int vktl_replaced(uint64_t cur, uint64_t last, uint64_t write, uint64_t prev,
+                                uint64_t newer, uint64_t newer_prev) {
+    return write && !prev && last == write && cur >= last && cur - last >= VKTL_GPU_FRAMES &&
+           newer_prev > last && newer > newer_prev && vktl_keep_ws(cur, newer);
+}
+
 // Whether a GPU-written image may be a candidate at all (vktl_evictable's allow_gpu): the pressure policy pressed past its shrink mark, or MemAvailable under gpu_avail
 // (DM_VK_IMG_GPU_AVAIL_MB, 0 = off). On a 12 GB phone lmkd ends the foreground game with MemAvailable near 650 MiB while PSI some avg10 stays far under the shrink mark
 // (Ocarina of Time on an Odin 2: 3.3 % at one kill; the one 26.9 % reading of another run gave back 747 MiB at once), so the shrink mark alone may never open it.

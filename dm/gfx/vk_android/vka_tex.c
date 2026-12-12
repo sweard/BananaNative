@@ -2020,6 +2020,37 @@ static void prune_check_ref(vka_img *im, prune_ids *ref) {   // the IDs redirty_
         if (e && e->im == im) prune_ids_add(ref, id);
     }
 }
+// DM_VK_IMG_SUPERSEDE=2 (experimental). A one-frame target can stay resident indefinitely below the
+// automatic cache limit. Only retire a dedicated allocation with an active replacement at the same pool
+// offset. The old pixels cannot be uploaded again if the game switches back without redrawing.
+static void retire_replaced_locked(uint64_t frame) {
+    static uint64_t next;
+    if (frame < next || !g_sup_n || VKA_ENV("DM_VK_EAGER_TEX", 0)) return;
+    next = frame + 60;
+    uint64_t done = vka_done(), start = now_ns();
+    for (int i = 0; i < g_nlive; i++) {
+        vka_img *im = g_live[i];
+        if (!im->superseded || !im->gpu_owned || im->cpu_dirty || im->par || im->nkids || im->is_video ||
+            !im->mem || !im->pool || !im->pgen || im->vpool || im->m.blk || im->m.z || im->wr_prev ||
+            !vktl_evictable(frame, im->last_frame, im->holds, 1, 0, im->last_fence > done, 1) || img_pool_dead(im)) continue;
+        int k;
+        for (vka_img *r = live_first(im->mem, &k); r; r = live_next(r, im->mem, &k)) {
+            if (r->mem != im->mem || r->pool != im->pool || r->pgen != im->pgen || r->par || !r->gpu_owned || r->cpu_dirty ||
+                r->d.format != im->d.format || r->w >= im->w || r->h >= im->h || r->layers != im->layers ||
+                r->depth != im->depth || r->samples != im->samples || r->levels != im->levels ||
+                !vktl_replaced(frame, im->last_frame, im->wr_frame, im->wr_prev, r->wr_frame, r->wr_prev)) continue;
+            uint64_t serial = im->serial, replacement = r->serial, bytes = im->bytes;
+            img_evict_locked(im);
+            g_sup_ev++; g_img_evict_n++; g_img_evict_b += bytes;
+            next = frame + 1;   // at most one retirement per frame, including multiple submissions
+            VLOG("retired texture %llu replaced by %llu at frame %llu: %.1f MiB in %.2f ms",
+                 (unsigned long long)serial, (unsigned long long)replacement, (unsigned long long)frame,
+                 bytes / 1048576.0, (now_ns() - start) / 1e6);
+            return;
+        }
+    }
+}
+
 static void vka_tex_prune_locked(void) {
     uint64_t cur_frame = vka_frame();
     if (!cur_frame) return;
@@ -2065,13 +2096,13 @@ static void vka_tex_prune_locked(void) {
     // The shipped pressure policy (DM_VK_IMG_PSI=1) also keeps the working set out of the candidates: the target is never under it, but the array order is the LRU order and
     // a GPU-only image is protected for 120 frames, so the oldest candidate can be one the scene used 3 frames ago (and g_img_ws is up to 60 frames stale). With the pressure
     // term off (DM_VK_IMG_PSI=0) there is none of that: the cache is the build before this rule. A pinned limit replaces the rule, and this guard with it
-    int pinned = g_img_pinned > 0;
+    int pinned = g_img_pinned > 0, supersede = VKA_ENV("DM_VK_IMG_SUPERSEDE", 0);
     for (int i = 0; i < g_nlive; i++) {
         vka_img *im = g_live[i];
         if (pool_keep && im->pool_frame == cur_frame) continue;
         if (im->nkids) continue;   // (a level child's parent: its children see its image)
         if (vktl_skip_ws(&cfg, pinned, cur_frame, im->last_frame)) continue;
-        int gpu = im->gpu_owned && !(im->superseded && cur_frame - im->last_frame >= 30);   // (DM_VK_IMG_SUPERSEDE: a superseded one goes like an uploadable image)
+        int gpu = im->gpu_owned && !(supersede == 1 && im->superseded && cur_frame - im->last_frame >= 30);   // (DM_VK_IMG_SUPERSEDE: a superseded one goes like an uploadable image)
         if (vktl_evictable(cur_frame, im->last_frame, im->holds, gpu, im->is_video && video, im->last_fence && done_fence < im->last_fence, g_psi_shrink)) {
             if (nc < ccap) c[nc++] = (prune_ent){im, im->last_frame, gpu}; }
         else if (im->gpu_owned) { gpu_kept += im->bytes; ngpu_kept++; }
@@ -2282,7 +2313,7 @@ vka_img *vka_tex_get(const tex_t *t, VkCommandBuffer cb) {
             big_note(im, t);
             // DM_VK_IMG_SUPERSEDE (live, default 0 = off): a texture of another size made over the storage of GPU-written images: they are superseded, their memory is the new
             // one's now (Ocarina of Time draws a square target over one storage at a size that changes with the camera: 1020, 1036, 1105 ... 1600, each size an image that
-            // stayed as "GPU-written, kept"). The prune takes them like uploadable images once unused 30 frames, without the GPU-written gate
+            // stayed as "GPU-written, kept"). Mode 1 relaxes the prune after 30 frames. Mode 2 checks for a sustained replacement instead.
             if (VKA_ENV("DM_VK_IMG_SUPERSEDE", 0) && im->mem) {
                 int lk2;
                 for (vka_img *o = live_first(im->mem, &lk2); o; o = live_next(o, im->mem, &lk2))
@@ -3801,6 +3832,7 @@ void vka_tex_prepare(VkCommandBuffer cb, uint64_t fence) {
     pthread_mutex_lock(&g_tmu);
     pfb_consume_locked();   // the texture IDs read through the pool in submissions done: their images stamped used, null slots written again with their images ("Texture pool reads")
     vka_tex_prune_locked();   // (the limit measured again every 60 frames; nothing to do under it)
+    if (VKA_ENV("DM_VK_IMG_SUPERSEDE", 0) == 2 && g_img_bytes < g_img_lim) retire_replaced_locked(vka_frame());
     if (g_nbc_sync) {
         // each queued image is copied once and leaves the queue; its next GPU write queues it again (vka_img_written_at), so an unchanged pool is not copied every frame
         int any_bc = 0;

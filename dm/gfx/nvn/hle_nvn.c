@@ -265,7 +265,15 @@ enum { PC_SHIFT = 16 };
 typedef struct { const pool_t *p; const uint8_t *mem; uint64_t size; uint32_t flags, naddr, nbuf, ntex, nmap; uint8_t *bb, *tb, *mb; uint64_t hwm, hwm_log; } pcen;
 static pcen *g_pc; static int g_npc, g_cpc, g_pc_on = -1;
 static pthread_mutex_t g_pc_mu = PTHREAD_MUTEX_INITIALIZER;
-static int pc_on(void) { if (g_pc_on < 0) g_pc_on = getenv("DM_NVN_POOLS") != NULL; return g_pc_on; }
+static uint64_t g_pc_extra;   // an optional later present, since a full census can stall the render thread
+static int pc_on(void) {
+    if (g_pc_on < 0) {
+        const char *e = getenv("DM_NVN_POOLS");
+        if (e) g_pc_extra = strtoull(e, NULL, 10);
+        g_pc_on = e != NULL;
+    }
+    return g_pc_on;
+}
 static pcen *pc_find(const pool_t *p) { for (int i = g_npc - 1; i >= 0; i--) if (g_pc[i].p == p && g_pc[i].mem == p->mem) return &g_pc[i]; return NULL; }   // caller holds g_pc_mu
 static void pc_add(const pool_t *p) {
     if (!pc_on() || !p->mem || p->flags & NVN_MEMORY_POOL_FLAGS_VIRTUAL) return;
@@ -3159,7 +3167,7 @@ static const int *present_crop(const int win[4], int tw, int th, int lc[4]) {
 NVN(nvnQueuePresentTexture, void, NVNqueue *q, NVNwindow *w, int idx) {
     (void)q; win_t *o = (win_t *)w; o->presents++;
     if (o->offscreen) return;   // dropped before the frame counters, the frame step and the graphics layer's present (nvnWindowInitialize): it never reaches a swapchain
-    if (o->presents == 1 || o->presents == 60 || o->presents == 300) pc_log(o->presents);
+    if (o->presents == 1 || o->presents == 60 || o->presents == 300 || (o->presents > 300 && o->presents == g_pc_extra)) pc_log(o->presents);
     shp_report(o->presents);   // (DM_MEM_FILEBACK; the per-pool lines stop at 8, then every 64th)
     dm_fps_lock_tick(); dm_ue_cvar_tick(); dm_ue_dynres_tick(); dm_ue_lod_tick(); dm_ue_set_tick();
     int movie = dm_movie_hz();

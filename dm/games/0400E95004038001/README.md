@@ -143,6 +143,20 @@ The profile lowers the pool threshold to 256 MiB on devices with at most 12 GiB 
 
 On Turnip in Docked, the forest tutorial with `DM_VK_IMG_SUPERSEDE=1` and a live 1024 MiB image limit repeated the eviction test with `DM_VK_PRUNE_MS=2`. The first slice took 3.8 ms (the budget is checked between evictions). Across 150 captured frames the longest took 34.51 ms, slightly over 33.33 ms. Dedicated image allocations fell from 809 to 534 MiB, the shared blocks stayed at 512 MiB and GL mtrack fell from 1417.3 to 1142.9 MiB. The party defeated the first enemy and reached the next group. GL mtrack was then about 1128 MiB. The cache limit and supersession remain test settings only.
 
+### Phone mode memory in the first Torna battle
+
+**Measured with the existing mode 1, before the per-candidate budget change.** Turnip 27.0.0-R3, Phone optimized, GSR 2 direct 1440p, 30 game FPS, 2× LSFG and 256 MiB pool threshold. At the combat prompt 15 of the top 16 images were 3072×1728 targets last used at frame 11 (356.3 MiB, 13 sampled draws in total with `DM_VK_BIGIMG_MB=16`). With `DM_VK_IMG_SUPERSEDE=1` and `DM_VK_PRUNE_MS=2`, setting `DM_VK_IMG_LIMIT_MB=1024` at frame 3723 evicted 23 images (308 MiB), 21 marked superseded. The first eight took 6.4 ms. The longest of 91 captured game frames starting at the switch was 33.72 ms. The 39.62 ms outlier in the capture preceded the switch.
+
+| MiB | Before | After | Combat resumed |
+|---|---:|---:|---:|
+| GL mtrack | 1518.3 | 1216.7 | 1216.7 |
+| GPU service, game PID | 5957.3 | 5655.7 | 5659.7 |
+| Android dumpsys total PSS | 6594.5 | 6267.9 | 6281.7 |
+
+These counters overlap. The forest, characters, enemy and damage numbers remained visible. Frame 5683 reported 30.0 game FPS and no skipped draws over 60 frames. This short run does not validate the new [targeted mode](../../../docs/reference/memory.md#one-frame-render-targets-retained-after-a-resolution-change) or later area changes.
+
+**Pool census.** Both large pools had flags 0x0a4 and were placed whole on address queries. At present 300 the 1024 MiB pool had 27 textures covering 56.9 MiB, with a high-water mark of 86.9 MiB. The last logged high-water mark in combat was 118.8 MiB. The 1367.9 MiB pool had 516 textures covering 774 MiB and a high-water mark of 1331.1 MiB. Neither reported buffers or virtual mappings at present 300. Coverage measures registered ranges. Indirect access and later allocations remain open, so no pool size or placement policy was changed.
+
 ### Field lighting after loading a save
 
 **Reproduced on Turnip 27.0.0-R3.** In the main story field, hard-edged dark patches covered the cliff and road before opening the save menu. Moving the camera kept the patches in world space. They persisted in Handheld and Phone optimized, with frame generation off, with linear scaling and with image retirement off.
@@ -153,10 +167,30 @@ The 3.0.1 SDK accessor at sdk+0x66c180 reads control +0xa3. The extracted pixel 
 
 **Resolved on the tested route.** All 22,586 modules of the rebuilt 22,561-shader Android library passed Vulkan 1.3 validation. All 363 flagged NVN2 pixel modules used early tests, none replaced depth, and all 360 light modules retained their atomic OR. In the earlier 5,066-shader subset only the 13 flagged base modules changed. With the normal replay, Handheld, GSR 2 direct 1080p, 2× LSFG and image retirement off, the Gormott cliff rendered correctly after loading, the confirmation and completion dialogs displayed, and the cliff remained lit on return. The last 60 frames after saving averaged 30.1 game FPS and 60.2 presented with zero skipped draws.
 
+### Main story field after loading a save
+
+**Measured on Turnip 27.0.0-R3.** Two cold launches of the same test build used fresh copies of the same save, the initial camera position, Phone optimized, GSR 2 direct 1440p, 30 game FPS, 2× LSFG, a 256 MiB pool threshold and automatic image budgets. The only change before measurement was [retirement of replaced targets](../../../docs/reference/memory.md#one-frame-render-targets-retained-after-a-resolution-change). Neither run reported memory pressure. The figures below are snapshots at frames 1039 and 1043. The Android counters overlap and must not be added.
+
+| MiB | Mode 0 (default) | Mode 2 (experimental) |
+|---|---:|---:|
+| Image cache | 1287 | 744 |
+| Working set | 456 | 454 |
+| Dedicated image allocations | 781 | 238 |
+| GL mtrack | 1590.1 | 1046.7 |
+| GPU service, game PID | 6031.1 | 5502.3 |
+| Android dumpsys total PSS | 7173.9 | 6533.5 |
+
+Mode 2 retired 43 images (543 MiB) during startup, at most one per frame. The longest single release took 2.72 ms. After loading, both runs reported 30.1 game FPS, 60.2 presented and zero skipped draws. Separate 112-frame samples had median / maximum times of 33.24 / 33.57 ms and 33.25 / 33.90 ms, respectively. These samples exclude the releases. After a short walk in mode 2 the cache was still 744 MiB. A return trip and later battles remain untested.
+
+**Separate pool census, present 1100.** With occlusion counting off for a rendering diagnostic, the 1024 MiB pool had 27 textures covering 56.9 MiB and a high-water mark of 86.9 MiB. The 1367.9 MiB pool had 536 textures covering 774.0 MiB and a high-water mark of 1331.1 MiB. Both still reported zero buffers and zero virtual mappings. Exclude the census stall from frame timings.
+
 ### Android adaptation TODO
 
 Use the [Torna opening and first-battle measurements](#torna-opening-memory-on-turnip) as the baseline for these memory tests.
 
+- [x] Compare modes 0 and 2 with automatic budgets at the [same field save](#main-story-field-after-loading-a-save) and capture a late pool census separately.
+- [ ] Repeat both modes on a matching route with fast travel away and back. Check the scene on return and count any recreations of retired targets.
+- [ ] Repeat the save menu round trip on the same camera. With the full library in Handheld, the first visit increased the image cache from 856 to 964 MiB and total PSS from 6310 to 6396 MiB. Check whether later visits reuse the allocations.
 - [ ] Validate the 256 MiB pool threshold beyond the opening. Compare it with 1024 MiB along the same route through the first battle and the following scene on Turnip and the system driver. Keep 16 MiB granules and the 30 FPS cap. Compare peak process PSS, minimum system `MemAvailable` and frame times, and check whether the system driver still exits under memory pressure.
 - [x] [Measure eviction across frames](#follow-up-with-the-engine-at-30-fps) in the same tutorial with a 2 ms budget.
 - [ ] Compare frame-time tails with 0, 1 and 2 ms budgets at the same engine interval and frame-generation setting. Check overshoot from individual image releases.
@@ -165,6 +199,7 @@ Use the [Torna opening and first-battle measurements](#torna-opening-memory-on-t
 ### Found on this game
 
 - [NVN2 early fragment tests and storage image writes](../../../docs/reference/shaders.md#nvn2-early-fragment-tests-and-storage-image-writes).
+- [One-frame render targets retained after a resolution change](../../../docs/reference/memory.md#one-frame-render-targets-retained-after-a-resolution-change).
 - [GSR 2 reconstruction above the guest resolution](../../../docs/reference/rendering.md#gsr-2-reconstruction-above-the-guest-resolution).
 - [Repeated sampled view lookups for single-level attachments](../../../docs/reference/rendering.md#repeated-sampled-view-lookups-for-single-level-attachments).
 - [FSR 4 followed by an RGBA8 spatial upscale](../../../docs/reference/rendering.md#fsr-4-followed-by-an-rgba8-spatial-upscale).
