@@ -854,6 +854,7 @@
     <string name="game_handheld">Handheld</string>
     <string name="game_phone_optimized">Für Smartphones optimiert</string>
     <string name="game_fsr4_sgsr">1080p + SGSR 1</string>
+    <string name="game_gsr2_direct_1080p">1080p direkt</string>
     <string name="game_docked">TV-Modus</string>
     <string name="game_changed">Geändert</string>
     <string name="game_no_path">kein Pfad</string>

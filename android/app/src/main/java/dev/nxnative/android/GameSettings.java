@@ -382,19 +382,21 @@ final class GameSettings {
         } else if (Prefs.dlssGame(id)) {   // a game on the DLSS stand-in (game.tsv dlss_standin): its Upscaler is the stand-in (GSR2's sliders under GSR 2, the sharpness under FSR 1)
             int dm = GameUpscaler.dlssMode(a, id);
             picture.add(track(recRows, Recommend.UPSCALER, new Ui.Setting(a, "🔍", Tx.s(R.string.common_game_upscaler), v -> dlssMode(a, g, again)).value(shortName(VelaNpu.dlssModes()[dm])).chevron(a)));
-            if (dm == DlssTune.MODE_GSR2 && prof != null && prof.phoneQuality(Prefs.startWindow(a, id))) {
+            if (dm == DlssTune.MODE_GSR2 && prof != null && Profile.PHONE.equals(prof.window)) {
+                String choice = Prefs.startWindow(a, id);
                 android.graphics.Rect bounds = a.getWindowManager().getCurrentWindowMetrics().getBounds();
                 int width = bounds.width(), height = bounds.height();
-                if (prof.gsr2Output(Profile.PHONE, width, height, 1080) != 0) {
+                if (prof.gsr2Output(choice, width, height, 1080) != 0) {
                     String label = Tx.s(R.string.common_resolution) + " · " + shortName(VelaNpu.dlssModes()[dm]);
-                    String[] levels = prof.gsr2Output(Profile.PHONE, width, height, 1440) != 0
-                            ? new String[] {Tx.s(R.string.game_fsr4_sgsr), Tx.s(R.string.game_phone_1440p_2560x1440)}
-                            : new String[] {Tx.s(R.string.game_fsr4_sgsr)};
-                    int output = prof.gsr2Output(Profile.PHONE, width, height, Prefs.gsr2Output(a, id));
+                    String fullHd = Tx.s(Profile.PHONE.equals(choice) ? R.string.game_fsr4_sgsr : R.string.game_gsr2_direct_1080p);
+                    String[] levels = prof.gsr2Output(choice, width, height, 1440) != 0
+                            ? new String[] {fullHd, Tx.s(R.string.game_phone_1440p_2560x1440)}
+                            : new String[] {fullHd};
+                    int output = prof.gsr2Output(choice, width, height, Prefs.gsr2Output(a, id, choice));
                     int index = output == 1440 ? 1 : 0;
                     String original = Tx.s(R.string.game_original);
                     picture.add(new Ui.Setting(a, "📐", label, v -> choose(a, label, levels, original, output != 0, index,
-                            pick -> Prefs.gsr2Output(a, id, pick == null ? 0 : pick == 0 ? 1080 : 1440), again))
+                            pick -> Prefs.gsr2Output(a, id, choice, pick == null ? 0 : pick == 0 ? 1080 : 1440), again))
                             .value(output == 0 ? original : levels[index]).chevron(a).sub());
                 }
             }

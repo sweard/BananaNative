@@ -864,6 +864,7 @@
     <string name="game_handheld">Портативний</string>
     <string name="game_phone_optimized">Оптимізовано для телефона</string>
     <string name="game_fsr4_sgsr">1080p + SGSR 1</string>
+    <string name="game_gsr2_direct_1080p">Прямий вивід 1080p</string>
     <string name="game_docked">Док-режим</string>
     <string name="game_changed">Змінено</string>
     <string name="game_no_path">немає шляху</string>

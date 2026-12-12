@@ -874,6 +874,7 @@
     <string name="game_handheld">محمول</string>
     <string name="game_phone_optimized">محسّن للهاتف</string>
     <string name="game_fsr4_sgsr">1080p + SGSR 1</string>
+    <string name="game_gsr2_direct_1080p">إخراج مباشر بدقة 1080p</string>
     <string name="game_docked">مُرسى</string>
     <string name="game_changed">تم التغيير</string>
     <string name="game_no_path">لا يوجد مسار</string>

@@ -907,6 +907,7 @@
     <string name="game_handheld">Handheld</string>
     <string name="game_phone_optimized">Phone optimized</string>
     <string name="game_fsr4_sgsr">1080p + SGSR 1</string>
+    <string name="game_gsr2_direct_1080p">Direct 1080p</string>
     <string name="game_docked">Docked</string>
     <string name="game_changed">Changed</string>
     <string name="game_no_path">no path</string>

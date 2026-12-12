@@ -11,6 +11,14 @@ int main(void) {
 
     assert(vka_gsr2_promote(1440, 1024, 576, 1536, 864));
     assert(vka_gsr2_promote(1080, 1024, 576, 1536, 864));
+    assert(vka_gsr2_promote(1080, 792, 444, 1280, 720));
+    assert(vka_gsr2_promote(1080, 768, 432, 1280, 720));
+    assert(!vka_gsr2_promote(0, 792, 444, 1280, 720));
+    assert(!vka_gsr2_promote(1440, 792, 444, 1280, 720));
+    assert(!vka_gsr2_promote(1080, 792, 444, 1536, 864));
+    assert(!vka_gsr2_promote(1080, 792, 444, 1276, 720));
+    assert(!vka_gsr2_promote(1080, 792, 448, 1280, 720));
+    assert(!vka_gsr2_promote(1080, 792, 445, 1280, 720));
     assert(!vka_gsr2_promote(0, 1024, 576, 1536, 864));
     assert(!vka_gsr2_promote(2160, 1024, 576, 1536, 864));
     assert(!vka_gsr2_promote(1080, 1024, 576, 1920, 1080));

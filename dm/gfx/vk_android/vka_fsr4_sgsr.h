@@ -13,8 +13,12 @@ typedef struct { uint64_t serial, frame; uint32_t writes; } vka_sr_pair;
 
 // Only promote full 16:9 upscales that fit the selected output. A larger guest target stays intact.
 static inline int vka_gsr2_promote(int height, uint32_t iw, uint32_t ih, uint32_t ow, uint32_t oh) {
+    // Handheld can round the input height to a multiple of four (792x444).
+    // Allow at most two lines of rounding for 720p to 1080p, never for the target.
+    int rounded = height == 1080 && oh == 720 && !(iw % 4) && !(ih % 4) &&
+                  iw * 9 <= ih * 16 + 32 && ih * 16 <= iw * 9 + 32;
     return (height == 1080 || height == 1440) && iw && ih && iw <= ow && ih <= oh &&
-           iw * 9 == ih * 16 && ow * 9 == oh * 16 && oh < (uint32_t)height;
+           (iw * 9 == ih * 16 || rounded) && ow * 9 == oh * 16 && oh < (uint32_t)height;
 }
 
 // Both temporal paths reuse a work image. A later evaluation, a new frame, or any write

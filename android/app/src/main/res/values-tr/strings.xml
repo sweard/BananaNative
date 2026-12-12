@@ -854,6 +854,7 @@
     <string name="game_handheld">El modu</string>
     <string name="game_phone_optimized">Telefon için optimize edilmiş</string>
     <string name="game_fsr4_sgsr">1080p + SGSR 1</string>
+    <string name="game_gsr2_direct_1080p">Doğrudan 1080p</string>
     <string name="game_docked">Yuvada</string>
     <string name="game_changed">Değişti</string>
     <string name="game_no_path">yol yok</string>

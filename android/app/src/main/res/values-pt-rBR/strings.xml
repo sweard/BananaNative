@@ -858,6 +858,7 @@
     <string name="game_handheld">Portátil</string>
     <string name="game_phone_optimized">Otimizado para celular</string>
     <string name="game_fsr4_sgsr">1080p + SGSR 1</string>
+    <string name="game_gsr2_direct_1080p">1080p direto</string>
     <string name="game_docked">Dock</string>
     <string name="game_changed">Alterado</string>
     <string name="game_no_path">sem caminho</string>

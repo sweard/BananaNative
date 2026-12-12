@@ -100,9 +100,12 @@ final class Profile {
         return PHONE.equals(window) && PHONE.equals(choice) && modes() != null;
     }
 
-    // SGSR needs an enlargement after 1080p. Direct 1440p needs an exact window match.
+    // Handheld always matches the 1080p window. Phone uses SGSR above 1080p or an exact 1440p match.
     int gsr2Output(String choice, int width, int height, int requested) {
-        if (!phoneQuality(choice)) return 0;
+        if (!PHONE.equals(window) || choice == null) return 0;
+        int mode = modeOf(choice);
+        if (mode == 1 && requested == 1080) return 1080;
+        if (mode != 2) return 0;
         int fit = Math.min(Math.max(width, height) / 16, Math.min(width, height) / 9);
         if (requested == 1440 && fit == 160) return 1440;
         return requested == 1080 && fit > 120 ? 1080 : 0;

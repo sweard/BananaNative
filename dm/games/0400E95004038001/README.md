@@ -65,7 +65,11 @@ Both GSR 2 visits reached the target. The median span from the start of recordin
 
 ### GSR 2 output on the test phone
 
-Select **Phone optimized** and **GSR 2** in Game settings. Its Resolution row takes effect at the next launch. Original keeps the game's 1536×864 temporal image as the source of the final enlargement. **1080p + SGSR 1** is available above 1080p. **Phone 1440p** is offered for a 2560×1440 window and uses the 1440p result directly. All three paths used 1024×576 input in the tested battle. The default remains Original. Handheld, Docked and the separate FSR 4 option are unchanged.
+Select **Phone optimized** and **GSR 2** in Game settings. Its Resolution row takes effect at the next launch. Original keeps the game's 1536×864 temporal image as the source of the final enlargement. **1080p + SGSR 1** is available above 1080p. **Phone 1440p** is offered for a 2560×1440 window and uses the 1440p result directly. All three paths used 1024×576 input in the tested battle. **Handheld** and **Phone optimized** store separate choices. Both default to Original. Docked and the separate FSR 4 option are unchanged.
+
+For **Handheld**, select **GSR 2** and **Direct 1080p** in the upscaler's Resolution row. GSR 2 reconstructs the 792×444 scene at 1920×1080 and uses that image directly for the window. It keeps a 1280×720 copy for other game readers. The screen scaling setting still controls the final presentation on larger displays.
+
+**Handheld on Turnip 27.0.0-R3.** The first Torna battle ran at 30.0 game FPS in complete five-second windows with 2× LSFG, switching from Direct 1080p to Original and back at the same prompt. Median GPU busy time was 8.7, 7.9 and 8.7 ms respectively. The 60-frame samples reported 1,768–1,769 draws per frame with none skipped. Grass blades and fern edges looked clearer at 1080p in the stationary captures. Motion stability and sustained heat remain untested.
 
 **Turnip 27.0.0-R3, first Torna battle.** A temporary build cycled through the three paths twice in one run at 1,994–1,996 draws per frame, a 30 FPS target and 2× LSFG. The table uses complete five-second windows with 128 draws per part. Memory is the increase over Original in Android's GL mtrack counter, sampled after each capture.
 

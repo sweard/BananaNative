@@ -701,7 +701,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             if (Profile.PHONE.equals(prof.window)) {
                 android.graphics.Rect bounds = getWindowManager().getCurrentWindowMetrics().getBounds();
                 env.addAll(prof.resolutionEnv(choice, bounds.width(), bounds.height(), Prefs.gameOption(this, id, Profile.FSR4_SGSR)));
-                int output = prof.gsr2Output(choice, bounds.width(), bounds.height(), Prefs.gsr2Output(this, id));
+                int output = prof.gsr2Output(choice, bounds.width(), bounds.height(), Prefs.gsr2Output(this, id, choice));
                 if (output != 0) env.add("DM_VK_GSR2_OUTPUT=" + output);
             } else env.addAll(prof.resolutionEnv(choice));
         }
