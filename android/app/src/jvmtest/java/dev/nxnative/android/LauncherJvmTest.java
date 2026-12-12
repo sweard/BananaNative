@@ -124,8 +124,11 @@ public final class LauncherJvmTest {
                 && phone.modeOf("phone") == 2 && phone.modeLabels()[2].equals("Phone optimized"), "phone mode in both pickers");
         check(!phone.resolutionLive() && phone.resolutionLive("phone") == null, "the display table is read at load");
         check(phone.resolutionEnv("phone", 3168, 1440).equals(List.of("DM_GRAPHICS_SCALE=1", "DM_OPMODE=1", "DM_WINDOW_SIZE=2560x1440"))
-                && phone.resolutionEnv("1280x720", 1440, 3168).equals(List.of("DM_GRAPHICS_SCALE=0", "DM_OPMODE=0", "DM_WINDOW_SIZE=2560x1440"))
                 && phone.resolutionEnv("1536x864", 3168, 1440).equals(List.of("DM_GRAPHICS_SCALE=1", "DM_OPMODE=1")), "mode-specific window");
+        List<String> handheld = List.of("DM_GRAPHICS_SCALE=0", "DM_OPMODE=0", "DM_WINDOW_SIZE=1920x1080");
+        check(phone.resolutionEnv("1280x720", 1440, 3168).equals(handheld)
+                && phone.resolutionEnv("1280x720", 3840, 2160).equals(handheld)
+                && phone.resolutionEnv("1280x720", 0, 0).equals(handheld), "handheld window matches its fixed crop");
         check(phone.resolutionEnv("phone", 2400, 1080).contains("DM_WINDOW_SIZE=1920x1080")
                 && phone.resolutionEnv("phone", 2400, 1600).contains("DM_WINDOW_SIZE=2400x1350")
                 && phone.resolutionEnv("phone", 7680, 4320).contains("DM_WINDOW_SIZE=3840x2160"), "fit the game picture to the window");

@@ -94,11 +94,15 @@ final class Profile {
 
     static final String PHONE = "phone";
 
-    // The output table is read at startup. Fit 16:9 in either display orientation.
-    // Handheld needs room for its 1080p crop. Docked retains the game's complete layout.
+    // Handheld allocates just its 1080p crop. Phone fits 16:9 in either orientation.
+    // Docked retains the game's complete layout.
     List<String> resolutionEnv(String choice, int width, int height) {
         List<String> env = resolutionEnv(choice);
-        if (PHONE.equals(window) && modeOf(choice) > 0 && width > 0 && height > 0) {
+        if (!PHONE.equals(window)) return env;
+        int mode = modeOf(choice);
+        if (mode == 1) {
+            env.add("DM_WINDOW_SIZE=1920x1080");
+        } else if (mode == 2 && width > 0 && height > 0) {
             int fit = Math.min(Math.max(width, height) / 16, Math.min(width, height) / 9);
             int units = Math.max(120, Math.min(240, fit));
             env.add("DM_WINDOW_SIZE=" + (16 * units) + "x" + (9 * units));

@@ -10,15 +10,17 @@ The game sets interval 1 at startup. The wait, elapsed-time reader and setter in
 
 ### Resolution on the test phone
 
-Phone optimized is the default when neither the game nor the global settings have a saved resolution. The mode picker in Game settings and Display applies at the next launch. At 3168×1440 the 16:9 picture fits 2560×1440. Window sizes are bounded to 1920×1080 through 3840×2160 so the handheld crop always fits. Scene sizes can change during play.
+Phone optimized is the default when neither the game nor the global settings have a saved resolution. The mode picker in Game settings and Display applies at the next launch. At 3168×1440 the 16:9 picture fits 2560×1440. Phone fits that aspect ratio within the display, with a minimum of 1920×1080 and a maximum of 3840×2160. Handheld always allocates its 1920×1080 active picture. Scene sizes can change during play.
 
 | Mode | Scene input → temporal output | Active picture | Guest window |
 |---|---|---|---|
 | Phone optimized | 1024×576 → 1536×864 | 2560×1440 | 2560×1440 |
 | Docked (original) | 1024×576 → 1536×864 | 3072×1728 | 3840×2160 |
-| Handheld | 792×444 → 1280×720 | 1920×1080 | 2560×1440 |
+| Handheld | 792×444 → 1280×720 | 1920×1080 | 1920×1080 |
 
 The 3.0.1 display table starts its maximum window at main+0xc346bc. Changing just that pair left a 3072×1728 crop and stretched the edges. Changing the console pair too gave 856×480 into 1280×720. Phone keeps the reference dimensions at the scene setup (main+0x7cfd30), scale rounding (main+0x85f0dc) and preset 7 checks (main+0x83f830). In the first ship tutorial on Turnip with FSR 4 NPU and 2× frame generation the picture, target and dialogue fit. The two format 0x25 window images went from 33,316,864 to 14,819,328 bytes each (35.3 MiB less for the pair). This comparison measures the image requirements, not process memory.
+
+**Handheld window, verified on Turnip 27.0.0-R3.** At the title screen both the old 2560×1440 window and the fixed 1920×1080 window showed 30.1 game FPS and 60.2 presented. The two output images now require 8,392,704 bytes each, saving 12.3 MiB together. A separate game pool placed in full shrank from 1,368 to 933 MiB. With 261 images in both samples, the Vulkan allocation counter for placed pools, images and scratch fell from 3,495 to 3,048 MiB. Process RSS was not sampled at matching points. LSFG now creates only the 1920×1080 chain (24.1 MiB), avoiding the temporary 2560×1440 chain (41.6 MiB). SGSR 1 scales the result to the display.
 
 **Open — Phone optimized in Torna.** With Turnip 27.0.0-R3, FSR 4 NPU and 2× frame generation, the title screen reached 30.1 game FPS and 60.2 presented. In the forest tutorial the target, characters and HUD fit. The first attacks measured 29.9 game FPS and 59.8 presented over 60 frames. Later five-second windows fell to 25.1–25.4 game FPS. The smaller window alone does not sustain 30 FPS here.
 
