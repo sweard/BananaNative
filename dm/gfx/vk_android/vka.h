@@ -317,6 +317,7 @@ typedef struct vka_img {
     uint32_t gpu_lv;         // the levels the GPU wrote, bit i image level i (vka_img_written_lv; 0 = not known, as all): the others follow the CPU's writes (vka_wbfollow.h wbf_cpu_levels)
     int is_video;
     uint64_t last_frame;
+    uint32_t gpu_writes;   // distinguishes writes to the same temporal image within one frame
     uint64_t wr_frame, wr_prev;   // the frame of its last GPU write, and the frame of the write before that frame (vka_img_written): vka_draw.c pass_redrawn
     uint64_t pool_frame;     // the last prune that found a live texture pool slot naming it (vka_tex_prune_locked): shaders may read it through the pool, so it is in use
     uint64_t last_fence;
@@ -451,6 +452,8 @@ enum { VKA_FGF_UIFLOW = 1, VKA_FGF_UIGATE = 2, VKA_FGF_STATIC = 4, VKA_FGF_STATI
 const vka_fgprof *vka_fgprof_get(void); int vka_fgprof_engine(int *from_env), vka_fgprof_fallback(void);   // fallback: Native FG picked, LSFG runs (no fg_mv row)
 int vka_dlss_scale(VkCommandBuffer cb, VkImageView in, int sx, int sy, int iw, int ih, uint32_t tw, uint32_t th, vka_img *d, uint32_t dl, int dx, int dy, int ow, int oh, int enc);   // a scaled copy, sRGB-encoded with enc
 int vka_dlss_scale_alpha(VkCommandBuffer cb, VkImageView in, int sx, int sy, int iw, int ih, uint32_t tw, uint32_t th, VkImageView alpha_in, float jx, float jy, int aw, int ah, uint32_t atw, uint32_t ath, vka_img *d, uint32_t dl, int dx, int dy, int ow, int oh, int enc);
+int vka_fsr4_sgsr(VkCommandBuffer cb, const vka_img *src, VkImageView alpha, VkImageView dst, uint32_t w, uint32_t h);
+int vka_dlss_sgsr(VkCommandBuffer cb, VkImageView rgb, VkImageView alpha, VkImageView dst, uint32_t w, uint32_t h);
 int vka_dlss_ready(void);   // the stand-in's pipelines are made (vka_dlss_scale can run)
 // The control line "screenshot" (vka_ctl.c): the present copies the window texture's crop into its command buffer, then hands the texels to the PNG writer once that submission is done
 void vka_ctl_shot_record(VkCommandBuffer cb, vka_img *im, VkFormat fmt, int cx, int cy, int cw, int ch);

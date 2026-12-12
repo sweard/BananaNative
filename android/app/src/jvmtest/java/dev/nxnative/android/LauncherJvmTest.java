@@ -122,6 +122,10 @@ public final class LauncherJvmTest {
         Profile phone = Profile.parse("0400E95004038001\tX\t0\tx\t\t\t\t\t\tscale:1536x864=1/console,1280x720=0/handheld\t\t\tphone").get(0);
         check(java.util.Arrays.equals(phone.modes(), new String[] {"1536x864", "1280x720", "phone"})
                 && phone.modeOf("phone") == 2 && phone.modeLabels()[2].equals("Phone optimized"), "phone mode in both pickers");
+        check(phone.phoneQuality("phone") && !phone.phoneQuality("1280x720") && !phone.phoneQuality("1536x864")
+                && phone.resolutionEnv("phone", 3168, 1440, true).contains("DM_VK_FSR4_SGSR=1")
+                && !phone.resolutionEnv("1280x720", 3168, 1440, true).contains("DM_VK_FSR4_SGSR=1")
+                && !phone.resolutionEnv("1536x864", 3168, 1440, true).contains("DM_VK_FSR4_SGSR=1"), "FSR 4 quality is opt-in for phone mode only");
         check(!phone.resolutionLive() && phone.resolutionLive("phone") == null, "the display table is read at load");
         check(phone.resolutionEnv("phone", 3168, 1440).equals(List.of("DM_GRAPHICS_SCALE=1", "DM_OPMODE=1", "DM_WINDOW_SIZE=2560x1440"))
                 && phone.resolutionEnv("1536x864", 3168, 1440).equals(List.of("DM_GRAPHICS_SCALE=1", "DM_OPMODE=1")), "mode-specific window");

@@ -858,6 +858,7 @@
     <string name="game_the_base_game">le jeu de base</string>
     <string name="game_handheld">Portable</string>
     <string name="game_phone_optimized">Optimisé pour téléphone</string>
+    <string name="game_fsr4_sgsr">1080p + SGSR 1</string>
     <string name="game_docked">TV</string>
     <string name="game_changed">Modifié</string>
     <string name="game_no_path">aucun chemin</string>
@@ -1535,4 +1536,9 @@
     <string name="prepare_survey_running">Lecture des fichiers du jeu…</string>
     <string name="prepare_tool_stalled">L’outil de préparation ne progresse plus.</string>
     <string name="prepare_step_log_detail">Consultez le journal de l’étape pour plus de détails.</string>
+    <string name="vela_model">Modèle (2× fixe)</string>
+    <string name="vela_model_experimental">Modèle (2× fixe, expérimental pour ce jeu)</string>
+    <string name="vela_fg">Vela NPU 2× (%1$s)</string>
+    <string name="vela_fg_experimental">Vela NPU 2× (%1$s, expérimental)</string>
+    <string name="vela_sr">FSR 4 (NPU)</string>
 </resources>

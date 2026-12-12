@@ -863,6 +863,7 @@
     <string name="game_the_base_game">gra podstawowa</string>
     <string name="game_handheld">Przenośny</string>
     <string name="game_phone_optimized">Optymalizacja pod telefon</string>
+    <string name="game_fsr4_sgsr">1080p + SGSR 1</string>
     <string name="game_docked">Zadokowany</string>
     <string name="game_changed">Zmieniono</string>
     <string name="game_no_path">brak ścieżki</string>
@@ -1546,4 +1547,9 @@
     <string name="prepare_survey_running">Odczytywanie plików gry…</string>
     <string name="prepare_tool_stalled">Narzędzie przygotowania przestało pracować.</string>
     <string name="prepare_step_log_detail">Szczegóły znajdują się w dzienniku tego etapu.</string>
+    <string name="vela_model">Model (stałe 2×)</string>
+    <string name="vela_model_experimental">Model (stałe 2×, eksperymentalny w tej grze)</string>
+    <string name="vela_fg">Vela NPU 2× (%1$s)</string>
+    <string name="vela_fg_experimental">Vela NPU 2× (%1$s, eksperymentalne)</string>
+    <string name="vela_sr">FSR 4 (NPU)</string>
 </resources>

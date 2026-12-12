@@ -5,6 +5,7 @@ DMSH_VK_ABSENT_FILE	developer	Diagnostics			text			both
 DMSH_VK_BATCH	developer	Packing			text			both							
 DMSH_VK_DELTA_FROM	developer	Diagnostics			text			both							
 DMSH_VK_KEEP	developer	Packing			text			both							
+DMSH_VK_LAYER_BUILD	developer	Packing			text			both							
 DMSH_VK_LOOSE	developer	Diagnostics			text			both							
 DMSH_VK_PROCS	developer	Packing			text			both							
 DMSH_VK_PROGRESS	developer	Diagnostics			text			both							
@@ -92,7 +93,7 @@ DM_FASTBOOT	developer	Game			text			both
 DM_FD_LOG	developer	Diagnostics			text			both							
 DM_FG_ENGINE	developer	Performance			text			both							
 DM_FG_MENU	developer	Performance			text			both							
-DM_FG_TIMINGS	developer	Diagnostics			text			both
+DM_FG_TIMINGS	developer	Diagnostics			text			both							
 DM_FIXED_TIME	developer	Game			text			both							
 DM_FONT_DIR	developer	Diagnostics			text			both							
 DM_FORCE_STRICT	developer	Diagnostics			text			both							
@@ -529,7 +530,7 @@ DM_UE_TEXTURE_POOL	internal	Memory			text			both						Mac or iOS only
 DM_UE_TRANSLUCENT_VOLUME_OFF	developer	Game			text			both							
 DM_USER	developer	Game			text			both							
 DM_USERS	developer	Game			text			both							
-DM_VELA_FG	internal	Graphics			text			both						selected in the supported game settings
+DM_VELA_FG	internal	Graphics			text			both						selected in the supported game settings	
 DM_VELA_ROOT	internal	Graphics			text			both						model directory set by the launcher	
 DM_VK_ADPF	developer	Graphics			text			both							
 DM_VK_ADPF_GPU	developer	Graphics			text			both							
@@ -554,6 +555,7 @@ DM_VK_CLASSIC_RP	advanced	Performance	Classic render passes		toggle			game		Game
 DM_VK_COALESCE_PCT	developer	Graphics			text			both							
 DM_VK_CRUMBS	developer	Diagnostics			text			both							
 DM_VK_CS_ASYNC	developer	Graphics			text			both							
+DM_VK_CS_CACHE_MAX	developer	Memory			text			both							
 DM_VK_CS_SHARED_OVER	developer	Diagnostics			text			both							
 DM_VK_CS_WAIT_MS	developer	Graphics			text			both							
 DM_VK_DEPTH_BOUNDS	developer	Graphics			text			both							
@@ -607,11 +609,14 @@ DM_VK_FSR3_OUT_W	developer	Graphics			text			both
 DM_VK_FSR3_RESET	developer	Diagnostics			text			both							
 DM_VK_FSR3_SHARP	developer	Graphics			text			both							
 DM_VK_FSR3_WAVE	developer	Diagnostics			text		1 (quad shuffles) with Turnip, 0 with other drivers	both							
+DM_VK_FSR4_SGSR	internal	Graphics			text			both						selected in the supported game settings	
 DM_VK_FSR_SHARP	developer	Graphics			text			both							
 DM_VK_GATE_EVENT	developer	Graphics			text			both							
+DM_VK_GFX_CACHE_MAX	developer	Memory			text			both							
 DM_VK_GIVEBACK_ASYNC	developer	Graphics			text			both							
 DM_VK_GMEM_REACH	developer	Diagnostics			text			both							
 DM_VK_GPL	developer	Graphics			text			both							
+DM_VK_GPL_CACHE_MAX	developer	Memory			text			both							
 DM_VK_GPL_GIVEUP	developer	Graphics			text			both							
 DM_VK_GPL_PROBE	developer	Diagnostics			text			both							
 DM_VK_GPUPROF	developer	Diagnostics			text			both							
@@ -785,6 +790,7 @@ DM_VK_PRUNE_BATCH	developer	Graphics			text			both
 DM_VK_PRUNE_BATCH_CHECK	developer	Graphics			text			both							
 DM_VK_PRUNE_MS	developer	Graphics			text			both							
 DM_VK_PSO_ASYNC	advanced	Performance	Background pipelines		toggle			game		Game settings > Background pipelines					
+DM_VK_PSO_DROP	developer	Diagnostics			text			both							
 DM_VK_PSO_FAIR_MS	developer	Performance			text			both							
 DM_VK_PSO_ISA	developer	Diagnostics			text			both							
 DM_VK_PSO_ORDER	developer	Performance			text			both							

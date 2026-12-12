@@ -30,7 +30,17 @@ At exactly 2.5× on both axes, [the Vela bridge](../../gfx/vk_android/vela/bridg
 
 **Single-graph 1440p follow-up on the same device.** The second direct-output test changed only the model selection at the 2.5× boundary. The bridge logged `FSR4 target 2560x1440 performance network, native 1440p HTP` for 1024×576 input. The `nf4_k1h_720_1440p.bin` graph covers the entire 1280×720 feature grid in one call. Median HTP time fell to 24.43 ms (24.7% less than the tiled path). The title screen measured 22.5 game FPS. Torna forest tutorial samples measured 18.3–20.1 game FPS and 36.6–40.1 presented (50.1–51.2 ms per game frame). The latter run stopped at a battery temperature of 40.5 °C after two tutorial samples and one attack sample. These runs differ in timing and temperature. The single graph still missed the 33.3 ms frame budget. Both direct paths were temporary experiments.
 
-**1080p FSR 4 with SGSR 1, experimental.** For 1024×576 input the same Performance graph used at 1536×864 covers 1920×1080 in one call with direct HTP buffers. A temporary build applied SGSR 1 while combining the reconstructed color with the source alpha, then ran 2× LSFG at 2560×1440. The median of 33 HTP samples was 15.69 ms (15.08–16.54 ms), close to the original 15.66 ms. Three 60-frame samples in the forest tutorial measured 25.7–27.0 game FPS and 51.4–53.0 presented (37.5–38.7 ms per game frame). This path reconstructs 56% more pixels before the final enlargement but still exceeds the 33.3 ms frame budget. The captures differ in camera position and timing, so the image quality gain remains unverified. The shipped path is unchanged.
+**1080p FSR 4 with SGSR 1, initial experiment.** For 1024×576 input the same Performance graph used at 1536×864 covers 1920×1080 in one call with direct HTP buffers. A temporary build applied SGSR 1 while combining the reconstructed color with the source alpha, then ran 2× LSFG at 2560×1440. The median of 33 HTP samples was 15.69 ms (15.08–16.54 ms), close to the original 15.66 ms. Three 60-frame samples in the forest tutorial measured 25.7–27.0 game FPS and 51.4–53.0 presented (37.5–38.7 ms per game frame). This path reconstructs 56% more pixels before the final enlargement but still exceeds the 33.3 ms frame budget. The captures differ in camera position and timing, so the image quality gain remains unverified. The default path is unchanged.
+
+### Optional 1080p + SGSR 1
+
+In Game settings, select **Phone optimized** and **FSR 4 (NPU)**, then enable **1080p + SGSR 1** under Game upscaler. It defaults to off and applies at the next launch. At the tested display size the color path is 1024×576 → 1920×1080 → 2560×1440, with 2× LSFG at 2560×1440. The 1536×864 guest texture remains available to other readers and supplies alpha. Docked, Handheld and FSR 3.1 keep their existing paths.
+
+**Open — 30 FPS in the Torna forest.** Before tuning submission size, on Turnip 27.0.0-R3 the title reached 30.1 game FPS and 60.3 presented. In separate tutorial runs the three 60-frame samples ranged from 26.4 to 28.8 game FPS at default quality and 25.6 to 28.7 with the option on. Median replay GPU time after frame 2550 rose from 10.30 to 11.62 ms (11 and 10 profiled frames). The final SGSR 1 dispatch took about 0.65 ms versus 0.15 ms for the linear blit. The 3840×2160 pass among the slowest steps during the transition was absent from the slowest steps in the fight.
+
+With the option on, the median wall time inside the FSR 4 bridge was 21.34 ms, including 15.70 ms of HTP work. The remaining time includes waiting for preceding GPU work. Adding the entire GPU time to the bridge time would double count that work. Frame generation averaged about 1.9 ms of GPU time in the last sampling window. The two runs differed in temperature, timing and draw count.
+
+**Earlier GPU submission, enabled with the option.** A live comparison held the first tutorial prompt at 1,391–1,393 draws per frame. Two 60-frame samples per setting took 38.31–38.60 ms with 600 draws per part, 36.01–36.22 ms with 128, 36.43–36.51 ms with 256 and 36.37–36.43 ms with 96. Switching back to 600 took 38.23–38.75 ms. With 128 the bridge time outside HTP fell from about 6.4 to 4.2 ms, while total GPU time stayed near 13 ms. In the subsequent battle at about 1,980 draws, changing from 600 to 128 reduced frame time from 41.39–41.46 to 39.57–39.81 ms. Individual samples reached 30 FPS, but the battle still missed that target. The profiler disables the separate command encoder on sampled frames.
 
 ## Android bring-up
 
@@ -102,6 +112,8 @@ Use the [Torna opening and first-battle measurements](#torna-opening-memory-on-t
 - [ ] Check whether evicted textures are recreated or their contents needed again. Continue through later battles and scene transitions with eviction enabled and disabled. Compare matching frames for missing effects, log texture recreations and frame-time spikes, and sample Android graphics memory alongside process PSS to see how long the saving lasts before choosing a default.
 
 ### Found on this game
+
+- [FSR 4 followed by an RGBA8 spatial upscale](../../../docs/reference/rendering.md#fsr-4-followed-by-an-rgba8-spatial-upscale).
 
 - [Android warns that native libraries lack 16 KB alignment](../../../docs/reference/packing.md#android-warns-that-native-libraries-lack-16-kb-alignment).
 - [NVN2 program bindings read a guest object after the scene changes](../../../docs/reference/nvn-objects.md#nvn2-program-bindings-read-a-guest-object-after-the-scene-changes).

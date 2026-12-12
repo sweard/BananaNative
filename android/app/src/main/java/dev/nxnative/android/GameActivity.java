@@ -700,7 +700,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             String choice = Prefs.startWindow(this, id);
             if (Profile.PHONE.equals(prof.window)) {
                 android.graphics.Rect bounds = getWindowManager().getCurrentWindowMetrics().getBounds();
-                env.addAll(prof.resolutionEnv(choice, bounds.width(), bounds.height()));
+                env.addAll(prof.resolutionEnv(choice, bounds.width(), bounds.height(), Prefs.gameOption(this, id, Profile.FSR4_SGSR)));
             } else env.addAll(prof.resolutionEnv(choice));
         }
         // Resolution, Upscaling quality and Graphics quality (a render_cfg row: Profile.renderCfg), kept as the setting this run starts with: the loader sizes the render target

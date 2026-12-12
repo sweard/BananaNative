@@ -847,6 +847,7 @@
     <string name="game_the_base_game">基礎遊戲</string>
     <string name="game_handheld">掌機模式</string>
     <string name="game_phone_optimized">手機最佳化模式</string>
+    <string name="game_fsr4_sgsr">1080p + SGSR 1</string>
     <string name="game_docked">底座模式</string>
     <string name="game_changed">已更改</string>
     <string name="game_no_path">無路徑</string>
@@ -1513,4 +1514,9 @@
     <string name="prepare_survey_running">正在讀取遊戲檔案…</string>
     <string name="prepare_tool_stalled">準備工具已停止推進。</string>
     <string name="prepare_step_log_detail">詳細資料請參閱該步驟的記錄。</string>
+    <string name="vela_model">模型（固定 2×）</string>
+    <string name="vela_model_experimental">模型（固定 2×，此遊戲尚待驗證）</string>
+    <string name="vela_fg">Vela NPU 2× (%1$s)</string>
+    <string name="vela_fg_experimental">Vela NPU 2× (%1$s, 尚待驗證)</string>
+    <string name="vela_sr">FSR 4 (NPU)</string>
 </resources>

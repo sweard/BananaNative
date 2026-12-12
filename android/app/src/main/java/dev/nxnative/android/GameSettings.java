@@ -382,6 +382,9 @@ final class GameSettings {
         } else if (Prefs.dlssGame(id)) {   // a game on the DLSS stand-in (game.tsv dlss_standin): its Upscaler is the stand-in (GSR2's sliders under GSR 2, the sharpness under FSR 1)
             int dm = GameUpscaler.dlssMode(a, id);
             picture.add(track(recRows, Recommend.UPSCALER, new Ui.Setting(a, "🔍", Tx.s(R.string.common_game_upscaler), v -> dlssMode(a, g, again)).value(shortName(VelaNpu.dlssModes()[dm])).chevron(a)));
+            if (dm == DlssTune.MODE_FSR4 && prof != null && prof.phoneQuality(Prefs.startWindow(a, id)))
+                picture.add(new Ui.Setting(a, "✨", Tx.s(R.string.game_fsr4_sgsr), null)
+                        .toggle(a, Prefs.gameOption(a, id, Profile.FSR4_SGSR), (b, on) -> Prefs.gameOption(a, id, Profile.FSR4_SGSR, on)).sub());
             if (DlssTune.showsClarity(dm))
                 picture.add(new Ui.Setting(a, "🌀", Tx.s(R.string.game_motion_clarity), v -> clarity(a, g, again)).value(dflt(GameUpscaler.ownClarity(a, id), DlssTune.clarityName(GameUpscaler.clarity(a, id)))).chevron(a).sub());
             if (DlssTune.showsSharp(dm))

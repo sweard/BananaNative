@@ -94,9 +94,19 @@ final class Profile {
 
     static final String PHONE = "phone";
 
+    static final String FSR4_SGSR = "DM_VK_FSR4_SGSR";
+
+    boolean phoneQuality(String choice) {
+        return PHONE.equals(window) && PHONE.equals(choice) && modes() != null;
+    }
+
     // Handheld allocates just its 1080p crop. Phone fits 16:9 in either orientation.
     // Docked retains the game's complete layout.
     List<String> resolutionEnv(String choice, int width, int height) {
+        return resolutionEnv(choice, width, height, false);
+    }
+
+    List<String> resolutionEnv(String choice, int width, int height, boolean quality) {
         List<String> env = resolutionEnv(choice);
         if (!PHONE.equals(window)) return env;
         int mode = modeOf(choice);
@@ -105,6 +115,7 @@ final class Profile {
         } else if (mode == 2 && width > 0 && height > 0) {
             int fit = Math.min(Math.max(width, height) / 16, Math.min(width, height) / 9);
             int units = Math.max(120, Math.min(240, fit));
+            if (quality) env.add(FSR4_SGSR + "=1");
             env.add("DM_WINDOW_SIZE=" + (16 * units) + "x" + (9 * units));
         }
         return env;

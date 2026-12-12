@@ -2073,6 +2073,13 @@ The slot is freed by the waiter when the compile finished in time, else by the c
 - **Fix:** `nvnDlssNetworkResize` succeeds, logging the first size (`hle_nvn.c`).
 - **Found on:** [Star Fox](../../dm/games/0400E88025B1A000/README.md): 768x432, once; its evaluations run 768x432 to 768x432.
 
+### FSR 4 followed by an RGBA8 spatial upscale
+
+- **Symptom:** A second enlargement uses a linear blit even with SGSR 1 selected. Reconstructing at the full window size instead can exceed the frame budget.
+- **Cause:** The temporal output is smaller than the window. The existing SGSR 1 dispatch writes B10G11R11, while this path needs RGBA8 with the guest alpha intact.
+- **Fix:** The optional `DM_VK_FSR4_SGSR` path reconstructs at 1080p on the single Performance graph. It still fills the temporal image. A matching full-frame RGBA8 dispatch samples RGB from Vela and alpha from that image, then writes the destination directly. Check the image serial, frame and write count before using the borrowed result. Another evaluation invalidates it. If the pair does not match or the optional pipeline fails, the ordinary blit still has its input. With `DM_VK_GPUPROF`, compare the bridge wall time with the HTP interval to account for the pre-pass fence and other bridge work. After a match, submit earlier at pass boundaries on the next frame to overlap more scene work with recording. The first half of the available command buffers uses a 128-draw threshold. The rest retain the usual 600 so long submissions still have room for the HTP split. An explicit `DM_VK_CHUNK` takes precedence throughout.
+- **Found on:** [Xenoblade Chronicles 2, Phone optimized](../../dm/games/0400E95004038001/README.md#optional-1080p--sgsr-1).
+
 ### FSR 4 NPU history sampling (Android)
 
 - **Symptom:** Fine edges shimmer from frame to frame with FSR 4 NPU upscaling, even with frame generation disabled.

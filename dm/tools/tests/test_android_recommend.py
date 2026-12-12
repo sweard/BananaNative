@@ -56,11 +56,13 @@ class Wiring(unittest.TestCase):
         self.assertIn('Recommend.showsCustom(custom, n)', gs)
 
     def test_value_lists_agree(self):
-        """build.gradle, dm/tools/recommend.py and Recommend.java take the same values, in the order of the launcher's own lists (the index is what is stored)"""
+        """Profile recommendations share the launcher's indices. Only the NPU build can append the optional FSR 4 selection."""
         g = GRADLE.read_text(encoding='utf-8')
         rec = (SRC / 'Recommend.java').read_text(encoding='utf-8')
         for py, jname in ((recommend.UPSCALERS, 'UPSCALERS'), (recommend.DLSS_MODES, 'DLSS_MODES'), (recommend.DRS, 'DRS_VALUES'), (recommend.CAPS, 'CAPS'), (recommend.PACE, 'PACE')):
-            self.assertEqual(java_list(rec, jname), py, jname)
+            # VelaNpu.dlssModes adds a player choice on supported devices. The
+            # profile parsers must never recommend that index on other devices.
+            self.assertEqual(java_list(rec, jname), py + (['fsr4npu'] if jname == 'DLSS_MODES' else []), jname)
             self.assertIn('[' + ', '.join(f"'{v}'" for v in py) + ']', g, f'build.gradle takes {py}')
         self.assertIn('"' + '", "'.join(recommend.FACTS) + '"', rec)
         self.assertIn('[' + ', '.join(f"'{v}'" for v in recommend.FACTS) + ']', g)
@@ -71,7 +73,11 @@ class Wiring(unittest.TestCase):
         for word, label in zip(recommend.UPSCALERS, modes):
             self.assertTrue(label.lower().replace(' ', '').startswith({'nearest': 'nearest', 'bilinear': 'bilinear', 'fsr1': 'fsr1', 'native': 'native', 'sgsr1': 'sgsr1'}[word]), (word, label))
         dl = java_list((SRC / 'DlssTune.java').read_text(encoding='utf-8'), 'MODE_NAMES')
-        self.assertEqual([x.split(' (')[0].lower().replace(' ', '').replace('.1', '') for x in dl], recommend.DLSS_MODES)
+        self.assertEqual([x.split(' (')[0].lower().replace(' ', '').replace('.1', '') for x in dl[:-1]], recommend.DLSS_MODES)
+        self.assertEqual(dl[-1], 'FSR 4 (NPU)')
+        vela = (SRC / 'VelaNpu.java').read_text(encoding='utf-8')
+        self.assertIn('if (!supported()) return modes;', vela)
+        self.assertIn(f'extended[modes.length] = "{dl[-1]}";', vela)
         prefs = (SRC / 'Prefs.java').read_text(encoding='utf-8')
         self.assertEqual([x.rstrip('%').lower() for x in java_list(prefs, 'DRS_NAMES')], recommend.DRS)
         self.assertEqual(java_list(prefs, 'int\\[\\] FPS_CAPS'), ['0', '60', '30', '20', '15'])

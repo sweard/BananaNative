@@ -17,12 +17,13 @@
 #include <stddef.h>
 #include "vka.h"
 #include "vka_dlss_fsr.h"
+#include "sgsr/vka_vela_sgsr.h"
 #include "gsr2/vka_gsr2_spv.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
-enum { P_PREP, P_EASU, P_RCAS, P_GCONV, P_GACT, P_GUP, P_COPY, NPIPE };
+enum { P_PREP, P_EASU, P_RCAS, P_GCONV, P_GACT, P_GUP, P_COPY, P_SGSR, NPIPE };
 typedef struct { VkImage img; VkDeviceMemory mem; VkImageView view; uint32_t w, h; } wimg;
 // GSR2's tunes: motion -> current weight, motion -> box shrink, history weight scale, 3-pass box tolerance, the motion ramp (lo, hi; hi <= lo = off), history
 // weight scale on the ramp (-1 = hscale), anti-flicker fade and box shrink on the ramp, Catmull-Rom history (1 everywhere, 2 along the ramp), the cap of the
@@ -47,6 +48,16 @@ static struct {
     int m, hc, lmode; uint64_t n; float lsig[20];
 } D;
 
+static VkResult dl_pipe(int k, const uint32_t *code, size_t size) {
+    VkShaderModuleCreateInfo mi = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = size, .pCode = code};
+    VkShaderModule m = VK_NULL_HANDLE;
+    VkResult r = vk.vkCreateShaderModule(V.dev, &mi, NULL, &m);
+    VkComputePipelineCreateInfo ci = {VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO, .stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = m, .pName = "main"}, .layout = D.lay};
+    if (!r) r = vk.vkCreateComputePipelines(V.dev, VK_NULL_HANDLE, 1, &ci, NULL, &D.p[k]);
+    if (m) vk.vkDestroyShaderModule(V.dev, m, NULL);
+    return r;
+}
+
 static int dl_ready(void) {
     if (D.state) return D.state > 0;
     D.state = -1;
@@ -65,13 +76,7 @@ static int dl_ready(void) {
     if (!r) r = vk.vkCreateSampler(V.dev, &si, NULL, &D.ls);
     const uint32_t *code[NPIPE] = {vka_dlss_prep, vka_dlss_easu, vka_dlss_rcas, vka_gsr2_convert, vka_gsr2_activate, vka_gsr2_upscale, vka_dlss_copy};
     size_t size[NPIPE] = {sizeof vka_dlss_prep, sizeof vka_dlss_easu, sizeof vka_dlss_rcas, sizeof vka_gsr2_convert, sizeof vka_gsr2_activate, sizeof vka_gsr2_upscale, sizeof vka_dlss_copy};
-    for (int k = 0; k < NPIPE && !r; k++) {
-        VkShaderModuleCreateInfo mi = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = size[k], .pCode = code[k]}; VkShaderModule m = VK_NULL_HANDLE;
-        r = vk.vkCreateShaderModule(V.dev, &mi, NULL, &m);
-        VkComputePipelineCreateInfo ci = {VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO, .stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = m, .pName = "main"}, .layout = D.lay};
-        if (!r) r = vk.vkCreateComputePipelines(V.dev, VK_NULL_HANDLE, 1, &ci, NULL, &D.p[k]);
-        if (m) vk.vkDestroyShaderModule(V.dev, m, NULL);
-    }
+    for (int k = 0; k < P_SGSR && !r; k++) r = dl_pipe(k, code[k], size[k]);
     if (r) { VRED("DLSS stand-in: pipelines %d: the bilinear blit instead", r); return 0; }
     VkFormatProperties fp; vk.vkGetPhysicalDeviceFormatProperties(V.pd, VK_FORMAT_R16G16B16A16_SFLOAT, &fp);
     if (!(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT) || !(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_SRC_BIT)) { VRED("DLSS stand-in: RGBA16F is no storage image / blit source here: the bilinear blit instead"); return 0; }
@@ -122,6 +127,23 @@ static void dpass(VkCommandBuffer cb, int pipe, const VkImageView in[4], const V
     vka_compute_push_invalidate();
     vka_barrier(cb);
 }
+// A matching RGBA8 dispatch can write the storage view directly. Keep this
+// optional pipeline out of the initialization path for every other upscaler.
+int vka_dlss_sgsr(VkCommandBuffer cb, VkImageView rgb, VkImageView alpha, VkImageView dst, uint32_t w, uint32_t h) {
+    static int failed;
+    if (failed || !dl_ready()) return 0;
+    if (!D.p[P_SGSR] && dl_pipe(P_SGSR, vka_vela_sgsr, sizeof vka_vela_sgsr)) {
+        failed = 1;
+        VRED("FSR 4 + SGSR 1: pipeline unavailable, using the guest image");
+        return 0;
+    }
+    VkImageView v[4] = {rgb, alpha};
+    VkSampler sm[4] = {D.ls, D.ls};
+    uint32_t pc[32] = {0};
+    dpass(cb, P_SGSR, v, sm, dst, VK_NULL_HANDLE, pc, w, h);
+    return 1;
+}
+
 static uint32_t fbits(float f) { uint32_t u; memcpy(&u, &f, 4); return u; }
 // A sampled view of im in fmt (the texture's view format: an sRGB texture's view decodes, see vka_dlss_run), else in the image's own view format
 static VkImageView src_view(vka_img *im, uint32_t lv, VkImageAspectFlags asp, VkFormat fmt) {
