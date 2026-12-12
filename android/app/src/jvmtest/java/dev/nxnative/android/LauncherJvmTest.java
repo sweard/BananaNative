@@ -126,6 +126,11 @@ public final class LauncherJvmTest {
                 && phone.resolutionEnv("phone", 3168, 1440, true).contains("DM_VK_FSR4_SGSR=1")
                 && !phone.resolutionEnv("1280x720", 3168, 1440, true).contains("DM_VK_FSR4_SGSR=1")
                 && !phone.resolutionEnv("1536x864", 3168, 1440, true).contains("DM_VK_FSR4_SGSR=1"), "FSR 4 quality is opt-in for phone mode only");
+        check(phone.gsr2Output("phone", 3168, 1440, 0) == 0 && phone.gsr2Output("phone", 1440, 3168, 1440) == 1440
+                && phone.gsr2Output("phone", 3168, 1440, 1080) == 1080 && phone.gsr2Output("phone", 2400, 1080, 1080) == 0
+                && phone.gsr2Output("phone", 2600, 1200, 1440) == 0 && phone.gsr2Output("phone", 2600, 1200, 1080) == 1080
+                && phone.gsr2Output("1280x720", 3168, 1440, 1440) == 0 && phone.gsr2Output("1536x864", 3168, 1440, 1080) == 0,
+                "GSR 2 output follows the phone window and never overrides the console modes");
         check(!phone.resolutionLive() && phone.resolutionLive("phone") == null, "the display table is read at load");
         check(phone.resolutionEnv("phone", 3168, 1440).equals(List.of("DM_GRAPHICS_SCALE=1", "DM_OPMODE=1", "DM_WINDOW_SIZE=2560x1440"))
                 && phone.resolutionEnv("1536x864", 3168, 1440).equals(List.of("DM_GRAPHICS_SCALE=1", "DM_OPMODE=1")), "mode-specific window");

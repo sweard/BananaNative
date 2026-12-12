@@ -9,11 +9,17 @@ static inline int vka_fsr4_promote(uint32_t iw, uint32_t ih, uint32_t ow, uint32
            iw * 5 > 1920 * 2 && ih * 5 > 1080 * 2;
 }
 
-typedef struct { uint64_t serial, frame; uint32_t writes; } vka_fsr4_pair;
+typedef struct { uint64_t serial, frame; uint32_t writes; } vka_sr_pair;
 
-// Vela reuses one output. A later evaluation, a new frame, or any write
+// Only promote full 16:9 upscales that fit the selected output. A larger guest target stays intact.
+static inline int vka_gsr2_promote(int height, uint32_t iw, uint32_t ih, uint32_t ow, uint32_t oh) {
+    return (height == 1080 || height == 1440) && iw && ih && iw <= ow && ih <= oh &&
+           iw * 9 == ih * 16 && ow * 9 == oh * 16 && oh < (uint32_t)height;
+}
+
+// Both temporal paths reuse a work image. A later evaluation, a new frame, or any write
 // to the guest temporal texture invalidates its higher-resolution RGB.
-static inline int vka_fsr4_matches(vka_fsr4_pair pair, uint64_t serial, uint64_t frame, uint32_t writes, uint32_t w, uint32_t h) {
+static inline int vka_sr_matches(vka_sr_pair pair, uint64_t serial, uint64_t frame, uint32_t writes, uint32_t w, uint32_t h) {
     return serial && serial == pair.serial && frame == pair.frame && writes == pair.writes &&
            w >= 1920 && h >= 1080 && w * 9 == h * 16;
 }

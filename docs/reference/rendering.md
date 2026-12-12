@@ -2088,6 +2088,13 @@ The slot is freed by the waiter when the compile finished in time, else by the c
 - **Fix:** The optional `DM_VK_FSR4_SGSR` path reconstructs at 1080p on the single Performance graph. It still fills the temporal image. A matching full-frame RGBA8 dispatch samples RGB from Vela and alpha from that image, then writes the destination directly. Check the image serial, frame and write count before using the borrowed result. Another evaluation invalidates it. If the pair does not match or the optional pipeline fails, the ordinary blit still has its input. With `DM_VK_GPUPROF`, compare the bridge wall time with the HTP interval to account for the pre-pass fence and other bridge work. After a match, submit earlier at pass boundaries on the next frame to overlap more scene work with recording. The first half of the available command buffers uses a 128-draw threshold. The rest retain the usual 600 so long submissions still have room for the HTP split. An explicit `DM_VK_CHUNK` takes precedence throughout.
 - **Found on:** [Xenoblade Chronicles 2, Phone optimized](../../dm/games/0400E95004038001/README.md#optional-1080p--sgsr-1).
 
+### GSR 2 reconstruction above the guest resolution
+
+- **Symptom:** On Android, the final enlargement can soften foliage and fine edges when the GSR 2 history is smaller than the window.
+- **Cause** — The original GSR 2 path sized the history, upscale and RCAS passes to the game's temporal texture. A later linear blit enlarged that result for display.
+- **Fix** — With `DM_VK_GSR2_OUTPUT` enabled, `vka_dlss.c` keeps conversion and activation at input size and runs temporal reconstruction and RCAS at the requested height. A resize restarts history. The game still receives its original rectangle. A matching full RGBA8 upscale takes the 1440p RCAS result directly or applies SGSR 1 to the 1080p result with the game's alpha. The match checks the replay frame, source serial and GPU write count. A CPU write or reuse of the RCAS work image disqualifies it. Other readers use the guest texture.
+- **Found on** — [Xenoblade Chronicles 2](../../dm/games/0400E95004038001/README.md#gsr-2-output-on-the-test-phone).
+
 ### FSR 4 NPU history sampling (Android)
 
 - **Symptom:** Fine edges shimmer from frame to frame with FSR 4 NPU upscaling, even with frame generation disabled.

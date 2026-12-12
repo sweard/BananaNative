@@ -3686,7 +3686,8 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
           VkImageView va = vka_tex_id_view_rec(tin, g_cb, 1, 0, &la), vb = vka_tex_id_view_rec(tout, g_cb, 1, 1, &lb);
           vka_barrier(g_cb);
           if (mode == 4 && fa == VK_FORMAT_R8G8B8A8_UNORM && fb == fa && ow == b->w && oh == b->h &&
-              la == VK_IMAGE_LAYOUT_GENERAL && lb == VK_IMAGE_LAYOUT_GENERAL && vka_fsr4_sgsr(g_cb, a, va, vb, ow, oh)) {
+              la == VK_IMAGE_LAYOUT_GENERAL && lb == VK_IMAGE_LAYOUT_GENERAL &&
+              (vka_gsr2_output(g_cb, a, b, va, vb) || vka_fsr4_sgsr(g_cb, a, va, vb, ow, oh))) {
               g_dispatches++;
               return;
           }

@@ -452,6 +452,8 @@ enum { VKA_FGF_UIFLOW = 1, VKA_FGF_UIGATE = 2, VKA_FGF_STATIC = 4, VKA_FGF_STATI
 const vka_fgprof *vka_fgprof_get(void); int vka_fgprof_engine(int *from_env), vka_fgprof_fallback(void);   // fallback: Native FG picked, LSFG runs (no fg_mv row)
 int vka_dlss_scale(VkCommandBuffer cb, VkImageView in, int sx, int sy, int iw, int ih, uint32_t tw, uint32_t th, vka_img *d, uint32_t dl, int dx, int dy, int ow, int oh, int enc);   // a scaled copy, sRGB-encoded with enc
 int vka_dlss_scale_alpha(VkCommandBuffer cb, VkImageView in, int sx, int sy, int iw, int ih, uint32_t tw, uint32_t th, VkImageView alpha_in, float jx, float jy, int aw, int ah, uint32_t atw, uint32_t ath, vka_img *d, uint32_t dl, int dx, int dy, int ow, int oh, int enc);
+uint64_t vka_replay_frame(void);   // frame of the job being recorded, including on the replay worker
+int vka_gsr2_output(VkCommandBuffer cb, const vka_img *src, const vka_img *dst, VkImageView alpha, VkImageView out);
 int vka_fsr4_sgsr(VkCommandBuffer cb, const vka_img *src, VkImageView alpha, VkImageView dst, uint32_t w, uint32_t h);
 int vka_dlss_sgsr(VkCommandBuffer cb, VkImageView rgb, VkImageView alpha, VkImageView dst, uint32_t w, uint32_t h);
 int vka_dlss_ready(void);   // the stand-in's pipelines are made (vka_dlss_scale can run)

@@ -639,6 +639,7 @@ DM_VK_GSR2_KFOV	developer	Diagnostics			text			both
 DM_VK_GSR2_MINLERP	developer	Diagnostics			text			both							
 DM_VK_GSR2_MV	developer	Diagnostics			text			both							
 DM_VK_GSR2_MVNEAR	developer	Diagnostics			text			both							
+DM_VK_GSR2_OUTPUT	internal	Graphics			text			both						selected in the supported game settings	
 DM_VK_GSR2_SFCAP	developer	Diagnostics			text			both							
 DM_VK_GSR2_TUNE	developer	Diagnostics			text			both							
 DM_VK_GSR2_VK	developer	Diagnostics			text			both							

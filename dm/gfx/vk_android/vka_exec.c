@@ -102,7 +102,7 @@ static _Atomic uint64_t g_fstart[64], g_fstart_f[64];   // when the replay began
 static uint64_t g_job_frame; static int g_job_frame_set;   // the frame of the submission the worker replays (vka_exec_sub_frame)
 void vka_exec_sub_frame(uint64_t f) { g_job_frame = f; g_job_frame_set = 1; }
 // The game may advance g_frame while the worker is recording a submitted frame.
-static uint64_t replay_frame(void) { return g_job_frame_set ? g_job_frame : g_frame; }
+uint64_t vka_replay_frame(void) { return g_job_frame_set ? g_job_frame : g_frame; }
 uint64_t vka_frame_start_ns(uint64_t f) { unsigned k = f % 64; return atomic_load(&g_fstart_f[k]) == f ? atomic_load(&g_fstart[k]) : 0; }   // now_ns; 0 = not known (vka_perf.c)
 // The skipped-work warning (vka_skipwarn.h, DM_VK_SKIP_WARN): once per run, when the replay skipped over the threshold's share of the draws and dispatches in two windows of
 // VKS_WINDOW frames in a row for causes of the device (refused pipelines and shaders, a missing feature) or shaders missing from the pack, the [RED] line below and
@@ -769,7 +769,7 @@ void vka_rp_sub_begin(void) {
     { void vka_pso_pause(int on); vka_pso_pause(0); }   // the game submits: resumed (mtl_drain paused the pipeline threads)
     // Start the GPU earlier so less of the scene is outstanding at the synchronous HTP fence.
     // Separate cache sites keep an explicit live override (including zero) in both paths.
-    if (sr_next_frame && sr_next_frame == replay_frame() && VKA_ENV("DM_VK_FSR4_SGSR", 0) && VKA_ENV("DM_VK_DLSS", 3) == 5)
+    if (sr_next_frame && sr_next_frame == vka_replay_frame() && VKA_ENV("DM_VK_FSR4_SGSR", 0) && VKA_ENV("DM_VK_DLSS", 3) == 5)
         g_chunk_draws = VKA_ENV("DM_VK_CHUNK", 128);
     else g_chunk_draws = VKA_ENV("DM_VK_CHUNK", 600);
     g_nx = 0; g_chunk_d0 = g_stat_draws;
@@ -1534,12 +1534,12 @@ static VelaImage vela_input(vka_img *im, VkFormat fmt, VkImageAspectFlags aspect
     return (VelaImage){im->img, view, fmt, im->aspect, w, h};
 }
 
-static vka_fsr4_pair sr_pair;
+static vka_sr_pair sr_pair;
 static VkImageView sr_rgb;
 
 int vka_fsr4_sgsr(VkCommandBuffer cb, const vka_img *src, VkImageView alpha, VkImageView dst, uint32_t w, uint32_t h) {
     if (!sr_rgb || !alpha || !dst || !src->gpu_owned || src->cpu_dirty ||
-        !vka_fsr4_matches(sr_pair, src->serial, replay_frame(), src->gpu_writes, w, h)) return 0;
+        !vka_sr_matches(sr_pair, src->serial, vka_replay_frame(), src->gpu_writes, w, h)) return 0;
     VkImageView rgb = sr_rgb;
     sr_rgb = VK_NULL_HANDLE;
     vka_enc_sync();
@@ -1563,7 +1563,7 @@ static int vela_dlss(const p_dlss *o, vka_img *src, VkFormat fmt, vka_img *dst, 
                   ow == dst->w && oh == dst->h && dst->f.vk == VK_FORMAT_R8G8B8A8_UNORM &&
                   vka_fsr4_promote(iw, ih, ow, oh);
     int tw = promote ? 1920 : ow, th = promote ? 1080 : oh;
-    VelaScene scene = {.target = {(uint32_t)tw,(uint32_t)th}, .frame = promote ? replay_frame() : g_frame, .exposure = o->pre_exposure, .reset = o->reset};
+    VelaScene scene = {.target = {(uint32_t)tw,(uint32_t)th}, .frame = promote ? vka_replay_frame() : g_frame, .exposure = o->pre_exposure, .reset = o->reset};
     scene.color = vela_input(src, fmt, VK_IMAGE_ASPECT_COLOR_BIT, iw, ih);
     scene.depth = vela_input(vka_tex_get(o->tex[DLSS_DEPTH], g_cb), 0, VK_IMAGE_ASPECT_DEPTH_BIT, iw, ih);
     scene.motion = vela_input(vka_tex_get(o->tex[DLSS_MOTION], g_cb), 0, VK_IMAGE_ASPECT_COLOR_BIT, iw, ih);
@@ -1591,7 +1591,7 @@ static int vela_dlss(const p_dlss *o, vka_img *src, VkFormat fmt, vka_img *dst, 
     if (begin) {
         double wall = (now_ns() - begin) / 1e6;
         VLOG("FSR 4 profile: frame %llu, bridge %.2f ms, HTP %.2f ms, other %.2f ms (includes GPU wait)",
-             (unsigned long long)replay_frame(), wall, htp_ms, wall - htp_ms);
+             (unsigned long long)vka_replay_frame(), wall, htp_ms, wall - htp_ms);
         vka_gp_mark(g_cb, "vela-post", 0);
     }
     // Always populate the guest rectangle, even if this frame has no matching NDSR dispatch.
@@ -1599,7 +1599,7 @@ static int vela_dlss(const p_dlss *o, vka_img *src, VkFormat fmt, vka_img *dst, 
                               iw, ih, iw, ih, dst, dl, dx, dy, ow, oh, enc)) return 0;
     vka_img_written(dst);
     if (promote) {
-        sr_pair = (vka_fsr4_pair){dst->serial, scene.frame, dst->gpu_writes};
+        sr_pair = (vka_sr_pair){dst->serial, scene.frame, dst->gpu_writes};
         sr_rgb = result;
     }
     return 1;
@@ -1662,7 +1662,7 @@ static void dlss_eval(const p_dlss *o) {
         if (!o->base[DLSS_DEPTH][0] && !o->base[DLSS_DEPTH][1] && !o->base[DLSS_MOTION][0] && !o->base[DLSS_MOTION][1] && vka_dlss_fsr3(g_cb, s, sfmt, d, enc, z, m, &f)) { vka_img_written(d); g_stat_ops++; return; }
         mode = 2;
     }
-    if (mode >= 2 && vka_dlss_run(g_cb, o, mode, s, sl, sfmt, sx, sy, iw, ih, d, dl, enc, dx, dy, ow, oh)) { vka_img_written(d); g_stat_ops++; return; }
+    if (mode >= 2 && vka_dlss_run(g_cb, o, mode, s, sl, sfmt, sx, sy, iw, ih, d, dl, enc, dx, dy, ow, oh)) { g_stat_ops++; return; }
     if (in_srgb != enc) {   // the bilinear scale through the decoding view, encoded for an sRGB output: a blit would carry one texture's encoding into the other
         VkImageView v = (s->usage & VK_IMAGE_USAGE_SAMPLED_BIT) && s->samples == 1 && !s->f.kind ? vka_view(s, sfmt ? sfmt : s->f.view, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_COLOR_BIT, sl, 1, 0, 1, NULL) : VK_NULL_HANDLE;
         uint32_t tw = s->w >> sl ? s->w >> sl : 1, th = s->h >> sl ? s->h >> sl : 1;

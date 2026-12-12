@@ -100,6 +100,14 @@ final class Profile {
         return PHONE.equals(window) && PHONE.equals(choice) && modes() != null;
     }
 
+    // SGSR needs an enlargement after 1080p. Direct 1440p needs an exact window match.
+    int gsr2Output(String choice, int width, int height, int requested) {
+        if (!phoneQuality(choice)) return 0;
+        int fit = Math.min(Math.max(width, height) / 16, Math.min(width, height) / 9);
+        if (requested == 1440 && fit == 160) return 1440;
+        return requested == 1080 && fit > 120 ? 1080 : 0;
+    }
+
     // Handheld allocates just its 1080p crop. Phone fits 16:9 in either orientation.
     // Docked retains the game's complete layout.
     List<String> resolutionEnv(String choice, int width, int height) {

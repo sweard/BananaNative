@@ -637,6 +637,7 @@ DM_VK_GSR2_KFOV	diagnostic	`=<k>` (Android, live, default 1) GSR2's depth-clip f
 DM_VK_GSR2_MINLERP	diagnostic	`=<m>` (Android, live, default 0.3) GSR2's minimum lerp contribution
 DM_VK_GSR2_MV	diagnostic	(Android, live) the sign of the game's motion vectors for GSR2 (default `1`; `-1` for A/B)
 DM_VK_GSR2_MVNEAR	diagnostic	`=<0|1>` (Android, live) overrides the GSR2 tune's motion source: `1` the output pixel's render texel, `0` bilinear
+DM_VK_GSR2_OUTPUT	player	`=<0|1080|1440>` (Android, live, default 0) GSR 2 reconstruction in Phone optimized mode. Keep the game size at 0, use 1080p with SGSR 1 at 1080 or deliver the reconstructed image to a matching 2560x1440 window at 1440.
 DM_VK_GSR2_SFCAP	diagnostic	`=<cap>` (Android, live) overrides the GSR2 tune's cap of the still-pixel history box size (upstream 20)
 DM_VK_GSR2_TUNE	diagnostic	`=<0..7>` (Android, live) forces a GSR2 tune row instead of the Motion clarity step: `0` m1, `1` r3, `2` upstream, `3..7` c0..c4; unset or `-1`: `DM_VK_GSR2_CLARITY`
 DM_VK_GSR2_VK	diagnostic	`=<slope>` (Android, live) overrides the GSR2 tune's velocity rejection slope (per pixel of a 640x360 grid)

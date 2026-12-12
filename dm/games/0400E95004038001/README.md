@@ -63,6 +63,22 @@ Keeping the cache across non-final image reference drops as well raised hits to 
 
 Both GSR 2 visits reached the target. The median span from the start of recording to GPU completion was about 15 ms on GSR 2 and 39–41 ms on FSR 4. This comparison includes synchronization and changes in CPU and GPU execution. The earlier 60 FPS tutorial sample used GSR 2 at 1,389 draws per frame with the engine set to 60. Sustained 60 FPS in the heavier battle remains untested.
 
+### GSR 2 output on the test phone
+
+Select **Phone optimized** and **GSR 2** in Game settings. Its Resolution row takes effect at the next launch. Original keeps the game's 1536×864 temporal image as the source of the final enlargement. **1080p + SGSR 1** is available above 1080p. **Phone 1440p** is offered for a 2560×1440 window and uses the 1440p result directly. All three paths used 1024×576 input in the tested battle. The default remains Original. Handheld, Docked and the separate FSR 4 option are unchanged.
+
+**Turnip 27.0.0-R3, first Torna battle.** A temporary build cycled through the three paths twice in one run at 1,994–1,996 draws per frame, a 30 FPS target and 2× LSFG. The table uses complete five-second windows with 128 draws per part. Memory is the increase over Original in Android's GL mtrack counter, sampled after each capture.
+
+| Reconstruction | Game FPS | Median GPU busy time | Extra graphics memory |
+|---|---:|---:|---:|
+| Original | 30.0 | 10.2 ms | — |
+| 1080p + SGSR 1 | 30.0–30.1 | 11.2 ms | 23.3 MiB |
+| 1440p direct | 30.0 | 11.7 ms | 72.3 MiB |
+
+At the default 600 draws per part all three paths also reached 30.0 FPS. The 1440p median span from recording start to GPU completion fell from 21.7 to 15.0 ms at 128 draws per part in this short comparison. The default batch size was kept. Battery temperature ranged from 38.3 to 39.0 °C across the samples. The sequential run does not isolate sustained heat by setting. Later areas, motion artifacts and long sessions remain unverified.
+
+**Final build.** Starting at 1440p, then switching to 1080p + SGSR 1, Original and back to 1440p at 600 draws per part gave 30.0–30.1 game FPS in complete five-second windows at 1,906–1,907 draws per frame. The 60-frame samples reported zero skipped draws. GPU busy medians were 12.6–12.7 ms at 1440p, 12.1 ms at 1080p and 11.2 ms at Original. The battery reached 40.2 °C by the end of the run. These were temporary environment overrides on the test app.
+
 ## Android bring-up
 
 The merged base package is selected as `v0`. Its Android survey found seven add-ons and 28,446 RomFS files. The four loaded modules match the [upstream 3.0.1 build](https://github.com/seedds/nxnative/tree/56cb4558b88e18bc01017b61d7f34996265ac768/dm/games/0400E95004038001). The host and the loaded modules supply the imports from the omitted DLSS and C runtime modules.
@@ -134,6 +150,7 @@ Use the [Torna opening and first-battle measurements](#torna-opening-memory-on-t
 
 ### Found on this game
 
+- [GSR 2 reconstruction above the guest resolution](../../../docs/reference/rendering.md#gsr-2-reconstruction-above-the-guest-resolution).
 - [Repeated sampled view lookups for single-level attachments](../../../docs/reference/rendering.md#repeated-sampled-view-lookups-for-single-level-attachments).
 - [FSR 4 followed by an RGBA8 spatial upscale](../../../docs/reference/rendering.md#fsr-4-followed-by-an-rgba8-spatial-upscale).
 
