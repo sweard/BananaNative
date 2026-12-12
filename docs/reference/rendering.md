@@ -607,6 +607,14 @@ The replay on Metal (`dm/gfx/nvn/nvn_mtl.m`) and the Vulkan and OpenGL layers. E
 - **Found on:** [Breath of the Wild](../../dm/games/01007EF00011E000/README.md#found-on-this-game) 1.6.0 on an AYN Thor Pro (Adreno 740), Turnip Gen8 v39 and Mr. Purple T30 (Peanuts Native issue #170 of Peanuts Native). Every log of the game in that tracker (issues #17, #25, #125 and #145, Peanuts Native 0.1.0 to 0.1.4) has `a pass samples the texture it renders (serial 258 level 1) through levels 0+6: sampled through the levels below it`, and Tears of the Kingdom's (#157) the same line.
 
 
+### Repeated sampled view lookups for single-level attachments
+
+- **Symptom:** Draws that sample a render target repeatedly resolve its texture ID and image view under the texture lock.
+- **Cause** — The recording thread excluded every current attachment from its sampled view memo. A multi-level attachment can need a different view for each sampler or attached mip level. On an image with just one level, `fb_view_levels` always leaves the view unchanged.
+- **Fix** — In `vka_tex.c`, record whether a sampled image has one level while holding the image. Allow that view to be stored and reused across attachment changes. Sparse tracked images and multi-level images retain the attachment check. Registration versions, image generation, submission fences and storage access rules still apply. The pass hazard checks continue to identify the attachment even when its view can be reused.
+- **Check** — `dm/tools/tests/test_vka_fb_pinned_level.py` checks sampler pinning, view reuse, invalidation and color and depth attachment detection.
+- **Found on** — [Xenoblade Chronicles 2](../../dm/games/0400E95004038001/README.md#found-on-this-game), in the first Torna battle.
+
 ### Lower-left window origin
 
 - **Symptom:** text a game renders into textures for the title and the menus comes out upside down, while the scene looks right.

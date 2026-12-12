@@ -16,8 +16,18 @@ PRELUDE = r'''
 #include <assert.h>
 #include <math.h>
 #include <stdint.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include "nvn_obj.h"
+
+// Minimal recording state for the sampled view and attachment checks.
+typedef uintptr_t VkImageView;
+typedef struct { struct { int kind; } f; unsigned levels, vtrack; } vka_img;
+static _Atomic uint32_t g_tgen, versions[4], *g_tver = versions;
+static int g_nfb;
+static vka_img *g_fb_im[1];
+#define VKA_ENV(key, def) (def)
+static int vka_tex_id_in_pass(int id) { return -1; }   // full lookup
 '''
 MAIN = r'''
 // The level Vulkan reads through a view of levels l0+nl for a sampler whose LOD clamp is lod..lod: the LOD counts from the view's base and ends at its last level
@@ -81,6 +91,27 @@ int main(void) {
         if (how == 1) assert(pin >= 0 && nl == 1 && l0 == fetched(b, n, pin));
         else assert((pin < 0 || fetched(b, n, pin) == att) && l0 == b && nl == att - b);
     }
+    // A one-level attachment can reuse its sampled view and still requires a barrier.
+    vka_img im = {.levels = 1};
+    vmemo *m = vm_slot(1, 1);
+    *m = (vmemo){.id = 1, .dim = 1};
+    vm_source(m, &im);
+    g_fb_im[0] = &im; g_nfb = 1;
+    assert(vm_hit(m, 1, 1) && vka_tex_id_in_pass_rec(1, 1) == 1);
+    im.f.kind = 3;
+    assert(vm_hit(m, 1, 1) && vka_tex_id_in_pass_rec(1, 1) == 2);
+    im.vtrack = 1; vm_source(m, &im);
+    assert(!vm_hit(m, 1, 1));
+    im.vtrack = 0; im.levels = 2; vm_source(m, &im);
+    assert(!vm_hit(m, 1, 1) && vka_tex_id_in_pass_rec(1, 1) == 2);
+    g_nfb = 0;
+    assert(vm_hit(m, 1, 1) && vka_tex_id_in_pass_rec(1, 1) == 0);
+    g_nfb = 1; im.levels = 1; vm_source(m, &im);
+    assert(!vm_hit(m, 2, 1) && !vm_hit(m, 1, 2));
+    versions[1]++;
+    assert(!vm_hit(m, 1, 1) && vka_tex_id_in_pass_rec(1, 1) == -1);
+    m->ver = versions[1]; g_tgen++;
+    assert(!vm_hit(m, 1, 1) && vka_tex_id_in_pass_rec(1, 1) == -1);
     printf("ok\n");
     return 0;
 }
@@ -88,10 +119,13 @@ int main(void) {
 
 
 def production_functions(source):
-    """fb_samp_pin and fb_view_levels as the production file has them"""
+    """Compile the production mip selection and memo checks without Vulkan."""
     start = source.index('static int fb_samp_pin(const samp_par *p)')
     end = source.index('static _Thread_local int t_view_sid;')
-    return source[start:end]
+    memo = next(line for line in source.splitlines() if line.endswith('} vmemo;'))
+    feedback = next(line for line in source.splitlines() if line.startswith('static int in_fb('))
+    checks = source[source.index('static inline vmemo *vm_slot('):source.index('VkImageView vka_tex_id_view_rec(')]
+    return '\n'.join((source[start:end], memo, feedback, 'static vmemo g_vm[2048];', checks))
 
 
 class PinnedLevel(unittest.TestCase):

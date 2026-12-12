@@ -42,6 +42,27 @@ With the option on, the median wall time inside the FSR 4 bridge was 21.34 ms, i
 
 **Earlier GPU submission, enabled with the option.** A live comparison held the first tutorial prompt at 1,391–1,393 draws per frame. Two 60-frame samples per setting took 38.31–38.60 ms with 600 draws per part, 36.01–36.22 ms with 128, 36.43–36.51 ms with 256 and 36.37–36.43 ms with 96. Switching back to 600 took 38.23–38.75 ms. With 128 the bridge time outside HTP fell from about 6.4 to 4.2 ms, while total GPU time stayed near 13 ms. In the subsequent battle at about 1,980 draws, changing from 600 to 128 reduced frame time from 41.39–41.46 to 39.57–39.81 ms. Individual samples reached 30 FPS, but the battle still missed that target. The profiler disables the separate command encoder on sampled frames.
 
+### CPU draw replay in the first Torna battle
+
+**Measured on Turnip 27.0.0-R3 with 1080p + SGSR 1.** A temporary build switched [single-level view reuse](../../../docs/reference/rendering.md#repeated-sampled-view-lookups-for-single-level-attachments) on and off at the same battle prompt. The scene held at 1,979–1,980 draws per frame with zero skipped. Only complete five-second windows within a setting count for CPU time. The frame times come from separate 60-frame samples.
+
+| View reuse | View cache hits | CPU draw replay per frame | Descriptor binding per draw | Game frame time |
+|---|---:|---:|---:|---:|
+| Previous behavior | 75% | 13.5 ms (1 window) | 2.23 µs | 39.52–39.99 ms (2 samples) |
+| Single-level attachments | 92% | 11.6–11.9 ms (2 windows) | 1.62–1.71 µs | 39.19–39.55 ms (3 samples) |
+
+Keeping the cache across non-final image reference drops as well raised hits to about 98% but took 11.9–12.1 ms of draw replay. That experiment was left out. The separate command encoder ran concurrently for 12.5–12.9 ms per frame with single-level reuse. Frame times overlap across settings and remain above the 33.3 ms budget.
+
+**Final build, live upscaler comparison.** Another run held a busier combat prompt at 2,243–2,244 draws per frame, zero skipped. Phone optimized, 1024×576 input, 2560×1440 output, 128 draws per part, a 30 FPS engine target and 2× LSFG stayed fixed. The sequence was 1080p + SGSR 1, GSR 2, standard FSR 4, GSR 2, then 1080p + SGSR 1 again.
+
+| Upscaler | Game frame time (60-frame samples) | Game FPS (complete five-second windows) |
+|---|---:|---:|
+| GSR 2 | 33.23–33.25 ms | 30.1 |
+| FSR 4 NPU | 39.56–40.09 ms | 25.1–25.3 |
+| FSR 4 NPU with 1080p + SGSR 1 | 40.78–41.02 ms | 24.4–24.9 |
+
+Both GSR 2 visits reached the target. The median span from the start of recording to GPU completion was about 15 ms on GSR 2 and 39–41 ms on FSR 4. This comparison includes synchronization and changes in CPU and GPU execution. The earlier 60 FPS tutorial sample used GSR 2 at 1,389 draws per frame with the engine set to 60. Sustained 60 FPS in the heavier battle remains untested.
+
 ## Android bring-up
 
 The merged base package is selected as `v0`. Its Android survey found seven add-ons and 28,446 RomFS files. The four loaded modules match the [upstream 3.0.1 build](https://github.com/seedds/nxnative/tree/56cb4558b88e18bc01017b61d7f34996265ac768/dm/games/0400E95004038001). The host and the loaded modules supply the imports from the omitted DLSS and C runtime modules.
@@ -113,6 +134,7 @@ Use the [Torna opening and first-battle measurements](#torna-opening-memory-on-t
 
 ### Found on this game
 
+- [Repeated sampled view lookups for single-level attachments](../../../docs/reference/rendering.md#repeated-sampled-view-lookups-for-single-level-attachments).
 - [FSR 4 followed by an RGBA8 spatial upscale](../../../docs/reference/rendering.md#fsr-4-followed-by-an-rgba8-spatial-upscale).
 
 - [Android warns that native libraries lack 16 KB alignment](../../../docs/reference/packing.md#android-warns-that-native-libraries-lack-16-kb-alignment).
