@@ -63,6 +63,8 @@ Keyboard in a window: J K U I are A B X Y, WASD the left stick, Shift + arrows t
 
 ## Found on this game
 
+- [Android code cache after a Monolith frame rate update](../../../docs/reference/packing.md#unrelated-games-rewrite-their-code-after-a-monolith-frame-rate-update) (resolved). Both detectors returned no interval for the 1.1.1 main in its original, 4:3 and 21:9 forms. The packer and launcher accepted the existing keys for all three modules and both variants.
+
 - [FSR 4 NPU history sampling on Android](../../../docs/reference/rendering.md#fsr-4-npu-history-sampling-android) (resolved). See the [title-screen test](#local-android-npu-test).
 
 - [Window formats in NPU-generated frames on Android](../../../docs/reference/rendering.md#window-formats-in-npu-generated-frames-on-android).

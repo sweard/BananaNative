@@ -23,6 +23,8 @@ shader_versions	v131072
 # Android: 30, the rate the game itself plays at, menus included (a phone holds it with room; the in-game panel's Frame rate cap picks 60). The Mac's note runs it at 60 and
 # 120 (fps_max, not on Android): README.md, Frame rate
 fps_target	30
+# SHA-256 of the main NSO checked in its original, 4:3 and 21:9 forms.
+monolith_fps_absent	616e7d906936ea4c2d908d0553cf69779e60242d769c40722267ee8bcb98e79a
 
 # ---- Graphics ----
 # The game sets the near=0 NVN depth mode (nvnDeviceSetDepthMode): offline pipeline bases take the main0_z vertex entries. Without the key the bundled archive was made for
