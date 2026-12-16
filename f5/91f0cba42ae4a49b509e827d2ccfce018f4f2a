@@ -1,0 +1,33 @@
+android/VELA_TODO.md
+  s_c52d969b048e3f::t_29e86379cf02f3 5,9,88,92,94,99
+  s_832dd79f78a59a::t_37220af32ff9f6 35,76,91,93
+dm/games/04007EF01F8AE000/README.md
+  s_c52d969b048e3f::t_5cf6fb524f557c 272-275
+  s_832dd79f78a59a::t_37220af32ff9f6 261-264
+  s_c52d969b048e3f::t_080eff1be0bb62 252-260,265-269
+  s_c52d969b048e3f::t_dcfda5fd9c3ba2 270-271
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f591f0cba42ae4a49b509e827d2ccfce018f4f2a",
+  "prompts": {},
+  "sessions": {
+    "s_832dd79f78a59a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a27ca1-0090-7711-be19-f55b058ec423",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_c52d969b048e3f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27ca1-0090-7711-be19-f55b058ec423",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
