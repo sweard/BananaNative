@@ -2,11 +2,11 @@
 
 Updated 2026-12-16 · SM8850 / HTP v81 · Vela v0.28.0 · Baseline commit `a2a2acb5`
 
-**Current status** — Phase 3C addresses the MLFI cut failures, Fused scheduling and fast RIFE quality regressions from the [Fire Emblem device comparison](../dm/games/04007EF01F8AE000/README.md#vela-0280-device-comparison). Offscreen checks passed. Device confirmation is pending. All five frame generation (FG) and six super-resolution (SR) graphs are unchanged.
+**Current status** — [Phase 3D device results](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-3d-device-results) confirm the 3C cut fix, automatic scheduling and fast RIFE decoder choice. The first timing captures locate most long intervals between an original frame and the next generated frame. All five frame generation (FG) and six super-resolution (SR) graphs are unchanged.
 
-**Next run** — Use Turnip v32 on a virtual display with Fire Emblem Fortune's Weave. Combine the 3C regression with the 3D trace. Use the system driver for a short compatibility check. Keep the current five presets, 2× interpolation, Auto dispatch and serial fallback. Leave both new Ultra models on hold.
+**Next run** — Use Turnip v27.0.0-R3 as the primary driver on a virtual display with Fire Emblem Fortune's Weave. Keep Mainline v32 for comparison with 3B and the system driver for short compatibility checks. Keep the current five presets, 2× interpolation, Auto dispatch and serial fallback. Leave both new Ultra models on hold.
 
-**Order** — 3C and 3D first, then 3E (quality) and 3F (sustained performance and energy). Use those results for 5 (response modes) and 6A (scheduling). Defer low-motion policies, higher multipliers and system-driver tuning.
+**Order** — Finish 3D (presentation timing), then 3E (quality) and 3F (sustained performance and energy). Use those results for 5 (response modes) and 6A (scheduling). Defer low-motion policies, higher multipliers and system-driver tuning.
 
 ## 1. Upgrade and restore scheduling · Complete
 
@@ -66,24 +66,28 @@ Over 99.98% of the error fell within four pixels of an object or occluder bounda
 
 The tests used synthetic flow and masks. With a mask derived from the known midpoint, native flow still had higher error in 31 of 32 cases. See the linked device comparison for real HTP output.
 
-## 3C. Apply the device findings · Offscreen checks complete
+## 3C. Apply the device findings · Device regression passed
 
 - [x] **P0** Measure MLFI frame differences in the activity shader before inference. Reuse the horizontal-pan check and keep the QNN scalar bound without reading it back. The 720p sequence passed 175/175 steps in each flow mode, including hard cuts, both pan directions, exact holds and a checkerboard pan. QNN calls were simulated. The shader made the cut decisions.
 - [x] **P1** Resolve Auto (`DM_VELA_DISPATCH=-1` or unset) to A for Fused and B otherwise. Preserve manual plans, per-game inheritance and serial fallback.
-- [x] **P1** Use the original 480×270 decoder for Fast and Ultra Fast by default. Keep Edge Snap for the other three models. [Flow selection](../dm/gfx/vk_android/vela/fg_flow.hpp) retains the upstream paths with `DM_VELA_FLOW=2` and the all-legacy override with `0`.
-- [ ] **P0** Repeat the same 24 MLFI hard cuts across both drivers and paths. Require 24 current-frame copies without FG inference, no false cuts on the 56 MLFI pans and immediate recovery with fresh HUD history. Recheck RIFE, stills and small HUD changes.
-- [ ] On Turnip, switch Fused ↔ FG2 and Fused ↔ RIFE live under Auto. Verify manual overrides, inheritance and fallback. Check that the fast RIFE presets use the original decoder, then compare with upstream in 3E.
+- [x] **P1** Use Vela v0.28.0's 480×270 `decode_mlfi_s1` for Fast and Ultra Fast by default. Keep Edge Snap for the other three models. In [flow selection](../dm/gfx/vk_android/vela/fg_flow.hpp), `Legacy` refers to this 480×270 path. Every mode uses the updated `warp_mlfi`. Set `DM_VELA_FLOW=2` for upstream routing or `0` for the 480×270 path alone.
+- [x] **P0** Repeat the 24 MLFI hard cuts across both 3B drivers and paths. Check current-frame copies without FG inference, the 56 MLFI pans, history invalidation and immediate recovery. Recheck RIFE, stills and small HUD changes.
+- [x] Switch between Fused, FG2 and RIFE during play under Auto. Verify host overrides, serial fallback on injected rejection and recovery. Compare the fast RIFE presets with upstream using matched inputs.
+- [ ] Verify per-game inheritance and manual overrides through the launcher's settings UI.
 
 ## 3D. Measure presentation cadence on Turnip · P0
 
 - [x] Add [optional presentation diagnostics](README.md#frame-presentation-diagnostics) for game submissions, host FG work, generated slots, original images, present GPU timestamps, requested and actual times. Preserve guest IDs and frame order. The Vulkan offscreen probe read 60/60 present query pairs on slot reuse.
 - [x] [Analyze](../scripts/fg_trace.py) game and display intervals, p50/p95/p99, 1% lows, per-slot latency, missing observations and repeated refreshes. At 30 → 60 FPS the ideal 60/90/120 Hz timing model gives display 1% lows of 60/45/60 FPS. The 120 Hz model alone does not explain the device lows. Test delayed, missing and conflicting feedback [separately](../dm/tools/tests/test_fg_trace.py).
-- [ ] Capture matched on-device runs with and without tracing. Start with Fused A, FG2 B and Ultra Fast B, plus FG off. Compare at the same measured refresh and starting temperature. Check the virtual display against SurfaceFlinger. Separate the expected 1/2-refresh alternation at 90 Hz from a late frame. Do not infer input-to-photon latency from a presentation timestamp.
-- [ ] Locate the first stage with irregular intervals before changing pacing. Compare game → midpoint and midpoint → game spacing, acquisition stalls, GPU completion and compositor delay. If a refresh rate or timing source is unavailable, record the gap.
+- [x] Capture trace-off and trace-on windows at the observed refresh for Fused A, FG2 B, Ultra Fast B and FG off. Cross-check Vulkan feedback against SurfaceFlinger. Starting temperatures varied. Presentation timestamps exclude physical input latency.
+- [x] Compare original → generated and generated → original spacing, acquisition stalls, calibrated GPU completion where available, and requested versus actual display times.
+- [x] Compare the refresh grid and first-image pacing limit separately. Log refresh changes and missing feedback. The mixed-rate run does not support changing defaults.
+- [ ] Separate late game submissions from late presentation of on-time work. Repeat the controls with matched temperatures and longer, stable 60, 90 and 120 Hz windows. Cross-check the host refresh estimate against display intervals, allowing for the expected 1/2-refresh alternation at 90 Hz.
 
 ## 3E. Compare quality across scenes · P1
 
-- [ ] Capture a second scene with thin lines, occlusion, moving portraits, translucent HUD and subtitles. Compare matching withheld frames and edge masks on each path. Review targeting brackets against original uncompressed frames. Check resumption after long dialogue holds.
+- [x] Compare all three flow settings on withheld frames and edge masks for the battle map and battle information view.
+- [ ] Measure fixed HUD text stability over consecutive frames separately from full-frame and edge error. Review targeting brackets, occlusion, moving portraits, translucent HUD and subtitles against uncompressed originals. Check resumption after long dialogue holds.
 - [ ] Compare FG2 with Fused and Fast with Quality. Include reversals, pans and cuts. Keep the current defaults until visual inspection and timing support a change.
 
 ## 3F. Measure sustained performance and energy · P1

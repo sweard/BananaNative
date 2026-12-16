@@ -195,7 +195,7 @@ The close-up dodge animation varied between replays. One FSR 3.1 / FSR 4 pair fo
 
 ### Vela 0.28.0 device comparison
 
-**Current, 2026-12-16.** On SM8850 / HTP v81, the Phase 3B debug build ran 1.1.1 on a 1280×720 virtual display with FSR 4 from 640×360 and 2× frame generation capped at 30 game FPS and 60 output FPS. Each launch used a fresh copy of one battle save. Alternate full left and right stick holds every 1.5 s. The [four plans](../../../android/VELA_TODO.md) ran with both RIFE Ultra Fast and MLFI Fused. Rates below are game FPS / SurfaceFlinger presentations per second for the game layer.
+**Phase 3B, 2026-12-16.** On SM8850 / HTP v81, the Phase 3B debug build ran 1.1.1 on a 1280×720 virtual display with FSR 4 from 640×360 and 2× frame generation capped at 30 game FPS and 60 output FPS. Each launch used a fresh copy of one battle save. Alternate full left and right stick holds every 1.5 s. The [four plans](../../../android/VELA_TODO.md) ran with both RIFE Ultra Fast and MLFI Fused. Rates below are game FPS / SurfaceFlinger presentations per second for the game layer.
 
 | Driver and preset | Serial 4/4 | A, concurrent 4/4 | B, concurrent 4/2 | C, serial 4/2 |
 |---|---:|---:|---:|---:|
@@ -210,7 +210,28 @@ Fused took 19.4–20.6 ms per FG graph with four HVX threads and 31.6–32.7 ms 
 
 **Idle and cuts.** In the same diagnostic runs, 120/120 exact repeats skipped inference, 100/100 resumptions, slow moves and small HUD changes generated a midpoint, and 140/140 high-contrast horizontal pans avoided false cuts. In live play, the map, battle overlay, title, main menu and continue dialog kept animating without input.
 
-**Open.** For texture to white, white to black and black to checkerboard, RIFE detected 36/36 hard cuts and MLFI detected 0/24 across both drivers and paths. Fast pans and hard cuts produced the same peak `mean_dy` before flow decoding, 0.0927124 on FG2 and 0.0932007 on Fused. Both fall below 0.22. The 140 readings per MLFI preset fit an 8-bit grid after FP16 rounding, consistent with saturation. The internal encoding remains unverified.
+**Phase 3B cut failure.** For texture to white, white to black and black to checkerboard, RIFE detected 36/36 hard cuts and MLFI detected 0/24 across both drivers and paths. Fast pans and hard cuts produced the same peak `mean_dy` before flow decoding, 0.0927124 on FG2 and 0.0932007 on Fused. Both fall below 0.22. The 140 readings per MLFI preset fit an 8-bit grid after FP16 rounding, consistent with saturation. The internal encoding remains unverified.
+
+### Vela 0.28.0 Phase 3D device results
+
+**Current, 2026-12-16.** The 3D build repeated the 1.1.1 battle test above. Turnip v27.0.0-R3 (Mesa `c5ef4bdfab`) was the original driver. Mainline v32 (`9c7e022677`) provided the 3B comparison. The system driver ran the short replay only. The virtual display reported approximately 120.57 Hz in the Turnip traces. The following rates use SurfaceFlinger with tracing off. Original latency is the median from the last game submission to presentation of that original image in a separate traced window.
+
+| R3 preset | Active plan | Display FPS | Display 1% low | FG graph (ms) | Original latency (ms) |
+|---|---|---:|---:|---:|---:|
+| Off | — | 30.01 | 24.11 | — | 44.00 |
+| MLFI Fused | A | 59.97 | 34.45 | 19.40 | 53.14 |
+| MLFI FG2 | B | 60.05 | 37.09 | 11.20 | 44.14 |
+| RIFE Ultra Fast | B | 59.97 | 37.09 | 8.47 | 42.50 |
+
+**Scheduling.** Auto selected A for Fused and B for the other four presets on R3. The two Turnip sweeps generated 5,040/5,040 eligible pairs in complete 120-input summaries after discarding the first summary of each window. No busy skip, FG error or rejection occurred. In a separate diagnostic build, two simulated concurrent rejections exercised B → C and A → serial 4/4. Reselecting Auto on FG2 restored B. These checks used live host controls.
+
+**MLFI cuts resolved.** The activity pass measured the difference before inference. All 24 previously failing cases on v32 and the system driver copied the current RGB values, skipped FG inference and cleared history. All 56 corresponding MLFI pans generated a midpoint. The expanded replay used five presets and three flow settings on the R3 map and battle information view, plus the v32 and system maps. Across 2,580 checks, all 72 MLFI and 108 RIFE cuts passed, 420 pans avoided false cuts, 360 exact holds skipped inference and all 300 wake, slow-motion and small HUD changes generated an image. The remaining checks covered 120 resets and 1,200 game pairs.
+
+**Flow quality.** Each replay used plan B and the same 20 withheld frames per preset across the three settings. On R3, native flow raised mean absolute RGB error over v0.28.0's 480×270 decoder by 2.60% on the map and 2.27% on the battle information view for Fast, and by 2.61% and 2.54% for Ultra Fast. Edge Snap reduced Quality error by 0.13% and 0.12%. This measures reconstruction at 15 → 30 FPS. Fixed-text stability during 30 → 60 FPS play needs a separate test.
+
+**Presentation timing open.** In six R3 windows with FG enabled, all 4,400 images had presentation feedback and calibrated present GPU end times. Of 228 intervals over 2.5 refreshes, 211 ran from an original to a generated image. In 59 the requested interval already exceeded 2.5 refreshes. In 158 the image appeared at least one refresh after the request. Six met both conditions. GPU work for all 211 ended before the request time, with a median lead of 5.13 ms versus 9.99 ms for shorter intervals in the same direction. v32 supplied GPU durations without calibrated end times. These short windows do not establish a compositor fault, input latency, sustained speed or energy use.
+
+**Mixed refresh rates.** A separate R3 FG2 run alternated the default settings with one window each disabling the grid and the first-image pacing limit. The host estimate moved between about 60 and 90 Hz. With the grid off, 66/740 images lacked display feedback and SurfaceFlinger measured 54.83 FPS. With the pacing limit off, it measured 59.73 FPS. The three default windows ranged from 52.24 to 59.74 FPS. The final 90 Hz window had 336 intervals near 11.1 ms and 336 near 22.2 ms, consistent with the expected alternation, plus longer gaps. Repeat at stable refresh rates before attributing a change to either switch.
 
 ### AV1 movies on dav1d
 
