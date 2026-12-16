@@ -104,6 +104,10 @@ micromamba create -p <dump drive>\bananative-env -f android\environment.yml
 
 ## Build the APK
 
+**Native FG.** The [Android host build](host/CMakeLists.txt) uses the NDK's `glslc` and `spirv-val` to compile and validate both [motion-vector](../dm/gfx/vk_android/fgmv/spv.py) and [UI and cut guard](../dm/gfx/vk_android/fgui/spv.py) shaders. Each build directory shares its two generated headers across all game hosts. Missing tools or invalid shaders stop the build. A clean checkout needs no manual shader generation.
+
+To check a run, select **Native FG** on a [supported game](../docs/reference/frame-generation.md#requirements-for-a-game). Look for `fg mv: atomic self-test passed`, `fg ui: UI layer / cut guard pipelines ready` and the `fg mv:` frame-pair counts. A first generated slot alone can be a repeated game frame. Use `DM_VK_FG_GPUTIME=2` to see the GPU passes and `DM_VK_FG_TRACE=1` for presentation feedback.
+
 To prepare the pinned source libraries for the in-host online services, run `python3 scripts/fetch_online_deps.py` from the repository root before building a host with online services. The command verifies SHA-256 and retains the unpacked releases in `.online-deps/`. To prepare from previously downloaded release archives, pass `--archives <directory>`.
 
 ```sh

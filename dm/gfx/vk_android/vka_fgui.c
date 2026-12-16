@@ -24,7 +24,10 @@
 #if defined(__ANDROID__)
 #include "vka.h"
 #include "vk_android.h"
-#if __has_include("vka_fgui_spv.h")   // made by fgui/spv.py, not in git; without it the UI layer and the cut guard are off (post_ready)
+#ifdef NX_FG_BUILTIN
+#include <vka_fgui_spv.h>   // CMake's generated header takes precedence over any manual copy. Fail the build if absent.
+#define FGUI_SPV 1
+#elif __has_include("vka_fgui_spv.h")   // Optional manual build outside CMake.
 #include "vka_fgui_spv.h"
 #define FGUI_SPV 1
 #else

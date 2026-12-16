@@ -123,6 +123,12 @@ Keyboard in a window: J K U I are A B X Y, WASD the left stick, Shift + arrows t
 - Native FG and an upscaler change while it runs (open): after a switch of the Upscaler in the in-game panel (FSR 3.1 to SGSR, or back) with Native FG on, the battle's frame time stays unstable until the game restarts; the cause is not found, and the menu then shows "Restart the game for the best frame generation stability." ([the reference](../../../docs/reference/frame-generation.md#limits)).
 - Known on the stock 512.676 (open): the cause of the dark characters and foliage is not found. Ruled out by A/B: the light grid's compute shader and the integer view of its 3D image (`DM_VK_TEX_RETYPE=0`, `DM_VK_IMG_RETYPE=0`).
 
+### Native FG with FSR 4 on X9U
+
+**Verified 2026-12-16.** Version 1.1.1 ran on the SM8850 with a 1920×1080 virtual display and a separate copy of the battle save per run. The [Android build](../../../android/README.md#build-the-apk) included both shader sets. On Turnip v27.0.0-R3 and in a short system Adreno driver check, Native FG passed the image atomic self-test, received the 640×360 depth and motion vectors, and captured the 1280×720 pre-UI picture and UI layer. GPU timings showed the cut guard, splat, fill, UI flow and resolve passes. FSR 4 upscaled 640×360 to 1280×720 on the HTP. Neither run fell back to LSFG.
+
+On Turnip, the first 900 frame pairs sent 874 through motion interpolation and repeated 26 for missing motion data. The cut guard separately requested 74 repeats in its first 900 checks. Those counters cover different sets of pairs. In the 20 seconds from the first scripted stick movement, Vulkan reported 600 original slots and 600 intermediate slots with distinct presentation timestamps. An intermediate slot can repeat a game frame. This measures presentation cadence, not the number of unique pictures.
+
 ### DLSS on a stand-in
 
 NVN2's DLSS is recorded as `OP_DLSS` (`hle_nvn.c`, "NVN2's DLSS"). Vulkan has no counterpart of the network, so the replay writes the evaluation's output texture with an upscaler of its own (`dm/gfx/vk_android/vka_dlss.c`, picked in `vka_exec.c` `dlss_eval`). Without one the evaluation was dropped, the output never written, and the 3D picture black.

@@ -30,7 +30,10 @@
 #if defined(__ANDROID__)
 #include "vka.h"
 #include "vk_android.h"
-#if __has_include("vka_fgmv_spv.h")   // made by fgmv/spv.py, not in git; without it Native FG is off (pipes)
+#ifdef NX_FG_BUILTIN
+#include <vka_fgmv_spv.h>   // CMake's generated header takes precedence over any manual copy. Fail the build if absent.
+#define FGMV_SPV 1
+#elif __has_include("vka_fgmv_spv.h")   // Optional manual build outside CMake.
 #include "vka_fgmv_spv.h"
 #define FGMV_SPV 1
 #else

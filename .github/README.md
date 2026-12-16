@@ -6,13 +6,15 @@ This fork adds FSR 4 upscaling and 2× frame generation on Snapdragon 8 Elite Ge
 
 This Android 13+ preview uses the same package ID and signing certificate as [the previous preview](https://github.com/sweard/BananaNative/releases/tag/npu-8e5-46ee6b3a). The test app appears as **Banana Native NPU** (`dev.nxnative.android`) and can coexist with the [upstream release](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative).
 
+**New Android builds enable Native FG for supported games.** The linked `461e277b` preview lacks the required shaders. Selecting Native FG in that APK falls back to LSFG when available. [Build the current branch](../android/README.md#build-the-apk) to use the motion-vector engine.
+
 ## NPU features
 
 | Setting | What to choose |
 |---|---|
 | Game upscaler | **FSR 4 (NPU)** on games with `dlss_standin 1`. The six upscaling graphs and five quality presets are unchanged. |
-| Frame generation | **MLFI FG2** generates one intermediate frame per eligible pair. Previous MLFI Fused and RIFE selections now use FG2. Off, Native FG and LSFG keep their settings. |
-| NPU scheduling | Start with **Auto**. Plan B allows concurrent submission with 4 HVX threads for upscaling and 2 for frame generation. |
+| Frame generation | **MLFI FG2** generates one intermediate frame per eligible pair. Previous MLFI Fused and RIFE selections now use FG2. For *Fire Emblem Fortune's Weave*, **Native FG** can pair GPU interpolation with FSR 4 on the NPU. Off and LSFG remain available. |
+| NPU scheduling | For MLFI FG2, start with **Auto**. Plan B allows concurrent submission with 4 HVX threads for upscaling and 2 for frame generation. |
 
 Auto selects plan B and keeps it as load and temperature change. The runtime can fall back to serial execution if the device rejects concurrent dispatch. The [scheduling table](../android/README.md#local-vela-npu-build-for-sm8850) describes the four manual plans and their fallback behavior.
 
@@ -20,8 +22,9 @@ FG2 pauses inference on still frames, resumes when the picture changes and check
 
 ### What we tested
 
+- **Native FG with FSR 4.** On the X9U, the [Fire Emblem device check](../dm/games/04007EF01F8AE000/README.md#native-fg-with-fsr-4-on-x9u) confirmed that the GPU used game motion vectors and depth, composited the UI and ran the cut guard. FSR 4 continued to run on the NPU.
 - **On device, before removing the other models.** In *Fire Emblem Fortune's Weave* 1.1.1 on the OPPO X9U with Turnip v27.0.0-R3, FG2 displayed about 60 FPS from 30 game FPS. At 120 Hz, [pacing changes](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-5-device-results) raised the share of frames displayed exactly two refreshes apart from 88.9% to 97.9%. Median submission-to-display latency for original frames rose by 3 ms. [Follow-up tests](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-5b-device-results) still showed variable 1% lows.
-- **FG2-only build.** All 390 [offscreen checks](../android/VELA_TODO.md#5-improve-120-hz-pacing-and-evaluate-latency-modes--p1) passed with simulated NPU execution. The published APK contains the same native libraries and Vela assets as the tested build. Device checks for gameplay and upgrades from the earlier preview are pending.
+- **Earlier FG2 preview (`461e277b`).** All 390 [offscreen checks](../android/VELA_TODO.md#5-improve-120-hz-pacing-and-evaluate-latency-modes--p1) passed with simulated NPU execution. Those checks covered the previous APK with MLFI FG2 as its only NPU interpolation model.
 
 ### Earlier preview highlights
 
