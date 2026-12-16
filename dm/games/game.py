@@ -363,7 +363,7 @@ def header_one(g):
     try: scene_args(g)   # the launcher's 3D scene choices passed as game arguments (build.gradle sceneOf, SceneRes)
     except ValueError as e: sys.exit(f'{g.id}: {e}')
     aw = g.get('android_window', '')   # the Android launcher's default Game resolution for this game when the player chose none (Prefs.gameWindow): one of Prefs.WINDOWS
-    if aw and aw not in ('1920x1080', 'original', '1280x720'): sys.exit(f'{g.id}: android_window must be 1920x1080, original or 1280x720: {aw}')
+    if aw and aw not in ('1920x1080', 'original', '1280x720', 'phone'): sys.exit(f'{g.id}: android_window must be 1920x1080, original, 1280x720 or phone: {aw}')
     pl = g.get('pad_layout', 'simple')   # the virtual gamepad's first layout (DmGamepad.m; afterwards whatever the player switched to in game is kept): simple = 2D, full = 3D (D-pad, right stick, L3 / R3),
     if pl not in ('simple', 'full', 'touch'): sys.exit(f'{g.id}: pad_layout must be simple, full or touch: {pl}')   # touch = Tap (no control: every touch goes to the game's touch screen)
     sks = g.get('shader_key_skip', '')   # control-section bytes the shader keys hash as zeros, <offset>+<length> (hle_nvn.c keys_hash, shader_split.py key_ctl; Batman: Arkham Knight: GLSLC's compile information, 0x770+0x78)
@@ -506,6 +506,17 @@ def header_one(g):
                 sys.exit(f'{g.id}: graphics_scale takes <WxH | original> <scale 0|1|2> <console | handheld> [mode | WxH], one row per choice: {r}')
             seen.add(r[0])
         if wfn: sys.exit(f'{g.id}: graphics_scale and window_fn are two levers for one setting: keep one')
+    # The Android loader validates the original display table and all instruction sites before changing any of them.
+    displays = {}
+    for r in g.values('monolith_display'):
+        if (len(r) != 5 or not re.fullmatch(r'[0-9a-f]{32}', r[0]) or r[0] in displays or
+                not all(re.fullmatch(r'0x[0-9a-fA-F]{1,8}', v) and int(v, 16) and int(v, 16) % 4 == 0 for v in r[1:])):
+            sys.exit(f'{g.id}: monolith_display takes a unique main build ID and aligned display, scene, scale and check offsets: {r}')
+        displays[r[0]] = '{' + q(r[0]) + ', ' + ', '.join(r[1:]) + '}'
+    if displays or aw == 'phone':
+        modes = [r[1:] for r in g.values('graphics_scale')]
+        if not displays or aw != 'phone' or sorted(map(tuple, modes)) != [('0', 'handheld'), ('1', 'console')] or 'original' in seen:
+            sys.exit(f'{g.id}: android_window phone needs monolith_display and two graphics_scale sizes (console 1, handheld 0)')
     # Dynamic resolution level lists, one row per main build: <main build ID> <size table offset> <levels> <list offset>:<length>... (loader.c levels_apply): for a game
     # with no window getter, DM_WINDOW_SIZE=WxH caps the render size by lowering the lists (Game resolution as with window_fn: build.gradle resolutionOf)
     # A frame size in main's read-only data, one row per main build: <main build ID> <offset> <the game's own WxH> [<the largest WxH>] (loader.c row_apply): DM_WINDOW_SIZE=WxH
@@ -823,6 +834,7 @@ def header_one(g):
          f'#define DM_GAME_ROMFS_SUBST {q(rsub)}',
          f'#define DM_GAME_TURNIP_ENV {q(tenv)}',
          f'#define DM_GAME_VRS_PASSES {q(vrsp)}',
+         '#define DM_GAME_MONOLITH_DISPLAY {' + (', '.join(displays.values()) or '{"", 0, 0, 0, 0}') + '}', f'#define DM_GAME_NMONOLITH_DISPLAY {len(displays)}',
          '#define DM_GAME_WINDOW_FN {' + (', '.join(wfn) or '{"", 0, 0, 0, 0}') + '}', f'#define DM_GAME_NWINDOW_FN {len(wfn)}',
          '#define DM_GAME_SHAPE_TABLE {' + (', '.join(shp) or '{"", "", {0}}') + '}', f'#define DM_GAME_NSHAPE_TABLE {len(shp)}',
          '#define DM_GAME_SUBGROUP_ONE_LANE {' + (', '.join(sol) or '0') + '}', f'#define DM_GAME_NSUBGROUP_ONE_LANE {len(sol)}',

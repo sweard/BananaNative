@@ -978,9 +978,9 @@ final class SidePanel extends FrameLayout {
         String winTitle = ps.isEmpty() ? Tx.s(R.string.home_game_resolution) : Tx.s(R.string.game_advanced_u00b7_window);
         String cur = Prefs.gameWindow(act, game());
         String[] modes = p.modes();
-        if (modes != null) {   // a game with one docked and one handheld row (Profile.modes): those two radio buttons only, drawn as the Frame rate cap's
+        if (modes != null) {   // the same modes as Game settings
             RadioGroup g = new RadioGroup(act);
-            for (int k = 0; k < 2; k++) { RadioButton b = new RadioButton(act); b.setId(ID_RES + 1 + k); b.setText(p.modeLabel(k)); g.addView(b); }
+            for (int k = 0; k < modes.length; k++) { RadioButton b = new RadioButton(act); b.setId(ID_RES + 1 + k); b.setText(p.modeLabel(k)); g.addView(b); }
             if (p.modeOf(cur) >= 0) g.check(ID_RES + 1 + p.modeOf(cur));   // Original shows as Docked (Profile.modeOf)
             g.setOnCheckedChangeListener((gr, id) -> {
                 Prefs.gameWindow(act, game(), modes[id - ID_RES - 1]);   // the game's own setting: the next start takes it too
@@ -992,6 +992,7 @@ final class SidePanel extends FrameLayout {
                 restyle(id);
             });
             box.addView(g);
+            if (!now) note(Tx.s(R.string.game_applies_at_the_next_start_2));
             return;
         }
         Button r = row(ID_RES, winTitle, (Prefs.ownWindow(act, game()) ? GameSettings.windowChoiceLabel(p, cur) : Tx.s(R.string.game_game_default_dot, GameSettings.windowChoiceLabel(p, cur))));

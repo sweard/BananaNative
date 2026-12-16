@@ -9,6 +9,7 @@
 #include "vka.h"
 #include "vka_tess.h"
 #include "vka_prim_restart.h"
+#include "vka_ndsr_coverage.h"
 #include "vka_skipwarn.h"
 #include "vka_gmem.h"
 #include "../nvn/nvn_mtl.h"
@@ -94,7 +95,7 @@ void vka_dstate_reset(vka_dstate *d) {   // NVN's defaults (nvn_mtl.m state_rese
 static _Atomic uint64_t g_stamp;
 uint64_t vka_stamp(void) { return atomic_fetch_add_explicit(&g_stamp, 1, memory_order_relaxed) + 1; }
 int nvn_dpool_base(const void *pool, int tex);   // hle_nvn.c: where a descriptor pool's IDs start in the host table
-int vka_state_op(vka_dstate *d, uint32_t op, const void *a) {
+int vka_state_op(vka_dstate *d, uint32_t op, const void *a, uint32_t size) {
     if (!d->inited) vka_dstate_reset(d);
     if (op != OP_BIND_UBO && op != OP_BIND_UBO_SMALL) { d->bind_gen++; }
     switch (op) {
@@ -102,14 +103,28 @@ int vka_state_op(vka_dstate *d, uint32_t op, const void *a) {
         for (int st = 0; st < VKA_NSTAGE; st++) d->s_tex[st] = vka_stamp();
         break; }
     case OP_BIND_PROGRAM: { const p_bind_program *b = a; int stages = b->stages;
+        prog_t recorded;
+        int saved = nvn_saved_program(b, size - sizeof(op_hdr), &recorded);
+        const prog_t *program = saved ? &recorded : b->prog;
         if (stages & 0x20) d->cprog = b->prog;
         // A graphics program bound with the vertex bit that has another graphics stage but neither a vertex nor a mesh shader leaves the vertex stage as it was, as the hardware does:
         // Little Busters! Converted Edition makes one program per shader and binds each with every graphics bit (BindProgram(vs, 0x1f), then BindProgram(ps, 0x1f)); the pixel bind
         // replaced the vertex stage and every draw lacked a vertex shader (a black screen). A stage the program lacks is still unbound otherwise (Xenoblade Chronicles 2 binds
         // vertex-only programs with 0x1f after vertex + pixel ones; Mario Kart World and Ocarina of Time bind depth-only task / mesh programs with 0xff / 0xc3). A program with a
         // shader the library lacks binds as it says. After upstream nxnative (PR #3055)
-        if (b->prog && (stages & 1)) { unsigned m = vka_prog_stage_mask(b->prog); if ((m & 0x1e) && !(m & (0x81u | VKA_STAGE_UNKNOWN))) stages &= ~1; }
-        for (int st = 0; st < VKA_NSTAGE; st++) if (st != 5 && (stages >> st & 1)) d->bst[st] = b->prog;   // NVN binds per stage (nvn_mtl.m bind_stages); 6 / 7: NVN2's task and mesh
+        if (b->prog && (stages & 1)) { unsigned m = vka_prog_stage_mask(program); if ((m & 0x1e) && !(m & (0x81u | VKA_STAGE_UNKNOWN))) stages &= ~1; }
+        d->saved_mask &= ~(unsigned)stages;
+        for (int st = 0; st < VKA_NSTAGE; st++) if (stages >> st & 1) {
+            if (st != 5) d->bst[st] = b->prog;
+            if (saved) {
+                d->saved_mask |= 1u << st;
+                prog_t *dst = &d->saved_program[st];
+                if (dst->serial != recorded.serial || dst->magic != NVN_SAVED_PROGRAM) {
+                    dst->magic = recorded.magic; dst->serial = recorded.serial; dst->nstage = recorded.nstage;
+                    memcpy(dst->sd, recorded.sd, recorded.nstage * sizeof *dst->sd);
+                }
+            }
+        }   // NVN binds per stage (nvn_mtl.m bind_stages); 6 / 7: NVN2's task and mesh
         break; }
     case OP_BIND_STATE: {
         const p_bind_state *b = a; blend_st bs;
@@ -516,7 +531,7 @@ void vka_rtlog_skip(const p_set_rt *rt, int has_rt, const vka_dstate *d, const c
     if (!rtl_size(t->d.width, t->d.height) || !rtl_room()) return;
     uint64_t vka_frame(void);
     VLOG("rt log draw: frame %llu into %ux%u (colour 0 serial %llu): vertex %016llx mesh %016llx fragment %016llx %s", (unsigned long long)vka_frame(), t->d.width, t->d.height,
-         (unsigned long long)t->serial, (unsigned long long)key_of(d->bst[0], 0), (unsigned long long)key_of(d->bst[7], 7), (unsigned long long)key_of(d->bst[1], 1), why);
+         (unsigned long long)t->serial, (unsigned long long)key_of(vka_bound_program(d, 0), 0), (unsigned long long)key_of(vka_bound_program(d, 7), 7), (unsigned long long)key_of(vka_bound_program(d, 1), 1), why);
 }
 static int zlog_room(void) { static int lim = -1; if (lim < 0) lim = VKA_ENV("DM_VK_ZLOG_LINES", 30000); return g_zlog_n < (uint32_t)lim && (g_zlog_n++, 1); }
 void vka_rp_zstats(char *b, size_t n) {
@@ -2736,9 +2751,9 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
         if (!V.mesh && !V.memu) SKIPD(VKS_MESH, "mesh draw (nvnCommandBufferDrawMeshTasks) on a device without VK_EXT_mesh_shader (or DM_VK_MESH=0): skipped");
         // The program whose task and mesh shaders run: the fragment stage's when it has a mesh shader (a program's stages are bound together), else the one bound at the
         // mesh stage bit. Task and mesh come from the same program (a program's task shader feeds its own mesh shader)
-        const prog_t *mp = d->bst[7];
-        { vka_shader *m = NULL; unsigned b2 = 0; if (d->bst[1] && d->bst[1] != mp && resolve(d->bst[1], 7, &m, &b2) && (m || (b2 & 1u << 7))) mp = d->bst[1]; }
-        if (!resolve(mp, 6, &sh[6], &bad) || !resolve(mp, 7, &sh[7], &bad) || !resolve(d->bst[1], 1, &sh[1], &bad)) SKIP("mesh draw skipped: no shader library");
+        const prog_t *mp = vka_bound_program(d, 7);
+        { vka_shader *m = NULL; unsigned b2 = 0; if (d->bst[1] && d->bst[1] != d->bst[7] && resolve(vka_bound_program(d, 1), 7, &m, &b2) && (m || (b2 & 1u << 7))) mp = vka_bound_program(d, 1); }
+        if (!resolve(mp, 6, &sh[6], &bad) || !resolve(mp, 7, &sh[7], &bad) || !resolve(vka_bound_program(d, 1), 1, &sh[1], &bad)) SKIP("mesh draw skipped: no shader library");
         if (bad) { g_skipped++; SKIP_COUNT(bad); return; }   // a refused or missing shader (logged when it was made; a missing one is not the device's: vka_skipwarn.h)
         if (!sh[7]) SKIP("mesh draw with no mesh shader bound: skipped");
         if (vegetation_cut(d, sh)) return;
@@ -2755,7 +2770,7 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
           if (c < 0) { prepass_side(d, rt, has_rt, sc, has_sc, dw, sh); g_skipped++; return; }
           eq_relax = c == 1 || (c >= 2 && !prepass_draw(d, rt, has_rt, sc, has_sc, dw, c - 2)); }
         if (g_fs_sub) sh[1] = g_fs_sub;   // prepass_draw's depth: the prepass's pixel shader, its inputs moved for this mesh module
-        if (d->bst[6] && d->bst[6] != mp) VRED_ONCE("mesh draw: a program bound at the task stage bit apart from the mesh program; drawn with the mesh program's own task shader, if any");
+        if (d->bst[6] && d->bst[6] != (mp == vka_bound_program(d, 1) ? d->bst[1] : d->bst[7])) VRED_ONCE("mesh draw: a program bound at the task stage bit apart from the mesh program; drawn with the mesh program's own task shader, if any");
         // A pixel shader with per-primitive inputs reads what its mesh shader writes per primitive (Vulkan matches only equally decorated interfaces). The other way round
         // (a mesh shader with per-primitive outputs, a pixel shader without the decoration: vk_android_build.py leaves a pixel shader also drawn with vertex shaders per
         // vertex) the flags cannot tell whether it reads those locations: a red line
@@ -2777,7 +2792,7 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
             sh[0] = memu_e->vs; sh[6] = sh[7] = NULL; mesh = 0;
         }
     } else {
-        for (int st = 0; st < 5; st++) if (!resolve(d->bst[st], st, &sh[st], &bad)) SKIP("draw skipped: no shader library");
+        for (int st = 0; st < 5; st++) if (!resolve(vka_bound_program(d, st), st, &sh[st], &bad)) SKIP("draw skipped: no shader library");
         if (bad) { g_skipped++; SKIP_COUNT(bad); return; }   // a refused or missing shader (logged when it was made; a missing one is not the device's: vka_skipwarn.h)
         if (!sh[0]) SKIP("draw with no vertex shader bound: skipped");
         if (sh[1] && (sh[1]->e->flags & DMSH_VK_F_MESH_PRIM)) SKIP("pixel shader %016llx reads per-primitive mesh outputs and is drawn with a vertex shader: skipped", (unsigned long long)sh[1]->key);
@@ -2893,8 +2908,8 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     k.topo = mesh ? 0 : (uint8_t)topo_class(topo);
     k.patch_cp = k.topo == VK_PRIMITIVE_TOPOLOGY_PATCH_LIST ? (uint8_t)d->patch_size : 0;
     if (k.patch_cp && d->bst[4]) {
-        k.tess_mode = (uint8_t)vka_tess_mode(vka_program_tess_decl(d->bst[4], 4),
-                                           vka_program_tess_decl(d->bst[3], 3));
+        k.tess_mode = (uint8_t)vka_tess_mode(vka_program_tess_decl(vka_bound_program(d, 4), 4),
+                                           vka_program_tess_decl(vka_bound_program(d, 3), 3));
     }
     k.poly_mode = (uint8_t)(d->poly.mode == NVN_POLYGON_MODE_LINE && V.fill_lines ? VK_POLYGON_MODE_LINE : d->poly.mode == NVN_POLYGON_MODE_POINT && V.fill_lines ? VK_POLYGON_MODE_POINT : VK_POLYGON_MODE_FILL);
     k.depth_clamp = d->depth_clamp && V.depth_clamp; k.a2c = d->ms.a2c != 0;
@@ -3793,7 +3808,7 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
     vka_rp_end();
     dsr_watch();   // (DM_DOCKED_SR_IDX only: a few loads and a return otherwise)
     vka_shader *sh[VKA_NSTAGE] = {0}; unsigned bad = 0;
-    if (!resolve(d->cprog, 5, &sh[5], &bad)) SKIP("dispatch skipped: no shader library");
+    if (!resolve(vka_bound_program(d, 5), 5, &sh[5], &bad)) SKIP("dispatch skipped: no shader library");
     if (bad) { g_skipped++; SKIP_COUNT(bad); return; }   // (a missing compute shader: logged once per key by vka_shader.c miss_compute; resolved again when the layer grows)
     if (!sh[5]) SKIP("dispatch with no compute shader bound: skipped");
     if (dp->ind && sh[5]->empty_compute) {
@@ -3878,6 +3893,13 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
         if (NDSR_ABI_MIXED && fits) { fits = 0; VRED_ONCE("NDSR stand-ins off: vka_ndsr_fsr.h is of interface %d and vka_ndsr_sgsr.h of %d (dm/gfx/vk_android/ndsr_spv.py regenerates both): the network runs",
                                                          VKA_NDSR_FSR_ABI, VKA_NDSR_SGSR_ABI); }
         int rc[8] = {0}; if (fits) ndsr_rects(d, a, b, rc);
+        // If the grid cannot fill even the selected rectangle, only use a smaller, verified NVN2 region.
+        if (fits && !dp->ind && vka_ndsr_partial(sh[5]->ndsr_writes, ce->local, dp->x, dp->y, dp->z, rc[6], rc[7])) {
+          uint32_t ow = b->w, oh = b->h;
+          if (NDSR_RECTS || !d->b.nvn2 || !vka_ndsr_region(d->b.push[1], sh[5]->ndsr_writes, ce->local, dp->x, dp->y, dp->z, a->w, a->h, &ow, &oh))
+            goto ndsr_net;
+          rc[6] = (int)ow; rc[7] = (int)oh;
+        }
         if (fits) atomic_store_explicit(&g_ndsr_fits, 1, memory_order_relaxed);
         if (dm_window_lever()) {   // the window table's DLSS lever (loader.c): the network was made for the game's own ratio
           if (!on && fits) { mode = 4; on = 1; { static _Atomic int lv_; if (!atomic_exchange(&lv_, 1)) VLOG("NDSR upscaler: DM_VK_NDSR=0 asks for the game's network, but the window table's DLSS lever changed its input size: SGSR 1 instead"); } }
@@ -3897,6 +3919,18 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
           fmt_ok = (fa.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_SRC_BIT) && (fa.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)
                 && (fb.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT);
           if (!fmt_ok) VRED("NDSR blit: format %d -> %d cannot be blitted with a linear filter on this device: FSR or the network (DM_VK_NDSR)", a->f.vk, b->f.vk);
+        }
+        // A promoted reconstruction belongs to this exact full-image pair. Consume it before the generic RGBA8 SGSR pass.
+        if (fits && mode == 4 && !sq && fa == VK_FORMAT_R8G8B8A8_UNORM && fb == fa && a->f.vk == fa && b->f.vk == fb &&
+            (VKA_ENV("DM_VK_GSR2_OUTPUT", 0) || VKA_ENV("DM_VK_FSR4_SGSR", 0)) &&
+            !rc[0] && !rc[1] && !rc[4] && !rc[5] && (uint32_t)rc[2] == a->w && (uint32_t)rc[3] == a->h &&
+            (uint32_t)rc[6] == b->w && (uint32_t)rc[7] == b->h && (b->usage & VK_IMAGE_USAGE_TRANSFER_DST_BIT)) {
+          VkImageLayout la = VK_IMAGE_LAYOUT_GENERAL, lb = VK_IMAGE_LAYOUT_GENERAL;
+          VkImageView va = vka_tex_id_view_rec(tin, g_cb, 1, 0, &la), vb = vka_tex_id_view_rec(tout, g_cb, 1, 1, &lb);
+          if (la == VK_IMAGE_LAYOUT_GENERAL && lb == VK_IMAGE_LAYOUT_GENERAL && va && vb) {
+            vka_barrier(g_cb);
+            if (vka_gsr2_output(g_cb, a, b, va, vb) || vka_fsr4_sgsr(g_cb, a, va, vb, b->w, b->h)) { g_dispatches++; return; }
+          }
         }
         if (fits && mode == 4 && (ndsr_sgsr(tin, tout, a, b, fb, sq, rc) || ndsr_fsr(tin, tout, a, b, fb, sq, 0, rc))) { g_dispatches++; return; }   // SGSR 1, else FSR 1
         // FSR 1, or for sqrt(colour) every mode (a blit cannot square), as compute passes; then the blit; else the network

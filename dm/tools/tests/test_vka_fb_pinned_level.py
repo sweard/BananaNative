@@ -16,8 +16,18 @@ PRELUDE = r'''
 #include <assert.h>
 #include <math.h>
 #include <stdint.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include "nvn_obj.h"
+
+// Minimal recording state for the sampled view and attachment checks.
+typedef uintptr_t VkImageView;
+typedef struct { struct { int kind; } f; unsigned levels, vtrack; } vka_img;
+static _Atomic uint32_t g_tgen, versions[4], *g_tver = versions;
+static int g_nfb;
+static vka_img *g_fb_im[1];
+#define VKA_ENV(key, def) (def)
+static int vka_tex_id_in_pass(int id) { return -1; }   // full lookup
 '''
 MAIN = r'''
 // The level Vulkan reads through a view of levels l0+nl for a sampler whose LOD clamp is lod..lod: the LOD counts from the view's base and ends at its last level
@@ -33,7 +43,9 @@ int main(void) {
     assert(pin_of(LML, 3, 3) == 3 && pin_of(NMN, 0, 0) == 0 && pin_of(NVN_MIN_FILTER_LINEAR_MIPMAP_NEAREST, 15, 15) == 15);
     assert(pin_of(NVN_MIN_FILTER_LINEAR, 3, 3) == -1 && pin_of(NVN_MIN_FILTER_NEAREST, 0, 0) == -1);   // no mip filter: no level is chosen by the clamp
     assert(pin_of(LML, 2, 3) == -1 && pin_of(LML, 0, 1000) == -1);   // a range (an explicit level in the shader picks within it)
-    assert(pin_of(LML, 2.5f, 2.5f) == -1 && pin_of(LML, -1, -1) == -1 && pin_of(LML, 16, 16) == -1 && pin_of(LML, NAN, NAN) == -1);
+    assert(pin_of(LML, 2.5f, 2.5f) == -1 && pin_of(LML, -1, -1) == -1 && pin_of(LML, 16, 16) == -1);
+    // Pin the same normalized range that sampler_of gives Vulkan.
+    assert(pin_of(LML, NAN, NAN) == 0 && pin_of(LML, 3, 2) == 3 && pin_of(LML, NAN, 3) == -1);
 
     // An upsample pass (Breath of the Wild's glow, TOTK's 327ae8bbb37f7e51, DKB's ad1a5991aaad135e): renders level 2 of a 5-level chain, its sampler pins level 3.
     // The view of the levels below (0+2) read level 1, a sharper one; the view of level 3 alone reads level 3, as the uncut view would, without the attached level
@@ -81,6 +93,27 @@ int main(void) {
         if (how == 1) assert(pin >= 0 && nl == 1 && l0 == fetched(b, n, pin));
         else assert((pin < 0 || fetched(b, n, pin) == att) && l0 == b && nl == att - b);
     }
+    // A one-level attachment can reuse its sampled view and still requires a barrier.
+    vka_img im = {.levels = 1};
+    vmemo *m = vm_slot(1, 1);
+    *m = (vmemo){.id = 1, .dim = 1};
+    vm_source(m, &im);
+    g_fb_im[0] = &im; g_nfb = 1;
+    assert(vm_hit(m, 1, 1) && vka_tex_id_in_pass_rec(1, 1) == 1);
+    im.f.kind = 3;
+    assert(vm_hit(m, 1, 1) && vka_tex_id_in_pass_rec(1, 1) == 2);
+    im.vtrack = 1; vm_source(m, &im);
+    assert(!vm_hit(m, 1, 1));
+    im.vtrack = 0; im.levels = 2; vm_source(m, &im);
+    assert(!vm_hit(m, 1, 1) && vka_tex_id_in_pass_rec(1, 1) == 2);
+    g_nfb = 0;
+    assert(vm_hit(m, 1, 1) && vka_tex_id_in_pass_rec(1, 1) == 0);
+    g_nfb = 1; im.levels = 1; vm_source(m, &im);
+    assert(!vm_hit(m, 2, 1) && !vm_hit(m, 1, 2));
+    versions[1]++;
+    assert(!vm_hit(m, 1, 1) && vka_tex_id_in_pass_rec(1, 1) == -1);
+    m->ver = versions[1]; g_tgen++;
+    assert(!vm_hit(m, 1, 1) && vka_tex_id_in_pass_rec(1, 1) == -1);
     printf("ok\n");
     return 0;
 }
@@ -88,10 +121,14 @@ int main(void) {
 
 
 def production_functions(source):
-    """fb_samp_pin and fb_view_levels as the production file has them"""
+    """Compile the production mip selection and memo checks without Vulkan."""
+    lod = source[source.index('static void sampler_lod('):source.index('static VkSampler sampler_of(')]
     start = source.index('static int fb_samp_pin(const samp_par *p)')
     end = source.index('static _Thread_local int t_view_sid;')
-    return source[start:end]
+    memo = next(line for line in source.splitlines() if line.endswith('} vmemo;'))
+    feedback = next(line for line in source.splitlines() if line.startswith('static int in_fb('))
+    checks = source[source.index('static inline vmemo *vm_slot('):source.index('VkImageView vka_tex_id_view_rec(')]
+    return '\n'.join((lod, source[start:end], memo, feedback, 'static vmemo g_vm[2048];', checks))
 
 
 class PinnedLevel(unittest.TestCase):

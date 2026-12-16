@@ -860,6 +860,9 @@
     <string name="game_the_base_game_version_0">基础游戏，版本 0</string>
     <string name="game_the_base_game">基础游戏</string>
     <string name="game_handheld">掌机模式</string>
+    <string name="game_phone_optimized">手机优化模式</string>
+    <string name="game_fsr4_sgsr">1080p + SGSR 1</string>
+    <string name="game_gsr2_direct_1080p">1080p 直出</string>
     <string name="game_docked">底座模式</string>
     <string name="game_changed">已更改</string>
     <string name="game_no_path">无路径</string>

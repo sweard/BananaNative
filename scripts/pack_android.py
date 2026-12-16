@@ -175,6 +175,7 @@ def rewrite_key(src, g):
 # file). A file goes there ONLY when the rewrite output with it was verified byte-identical to the current one (each game's modules); a pack whose key was made
 # with it then counts as up to date (rewrite_keys, the launcher's PackCheck.rewriteKeys), so a change that only saves memory or time does not redo every pack.
 EQUIV = REPO / 'dm/tools/rewriter_equiv'
+MONOLITH = 'monolith_fps.py'
 
 
 def equiv_files():
@@ -190,20 +191,36 @@ def rewrite_keys(src, g, pack=None):
     """Every key that counts as the current rewriter's, rewrite_key's first: for the current REWRITER files and each with earlier equivalent bytes (EQUIV) in
     their place, the current key (ROWS), then the v1 key with the profile's game.tsv, then the v1 key with pack/game.tsv when pack names a pack folder that has
     one whose build rows are the profile's (the same rule as the launcher's RewriteKey.keys)"""
+    gt = (g.dir / 'game.tsv').read_bytes()
+    module = src.read_bytes()
+    # patch_nso only calls the detector on main. For main, require an exact
+    # module verified without a match, including every aspect-ratio variant.
+    # Only the current profile may supply that evidence, never the old pack.
+    absent = {row.split(b'\t', 1)[1] for row in gt.splitlines() if row.startswith(b'monolith_fps_absent\t')}
+    independent = src.name != 'main' or (bool(absent) and hashlib.sha256(module).hexdigest().encode() in absent)
     eq = equiv_files()
     variants = [[]]
     for f in REWRITER:
         cur = (REPO / 'dm/tools' / f).read_bytes()
         variants = [v + [(f, b)] for v in variants for b in [cur] + eq.get(f, [])]
+    if independent and MONOLITH in REWRITER:
+        # Keep the previous full keys for migration. Historical detector
+        # bytes are scoped, never unconditional rewriter equivalents.
+        current = variants[0]
+        scoped = [[(f, b) for f, b in current if f != MONOLITH]]
+        for path in sorted((REPO / 'dm/tools/rewriter_scoped').glob(MONOLITH + '.*')):
+            scoped.append([(f, path.read_bytes() if f == MONOLITH else b) for f, b in current])
+        variants = scoped + variants
     hs = []
     for v in variants:
         h = hashlib.sha256()
         for name, b in v: part(h, name, b)
         hs.append(h)
-    for p in [src] + [p for p in (g.dir / 'patches.py',) if p.is_file()]:
-        b = p.read_bytes()
-        for h in hs: part(h, p.name, b)
-    gt = (g.dir / 'game.tsv').read_bytes()
+    for h in hs: part(h, src.name, module)
+    pp = g.dir / 'patches.py'
+    if pp.is_file():
+        b = pp.read_bytes()
+        for h in hs: part(h, pp.name, b)
     tails = [(ROWS, build_rows(gt)), ('game.tsv', gt)]
     pg = pack / 'game.tsv' if pack is not None else None
     if pg is not None and pg.is_file() and (pb := pg.read_bytes()) != gt and build_rows(pb) == build_rows(gt): tails.append(('game.tsv', pb))

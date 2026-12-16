@@ -271,7 +271,15 @@ enum { PC_SHIFT = 16 };
 typedef struct { const pool_t *p; const uint8_t *mem; uint64_t size; uint32_t flags, naddr, nbuf, ntex, nmap; uint8_t *bb, *tb, *mb; uint64_t hwm, hwm_log; } pcen;
 static pcen *g_pc; static int g_npc, g_cpc, g_pc_on = -1;
 static pthread_mutex_t g_pc_mu = PTHREAD_MUTEX_INITIALIZER;
-static int pc_on(void) { if (g_pc_on < 0) g_pc_on = getenv("DM_NVN_POOLS") != NULL; return g_pc_on; }
+static uint64_t g_pc_extra;   // an optional later present, since a full census can stall the render thread
+static int pc_on(void) {
+    if (g_pc_on < 0) {
+        const char *e = getenv("DM_NVN_POOLS");
+        if (e) g_pc_extra = strtoull(e, NULL, 10);
+        g_pc_on = e != NULL;
+    }
+    return g_pc_on;
+}
 static pcen *pc_find(const pool_t *p) { for (int i = g_npc - 1; i >= 0; i--) if (g_pc[i].p == p && g_pc[i].mem == p->mem) return &g_pc[i]; return NULL; }   // caller holds g_pc_mu
 static void pc_add(const pool_t *p) {
     if (!pc_on() || !p->mem || p->flags & NVN_MEMORY_POOL_FLAGS_VIRTUAL) return;
@@ -1106,8 +1114,31 @@ NVN(nvnProgramFinalize, void, NVNprogram *p) {
 // ctl: an NVN2 stage's control section (its first 0xd8 bytes), copied at nvnProgramSetShaders (the guest's section is valid only during that call), for the Android shader layer
 // (vka_shader.c: a shader the library lacks is built from its control section and code); ctl_ok bit i = stage i has one
 #define PROG_CTL_LEN 0xd8
-typedef struct { uint8_t key[6][8]; uint8_t ok; uint8_t ctl_ok; uint16_t replay_tess[2]; uint8_t ctl[6][PROG_CTL_LEN]; } prog_keys_t;
+#include "nvn_hmap.h"
+typedef struct { uint8_t ctl[PROG_CTL_LEN], key[8]; } saved_shader_ctl;
+typedef struct { uint8_t key[6][8]; uint8_t ok; uint8_t ctl_ok; uint16_t replay_tess[2]; uint8_t ctl[6][PROG_CTL_LEN];
+#ifdef __ANDROID__
+    prog_t saved;
+#endif
+} prog_keys_t;
 static pthread_mutex_t g_pk_mu = PTHREAD_MUTEX_INITIALIZER; static plat_ptrmap_t *g_pk;   // a dedicated table (keys not shared with other side tables)
+#ifdef __ANDROID__
+// Control bytes have shader-content lifetime: one copy per distinct control and key in this game process.
+// A command or an inherited queue binding can outlive both the recording and the guest API object.
+static nvn_hmap g_saved_controls = { .klen = sizeof(saved_shader_ctl) };
+static const void *save_control(const uint8_t *ctl, const uint8_t *key) {
+    saved_shader_ctl data;
+    memcpy(data.ctl, ctl, sizeof data.ctl); memcpy(data.key, key, sizeof data.key);
+    pthread_mutex_lock(&g_pk_mu);
+    saved_shader_ctl *s = nvn_hm_get(&g_saved_controls, &data);
+    if (!s) {
+        s = malloc(sizeof *s);
+        if (s) { *s = data; nvn_hm_put(&g_saved_controls, &data, s); }
+    }
+    pthread_mutex_unlock(&g_pk_mu);
+    return s;
+}
+#endif
 static prog_keys_t *pk_get(const void *p, int make) {
     pthread_mutex_lock(&g_pk_mu);
     if (!g_pk) g_pk = plat_ptrmap_create();
@@ -1161,12 +1192,19 @@ static int keys_hash(const NVNshaderData *sd, int mapped, uint8_t out[8]) {
 __attribute__((weak)) void nvn_tf_ctl_note(const uint8_t key[8], const void *control) { (void)key; (void)control; }
 int prog_key(const prog_t *p, unsigned st, uint8_t key[8]) {
     if (st >= p->nstage) return 0;
+    if (p->magic == NVN_SAVED_PROGRAM) {
+        const saved_shader_ctl *s = p->sd[st].control;
+        memcpy(key, s->key, sizeof s->key);
+        return 1;
+    }
     prog_keys_t *k = pk_get(p, 1);
     if (!(k->ok >> st & 1)) { keys_hash(&p->sd[st], 0, k->key[st]); k->ok |= (uint8_t)(1u << st); }
     memcpy(key, k->key[st], 8);
     return 1;
 }
-const uint8_t *nvn_prog_ctl(const prog_t *p, unsigned st) { prog_keys_t *k = st < 6 ? pk_get(p, 0) : NULL; return k && (k->ctl_ok >> st & 1) ? k->ctl[st] : NULL; }
+const uint8_t *nvn_prog_ctl(const prog_t *p, unsigned st) {
+    if (p->magic == NVN_SAVED_PROGRAM) return st < p->nstage ? p->sd[st].control : NULL;
+    prog_keys_t *k = st < 6 ? pk_get(p, 0) : NULL; return k && (k->ctl_ok >> st & 1) ? k->ctl[st] : NULL; }
 // The Android frame replayer (vka_replay.c): a captured program's stage keys (its shader data is not in the capture)
 void nvn_prog_keys_set(const prog_t *p, const uint8_t key[6][8], uint8_t ok, const uint8_t tess[4]) {
     prog_keys_t *k = pk_get(p, 1);
@@ -1202,6 +1240,16 @@ NVN(nvnProgramSetShaders, NVNboolean, NVNprogram *p, int n, const NVNshaderData 
         // (an NVN2 section is 0xd8 bytes: only those are read, the rest of the copy is zero; a Maxwell one is 0x880 or more)
         if (dump && sd[i].control) { void *c = calloc(1, 0x880); if (c) { memcpy(c, sd[i].control, nvn2_ctl(sd[i].control) ? 0xd8 : 0x880); o->sd[i].control = c; } }
     }
+#ifdef __ANDROID__
+    k->saved.nstage = 0;
+    if (n && k->ok == (1u << n) - 1 && k->ctl_ok == k->ok) {
+        k->saved = *o;
+        for (int i = 0; i < n; i++) {
+            k->saved.sd[i].control = save_control(k->ctl[i], k->key[i]);
+            if (!k->saved.sd[i].control) { k->saved.nstage = 0; break; }
+        }
+    }
+#endif
     OLOG("ProgramSetShaders %p n=%d data0=%#llx", (void *)p, n, n ? (unsigned long long)sd[0].data : 0ull);
     mtl_prog_prefetch(o);   // its libraries load in the background now, not at its first draw
     return 1;
@@ -1949,7 +1997,18 @@ NVN(nvnCommandBufferSetScissor, void, NVNcommandBuffer *c, int x, int y, int w, 
 }
 NVN(nvnCommandBufferSetDepthRange, void, NVNcommandBuffer *c, float n, float f) { *REC(c, OP_DEPTH_RANGE, p_depth_range) = (p_depth_range){n, f}; }
 NVN(nvnCommandBufferBindProgram, void, NVNcommandBuffer *c, const NVNprogram *p, int stages) {
-    *REC(c, OP_BIND_PROGRAM, p_bind_program) = (p_bind_program){(const prog_t *)p, stages};
+#ifdef __ANDROID__
+    prog_keys_t *k = p ? pk_get(p, 0) : NULL;
+    if (k && k->saved.nstage) {
+        unsigned n = k->saved.nstage;
+        p_bind_saved *s = RECN(c, OP_BIND_PROGRAM, p_bind_saved, sd, n);
+        s->bind = (p_bind_program){(const prog_t *)p, stages, n};
+        s->serial = k->saved.serial;
+        memcpy(s->sd, k->saved.sd, n * sizeof *s->sd);
+        return;
+    }
+#endif
+    *REC(c, OP_BIND_PROGRAM, p_bind_program) = (p_bind_program){(const prog_t *)p, stages, 0};
 }
 static void bind_state(NVNcommandBuffer *c, int kind, const void *st, size_t n) {
     if (g_rec_compact && (unsigned)kind < 8 && n == 4) { uint32_t v; memcpy(&v, st, 4); if (v < (1u << 21)) { crec(c, OPC_STATE, (uint32_t)kind | v << 3, 0); return; } }
@@ -3217,7 +3276,7 @@ static const int *present_crop(const int win[4], int tw, int th, int lc[4]) {
 NVN(nvnQueuePresentTexture, void, NVNqueue *q, NVNwindow *w, int idx) {
     (void)q; win_t *o = (win_t *)w; o->presents++;
     if (o->offscreen) return;   // dropped before the frame counters, the frame step and the graphics layer's present (nvnWindowInitialize): it never reaches a swapchain
-    if (o->presents == 1 || o->presents == 60 || o->presents == 300) pc_log(o->presents);
+    if (o->presents == 1 || o->presents == 60 || o->presents == 300 || (o->presents > 300 && o->presents == g_pc_extra)) pc_log(o->presents);
     shp_report(o->presents);   // (DM_MEM_FILEBACK; the per-pool lines stop at 8, then every 64th)
     dm_fps_lock_tick(); dm_ue_cvar_tick(); dm_ue_dynres_tick(); dm_ue_lod_tick(); dm_ue_set_tick();
     int movie = dm_movie_hz();

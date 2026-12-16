@@ -859,6 +859,9 @@
     <string name="game_the_base_game_version_0">基礎遊戲，版本 0</string>
     <string name="game_the_base_game">基礎遊戲</string>
     <string name="game_handheld">掌機模式</string>
+    <string name="game_phone_optimized">手機最佳化模式</string>
+    <string name="game_fsr4_sgsr">1080p + SGSR 1</string>
+    <string name="game_gsr2_direct_1080p">1080p 直出</string>
     <string name="game_docked">底座模式</string>
     <string name="game_changed">已更改</string>
     <string name="game_no_path">無路徑</string>
@@ -1542,4 +1545,9 @@
     <string name="res_preset_scene_own">遊戲自帶的動態解析度</string>
     <string name="res_preset_scene_floor">動態，至少 %1$s</string>
     <string name="res_preset_detail">視窗 %1$s · 3D %2$s</string>
+    <string name="vela_model">模型（固定 2×）</string>
+    <string name="vela_model_experimental">模型（固定 2×，此遊戲尚待驗證）</string>
+    <string name="vela_fg">Vela NPU 2× (%1$s)</string>
+    <string name="vela_fg_experimental">Vela NPU 2× (%1$s, 尚待驗證)</string>
+    <string name="vela_sr">FSR 4 (NPU)</string>
 </resources>

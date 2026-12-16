@@ -325,22 +325,30 @@ int main(void) {
     sim gs_pressed = gs_fix; gs_pressed.psi = 40.0; sim_out g2; sim_run(&gs_pressed, &g2);
     CHECK(g2.gpu_ev > 0, "and pressed past the shrink mark it may take them (%d of them)", g2.gpu_ev);
 
+    CHECK(vktl_replaced(131, 11, 11, 0, 130, 129) && !vktl_replaced(130, 11, 11, 0, 129, 128),
+          "a one-frame target can retire after the GPU grace period");
+    CHECK(!vktl_replaced(200, 11, 11, 10, 199, 198) && !vktl_replaced(200, 12, 11, 0, 199, 198)
+          && !vktl_replaced(200, 11, 11, 0, 199, 0) && !vktl_replaced(200, 11, 11, 0, 199, 11)
+          && !vktl_replaced(200, 11, 11, 0, 150, 149) && !vktl_replaced(200, 11, 11, 0, 201, 200),
+          "keep a reused or later sampled target and require two newer writes to an active replacement");
     // DM_VK_PRUNE_MS: 1,150 images of 2 MiB at a 2,300 MiB limit, a burst of 10 new ones, then one a frame, an eviction costing 1 ms. Without a budget one frame takes
-    // the whole sixteenth (the 0.8-1.2 s freeze seen in Mario Kart World on Turnip); with 3 ms each frame evicts at most the 8 between clock reads, the prune goes on
+    // the whole sixteenth (the 0.8-1.2 s freeze seen in Mario Kart World on Turnip); with 3 ms each frame evicts at most 3, the prune goes on
     // over the next frames, and the cache still reaches its target
     { int most, ev, busy; uint64_t left, lim = 2300 * MIB;
       busy = run_budget(1150, 10, 2 * MIB, lim, 60, 0, 1000000, &most, &ev, &left);
       CHECK(most >= 70 && busy == 1 && ev == most && left <= lim, "no budget: one frame evicts it all (%d at most, %d frames)", most, busy);
       int ev0 = ev;
       busy = run_budget(1150, 10, 2 * MIB, lim, 60, 3000000, 1000000, &most, &ev, &left);
-      CHECK(most <= 8 && busy >= 9 && ev >= ev0 && left <= lim, "a 3 ms budget: %d evictions a frame at most, over %d frames, %llu MiB left", most, busy, (unsigned long long)(left >> 20));
+      CHECK(most == 3 && busy >= 24 && ev >= ev0 && left <= lim, "a 3 ms budget: %d evictions a frame at most, over %d frames, %llu MiB left", most, busy, (unsigned long long)(left >> 20));
       busy = run_budget(1150, 10, 2 * MIB, lim, 60, 1, 1000000, &most, &ev, &left);
-      CHECK(most >= 1 && left <= lim, "a budget under one eviction still moves on (%d a frame, %llu MiB left)", most, (unsigned long long)(left >> 20));
+      // One eviction and one arrival per frame keep the initial backlog, without spending the budget eight times.
+      CHECK(most == 1 && busy == 60 && ev == 60 && left == lim + 9 * 2 * MIB,
+            "a budget under one eviction still makes progress (%d total, %llu MiB left)", ev, (unsigned long long)(left >> 20));
       { uint64_t tg = vktl_target(lim, 0, &fix, 0);
       CHECK(!vktl_prune_due(lim, lim, tg, 0) && vktl_prune_due(lim + 1, lim, tg, 0) && vktl_prune_due(lim, lim, tg, 1) && !vktl_prune_due(tg, lim, tg, 1) && !vktl_prune_due(lim + 1, 0, tg, 1),
             "a prune is due over the limit, or while a spread one is above its target"); }
-      CHECK(!vktl_budget_spent(0, 8, ~0ull) && !vktl_budget_spent(5, 0, 9) && !vktl_budget_spent(5, 7, 9) && vktl_budget_spent(5, 8, 5) && !vktl_budget_spent(5, 8, 4),
-            "the budget: none at 0, the first eviction always, the clock every 8"); }
+      CHECK(!vktl_budget_spent(0, 8, ~0ull) && !vktl_budget_spent(5, 0, 9) && vktl_budget_spent(5, 1, 9) && vktl_budget_spent(5, 8, 5) && !vktl_budget_spent(5, 8, 4),
+            "the budget: none at 0, the first eviction always, stop after any overrun"); }
     // ---- RAM saver (DM_VK_RAM_SAVER): the reserve is NOT raised (a permanent eighth starved the cache on low-MemAvailable phones); a ceiling of a quarter of MemTotal, never under the working set or the floor ----
     { vktl_cfg sv = vktl_cfg_default(); sv.saver = 1;
       CHECK(vktl_reserve(11 * GIB, &sv, 0) == vktl_reserve(11 * GIB, &fix, 0) && vktl_reserve(24 * GIB, &sv, 0) == vktl_reserve(24 * GIB, &fix, 0), "the saver leaves the reserve as it is, at rest");

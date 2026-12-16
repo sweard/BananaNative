@@ -23,6 +23,8 @@ final class RewriteKey {
     private RewriteKey() {}
 
     static final String EQUIV = "dm/tools/rewriter_equiv/";
+    static final String SCOPED = "dm/tools/rewriter_scoped/";
+    private static final String MONOLITH = "monolith_fps.py";
     /** The name the build rows are hashed under (pack_android.py ROWS) */
     static final String ROWS = "game.tsv build rows";
 
@@ -55,6 +57,13 @@ final class RewriteKey {
      * &lt;gameDir&gt;patches.py and game.tsv); packGameTsv: the pack's copy of game.tsv, or null; the module is read once for all of them.
      */
     static List<String> keys(Map<String, byte[]> tools, String[] rewriter, String gameDir, String module, Module nso, byte[] packGameTsv) throws IOException {
+        byte[] gt = tools.get(gameDir + "game.tsv");
+        if (gt == null) throw new IOException("the APK's tools have no " + gameDir + "game.tsv");
+        List<String> absent = new ArrayList<>();
+        String prefix = "monolith_fps_absent\t";
+        for (String row : new String(gt, StandardCharsets.ISO_8859_1).split("\\r?\\n"))
+            if (row.startsWith(prefix)) absent.add(row.substring(prefix.length()));
+        Map<String, byte[]> sorted = new java.util.TreeMap<>(tools);
         List<List<Object[]>> variants = new ArrayList<>();
         variants.add(new ArrayList<>());
         for (String f : rewriter) {
@@ -63,13 +72,31 @@ final class RewriteKey {
             List<byte[]> alt = new ArrayList<>();
             alt.add(cur);
             String pre = EQUIV + f + ".";   // <file>.<commit>
-            for (Map.Entry<String, byte[]> e : new java.util.TreeMap<>(tools).entrySet()) {
+            for (Map.Entry<String, byte[]> e : sorted.entrySet()) {
                 String n = e.getKey();
                 if (n.startsWith(pre) && n.length() > pre.length() && n.indexOf('.', pre.length()) < 0) alt.add(e.getValue());
             }
             List<List<Object[]>> next = new ArrayList<>();
             for (List<Object[]> v : variants) for (byte[] b : alt) { List<Object[]> w = new ArrayList<>(v); w.add(new Object[] {f, b}); next.add(w); }
             variants = next;
+        }
+        // Match pack_android.rewrite_keys. Non-main modules never run the
+        // detector. For a main with evidence in the APK, compute candidate
+        // keys and the raw NSO digest during the same streaming read.
+        int detector = Arrays.asList(rewriter).indexOf(MONOLITH);
+        List<List<Object[]>> scoped = new ArrayList<>();
+        if (detector >= 0 && (!module.equals("main") || !absent.isEmpty())) {
+            List<Object[]> current = variants.get(0);
+            List<Object[]> independent = new ArrayList<>(current);
+            independent.remove(detector);
+            scoped.add(independent);
+            for (Map.Entry<String, byte[]> e : sorted.entrySet()) {
+                if (!e.getKey().startsWith(SCOPED + MONOLITH + ".")) continue;
+                List<Object[]> legacy = new ArrayList<>(current);
+                legacy.set(detector, new Object[] {MONOLITH, e.getValue()});
+                scoped.add(legacy);
+            }
+            variants.addAll(0, scoped);
         }
         List<MessageDigest> hs = new ArrayList<>();
         for (List<Object[]> v : variants) {
@@ -79,11 +106,15 @@ final class RewriteKey {
         }
         MessageDigest all = new Tee(hs);
         all.update((module + "\0").getBytes(StandardCharsets.UTF_8));
+        MessageDigest raw = !scoped.isEmpty() && module.equals("main") ? sha256() : null;
+        if (raw != null) hs.add(raw);
         nso.hash(all);
+        if (raw != null) {
+            hs.remove(raw);
+            if (!absent.contains(hex(raw.digest()))) hs.subList(0, scoped.size()).clear();
+        }
         byte[] pp = tools.get(gameDir + "patches.py");
         if (pp != null) part(all, "patches.py", pp);
-        byte[] gt = tools.get(gameDir + "game.tsv");
-        if (gt == null) throw new IOException("the APK's tools have no " + gameDir + "game.tsv");
         List<Object[]> tails = new ArrayList<>();
         tails.add(new Object[] {ROWS, buildRows(gt)});
         tails.add(new Object[] {"game.tsv", gt});
@@ -93,11 +124,15 @@ final class RewriteKey {
             MessageDigest d;
             try { d = (MessageDigest) h.clone(); } catch (CloneNotSupportedException e) { throw new IOException(e); }
             part(d, (String) t[0], (byte[]) t[1]);
-            StringBuilder s = new StringBuilder();
-            for (byte b : d.digest()) s.append(String.format(Locale.ROOT, "%02x", b & 0xff));
-            out.add(s + " target=android");
+            out.add(hex(d.digest()) + " target=android");
         }
         return out;
+    }
+
+    private static String hex(byte[] bytes) {
+        StringBuilder s = new StringBuilder();
+        for (byte b : bytes) s.append(String.format(Locale.ROOT, "%02x", b & 0xff));
+        return s.toString();
     }
 
     private static MessageDigest sha256() throws IOException {

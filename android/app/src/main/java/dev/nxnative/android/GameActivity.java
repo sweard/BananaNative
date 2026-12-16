@@ -699,7 +699,15 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         // Game resolution: the game's own setting, else the main screen's: the window size the host gives the game (window_fn), or the graphics scale and operation
         // mode that give that size (graphics_scale rows), as its profile says (Profile.resolutionEnv); nothing for a game with neither
         Profile prof = Profile.of(id);
-        if (prof != null) env.addAll(prof.resolutionEnv(Prefs.startWindow(this, id)));   // a Resolution preset's window, else Game resolution's (Prefs.startWindow, ResPresets)
+        if (prof != null) {
+            String choice = Prefs.startWindow(this, id);
+            if (Profile.PHONE.equals(prof.window)) {
+                android.graphics.Rect bounds = getWindowManager().getCurrentWindowMetrics().getBounds();
+                env.addAll(prof.resolutionEnv(choice, bounds.width(), bounds.height(), Prefs.gameOption(this, id, Profile.FSR4_SGSR)));
+                int output = prof.gsr2Output(choice, bounds.width(), bounds.height(), Prefs.gsr2Output(this, id, choice));
+                if (output != 0) env.add("DM_VK_GSR2_OUTPUT=" + output);
+            } else env.addAll(prof.resolutionEnv(choice));
+        }
         // Resolution, Upscaling quality and Graphics quality (a render_cfg row: Profile.renderCfg), kept as the setting this run starts with: the loader sizes the render target
         // pool for it, and the in-game panel compares a pick with it (Profile.renderRestartNote)
         android.graphics.Rect wb = getWindowManager().getMaximumWindowMetrics().getBounds();

@@ -41,6 +41,18 @@ class HeaderEncoding(unittest.TestCase):
             self.assertIn(f'#define DM_GAME_NAME "{title}"'.encode('utf-8'), output.read_bytes())
 
 
+class MonolithDisplay(unittest.TestCase):
+    def test_display(self):
+        modes = 'android_window\tphone\ngraphics_scale\t1536x864\t1\tconsole\ngraphics_scale\t1280x720\t0\thandheld\n'
+        row = 'monolith_display\t' + 'ab' * 16 + '\t0x1000\t0x100\t0x200\t0x300\n'
+        self.assertEqual(header(modes + row)[0], 0)
+        for bad in (modes, row, modes + row + row, modes + row.replace('0x300', '0x301'),
+                    modes + row.replace('ab', 'xy'), modes.replace('console', 'handheld') + row):
+            rc, msg = header(bad)
+            self.assertNotEqual(rc, 0)
+            self.assertIn('monolith_display', msg)
+
+
 class OcclusionStop(unittest.TestCase):   # occlusion_stop (vka_exec.c oq_report, DM_VK_OQ_STOP's default): on / off, 0 when unset
     def test_rows(self):
         for rows, want in (('', '0'), ('occlusion_stop\toff\n', '0'), ('occlusion_stop\ton\n', '1')):

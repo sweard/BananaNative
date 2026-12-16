@@ -4,6 +4,7 @@ from pathlib import Path
 import struct
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 import shader_split as split
@@ -36,6 +37,32 @@ def bnsh(slots):
         struct.pack_into('<Q', d, 0x200 + 8 + 8 * si, sc)
         at += 0x300
     return bytes(d)
+
+
+class Nvn2FragmentTests(unittest.TestCase):
+    def test_only_the_pixel_control_flag_selects_early_tests(self):
+        c = bytearray(ctl(1, 0x100))
+        c[0xa6] = 1
+        self.assertFalse(split.nvn2_early_fragment_tests(c))
+        c[0xa3] = 1
+        self.assertTrue(split.nvn2_early_fragment_tests(c))
+        self.assertFalse(split.nvn2_early_fragment_tests(c[:0xa3]))
+        c[0x56] = 0
+        self.assertFalse(split.nvn2_early_fragment_tests(c))
+        c[0x56] = 1
+        c[4] = 1
+        self.assertFalse(split.nvn2_early_fragment_tests(c))
+
+    def test_selected_split_keeps_the_fact_for_an_omitted_pixel_shader(self):
+        c = bytearray(ctl(1, 0x100))
+        c[0xa3] = 1
+        code = bytes(0x100)
+        key = split.skey(c, code)
+        with patch.object(split, 'KEEP', set()):
+            val = split.entry('test', 'ps', bytes(c), code, key)
+        self.assertFalse(val[4][2])
+        result = split.split_tables([('test', {key: val}, set(), {})], [], [], [], 1, {}, {}, None)
+        self.assertIn(key + '\t{"early_fragment_tests":true}', result['facts'].splitlines())
 
 
 class Nvn2SlotTests(unittest.TestCase):

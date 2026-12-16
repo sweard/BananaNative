@@ -37,7 +37,7 @@ def java_keys(t, tree, mod, pack_game=None):   # RewriteKey.keys on the JVM (Rew
     classes = t / 'classes'
     if not classes.is_dir(): subprocess.run(['javac', '-Xlint:all', '-Werror', '-d', str(classes), str(SRC), str(TEST)], check=True, capture_output=True, text=True)
     r = subprocess.run(['java', *([f'-Dpack.game={pack_game}'] if pack_game else []), '-cp', str(classes), 'dev.nxnative.android.RewriteKeyJvmTest', str(tree), str(mod),
-                        f'dm/games/{GAME}/', 'main', *pack_android.REWRITER], capture_output=True, text=True)
+                        f'dm/games/{GAME}/', mod.name, *pack_android.REWRITER], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     return r.stdout.split('\n')[:-1]
 
@@ -96,6 +96,67 @@ class Equiv(Tree):
 
 
 PROFILE = 'name\tTest\nbuild\tv1\t1.0.0\tmain=aa\tsdk=bb\nmodules\tmain sdk\ngpu_timestamps\tsegment\n'
+
+
+class Scoped(Tree):
+    def setUp(self):
+        super().setUp()
+        self.g = types.SimpleNamespace(dir=self.gdir)
+        self.detector = self.tree / 'dm/tools/monolith_fps.py'
+        archive = self.tree / 'dm/tools/rewriter_scoped'
+        archive.mkdir()
+        (archive / 'monolith_fps.py.0123456789ab').write_bytes(b'earlier')
+        self.verified = PROFILE + 'monolith_fps_absent\t' + hashlib.sha256(self.mod.read_bytes()).hexdigest() + '\n'
+        self.gt = self.gdir / 'game.tsv'
+        self.gt.write_text(self.verified, newline='\n')
+
+    def keys(self, mod, pack=None):
+        keys = pack_android.rewrite_keys(mod, self.g, pack)
+        if shutil.which('javac') and shutil.which('java'):
+            self.assertEqual(java_keys(self.t, self.tree, mod, pack / 'game.tsv' if pack else None), keys)
+        return keys
+
+    def test_verified_main_and_secondary_modules(self):
+        sdk = self.t / 'sdk'
+        sdk.write_bytes(b'unrelated')
+        for mod in (self.mod, sdk):
+            self.detector.write_bytes(b'current monolith_fps.py')
+            keys = self.keys(mod)
+            self.assertIn(key_with(self.tree, self.cur, mod, self.gdir), keys)
+            self.assertIn(key_with(self.tree, self.swap('monolith_fps.py', b'earlier'), mod, self.gdir), keys)
+            self.assertNotIn(key_with(self.tree, self.swap('monolith_fps.py', b'unknown'), mod, self.gdir), keys)
+            self.detector.write_bytes(b'next detector')
+            self.assertEqual(keys[0], self.keys(mod)[0])
+            self.assertNotIn(key_with(self.tree, self.swap('nso.py', b'unrelated'), mod, self.gdir), keys)
+
+    def test_unknown_main_cannot_inherit_the_exemption(self):
+        stable = self.keys(self.mod)[0]
+        pack = self.t / 'pack'
+        pack.mkdir()
+        (pack / 'game.tsv').write_bytes(self.gt.read_bytes())
+        self.gt.write_text(PROFILE, newline='\n')
+        full = self.keys(self.mod, pack)
+        self.assertNotIn(stable, full)
+        self.assertNotIn(key_with(self.tree, self.swap('monolith_fps.py', b'earlier'), self.mod, self.gdir), full)
+        self.detector.write_bytes(b'next detector')
+        self.assertNotIn(full[0], self.keys(self.mod, pack))
+        self.gt.write_text(self.verified, newline='\n')
+        self.mod.write_bytes(self.mod.read_bytes() + b'new build')
+        keys = self.keys(self.mod)
+        self.assertNotIn(stable, keys)
+        self.assertEqual(keys[0], key_with(self.tree, self.swap('monolith_fps.py', b'next detector'), self.mod, self.gdir))
+
+    def test_upgrade_preserves_variant_suffixes(self):
+        old = key_with(self.tree, self.swap('monolith_fps.py', b'earlier'), self.mod, self.gdir)
+        new = self.keys(self.mod)[0]
+        self.g.values = lambda key: [['43', 'main'], ['219', 'main']]
+        out = self.t / 'pack'
+        for sub, suffix in [('', ''), ('43', ' variant=43'), ('219', ' variant=219')]:
+            (out / sub).mkdir()
+            (out / sub / 'main.android.key').write_text(old + suffix)
+        pack_android.upgrade_keys({'main': self.mod}, out, self.g)
+        for sub in ('', '43', '219'):
+            self.assertEqual((out / sub / 'main.android.key').read_text().strip(), new + (' variant=' + sub if sub else ''))
 
 
 class Formula(Tree):
@@ -168,6 +229,17 @@ class Formula(Tree):
 
 
 class Folder(unittest.TestCase):
+    def test_scoped_release_keys(self):
+        # Preserve both shipped formulas on the next detector edit. A scoped
+        # historical source must never be loaded as a global equivalent.
+        tools = REPO / 'dm/tools'
+        self.assertNotIn(pack_android.MONOLITH, pack_android.equiv_files())
+        sources = [tools / pack_android.MONOLITH, *(tools / 'rewriter_scoped').glob('monolith_fps.py.*')]
+        digests = {hashlib.sha256(path.read_bytes()).hexdigest() for path in sources}
+        for commit, digest in [('d0a83f3368a9', '801aebef915bdc6e47cdea7b5c126f522ce0cb8c728f26275902248140608c0c'),
+                               ('cda4916acb3f', '83d5c103f1c5415fc27cddb7f9ed1b084c0bac8c13ef9781a1a82edb387f9e7f')]:
+            self.assertIn(digest, digests, f'keep the released source in dm/tools/rewriter_scoped/monolith_fps.py.{commit}')
+
     def test_files(self):
         d = REPO / 'dm/tools/rewriter_equiv'
         for p in d.iterdir():

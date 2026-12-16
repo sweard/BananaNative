@@ -8,7 +8,8 @@
 //       from more history (steadier) to less ghosting; DM_VK_GSR2_TUNE (0..7) forces a row; DM_VK_GSR2_VREJ / _VLO / _VK / _SFCAP / _MVNEAR / _BOXMOTW / _BSMOV override fields.
 // The colour is read through the input texture's own view format (sfmt; vka_exec.c dlss_eval takes it from the texture, as an image may be shared by a texture and
 // its sRGB twin), so an sRGB input arrives linear; RCAS sRGB-encodes for an sRGB output (enc), which the replay stores as its UNORM twin.
-// Both end in a 1:1 blit of an RGBA16F work image into the output texture, whose alpha RCAS takes from the input colour (bilinear, where the output pixel lies in the
+// DM_VK_GSR2_OUTPUT optionally enlarges GSR2 history and RCAS for a matching later upscale. The guest still receives its original rectangle.
+// Both end in a blit of an RGBA16F work image into the output texture, whose alpha RCAS takes from the input colour (bilinear, where the output pixel lies in the
 // input rectangle): NVN2's DLSS keeps the colour's alpha and games composite by it; the upscalers themselves keep colour only.
 // DM_VK_DLSS_SHARP (0..100, default 15) is RCAS's strength; DM_VK_DLSS_JX / _JY and
 // DM_VK_GSR2_MV are the jitter's and the motion vectors' signs. Every switch is read at every evaluation; DM_VK_GPUPROF lists the passes.
@@ -18,6 +19,8 @@
 #include "vka.h"
 #include "vka_dlss_fsr.h"
 #include "vka_updepth.h"
+#include "vka_fsr4_sgsr.h"
+#include "sgsr/vka_vela_sgsr.h"
 #include "gsr2/vka_gsr2_spv.h"
 #include <math.h>
 #include <stdlib.h>
@@ -28,7 +31,7 @@ static const uint32_t vka_gsr2_convert[] =
 ;
 
 enum { DLSS_F_MV_LOWRES = 1 << 1 };
-enum { P_PREP, P_EASU, P_RCAS, P_GCONV, P_GACT, P_GUP, P_COPY, NPIPE };
+enum { P_PREP, P_EASU, P_RCAS, P_GCONV, P_GACT, P_GUP, P_COPY, P_SGSR, NPIPE };
 typedef struct { VkImage img; VkDeviceMemory mem; VkImageView view; uint32_t w, h; } wimg;
 // GSR2's tunes: motion -> current weight, motion -> box shrink, history weight scale, 3-pass box tolerance, the motion ramp (lo, hi; hi <= lo = off), history
 // weight scale on the ramp (-1 = hscale), anti-flicker fade and box shrink on the ramp, Catmull-Rom history (1 everywhere, 2 along the ramp), the cap of the
@@ -50,8 +53,20 @@ static float ovr(float v, float o) { return isnan(o) ? v : o; }
 static struct {
     int state; VkDescriptorSetLayout dsl; VkPipelineLayout lay; VkPipeline p[NPIPE]; VkSampler ns, ls; int blit_ok; VkFormat blit_fmt;
     wimg t, e, r, ycc, mda[2], mdc, luma[2], h[2];   // FSR 1: t (render size); both: e (scene colour), r (RCAS); GSR2: ycc, mda, mdc, luma (render size), h (history)
+    vka_sr_pair pair;   // the guest texture last written from a higher-resolution r
+    int linear;
     int m, hc, lmode; uint64_t n; float lsig[20];
 } D;
+
+static VkResult dl_pipe(int k, const uint32_t *code, size_t size) {
+    VkShaderModuleCreateInfo mi = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = size, .pCode = code};
+    VkShaderModule m = VK_NULL_HANDLE;
+    VkResult r = vk.vkCreateShaderModule(V.dev, &mi, NULL, &m);
+    VkComputePipelineCreateInfo ci = {VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO, .stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = m, .pName = "main"}, .layout = D.lay};
+    if (!r) r = vk.vkCreateComputePipelines(V.dev, VK_NULL_HANDLE, 1, &ci, NULL, &D.p[k]);
+    if (m) vk.vkDestroyShaderModule(V.dev, m, NULL);
+    return r;
+}
 
 static int dl_ready(void) {
     if (D.state) return D.state > 0;
@@ -71,17 +86,12 @@ static int dl_ready(void) {
     if (!r) r = vk.vkCreateSampler(V.dev, &si, NULL, &D.ls);
     const uint32_t *code[NPIPE] = {vka_dlss_prep, vka_dlss_easu, vka_dlss_rcas, vka_gsr2_convert, vka_gsr2_activate, vka_gsr2_upscale, vka_dlss_copy};
     size_t size[NPIPE] = {sizeof vka_dlss_prep, sizeof vka_dlss_easu, sizeof vka_dlss_rcas, sizeof vka_gsr2_convert, sizeof vka_gsr2_activate, sizeof vka_gsr2_upscale, sizeof vka_dlss_copy};
-    for (int k = 0; k < NPIPE && !r; k++) {
-        VkShaderModuleCreateInfo mi = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = size[k], .pCode = code[k]}; VkShaderModule m = VK_NULL_HANDLE;
-        r = vk.vkCreateShaderModule(V.dev, &mi, NULL, &m);
-        VkComputePipelineCreateInfo ci = {VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO, .stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = m, .pName = "main"}, .layout = D.lay};
-        if (!r) r = vk.vkCreateComputePipelines(V.dev, VK_NULL_HANDLE, 1, &ci, NULL, &D.p[k]);
-        if (m) vk.vkDestroyShaderModule(V.dev, m, NULL);
-    }
+    for (int k = 0; k < P_SGSR && !r; k++) r = dl_pipe(k, code[k], size[k]);
     if (r) { VRED("DLSS stand-in: pipelines %d: the bilinear blit instead", r); return 0; }
     VkFormatProperties fp; vk.vkGetPhysicalDeviceFormatProperties(V.pd, VK_FORMAT_R16G16B16A16_SFLOAT, &fp);
     if (!(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT) || !(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_SRC_BIT)) { VRED("DLSS stand-in: RGBA16F is no storage image / blit source here: the bilinear blit instead"); return 0; }
     VLOG("DLSS stand-in: FSR 1 and Snapdragon GSR2 3-pass pipelines ready (GSR2: BSD-3-Clause, dm/gfx/vk_android/gsr2/LICENSE)");
+    D.linear = (fp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) != 0;
     D.state = 1; return 1;
 }
 static void wimg_free(void *p) { wimg *w = p; vk.vkDestroyImageView(V.dev, w->view, NULL); vk.vkDestroyImage(V.dev, w->img, NULL); vk.vkFreeMemory(V.dev, w->mem, NULL); free(p); }
@@ -128,6 +138,46 @@ static void dpass(VkCommandBuffer cb, int pipe, const VkImageView in[4], const V
     vka_compute_push_invalidate();
     vka_barrier(cb);
 }
+// A matching RGBA8 dispatch can write the storage view directly. Keep this
+// optional pipeline out of the initialization path for every other upscaler.
+int vka_dlss_sgsr(VkCommandBuffer cb, VkImageView rgb, VkImageView alpha, VkImageView dst, uint32_t w, uint32_t h) {
+    static int failed;
+    if (failed || !dl_ready()) return 0;
+    if (!D.p[P_SGSR] && dl_pipe(P_SGSR, vka_vela_sgsr, sizeof vka_vela_sgsr)) {
+        failed = 1;
+        VRED("SGSR 1: pipeline unavailable, using the guest image");
+        return 0;
+    }
+    VkImageView v[4] = {rgb, alpha};
+    VkSampler sm[4] = {D.ls, D.ls};
+    uint32_t pc[32] = {0};
+    dpass(cb, P_SGSR, v, sm, dst, VK_NULL_HANDLE, pc, w, h);
+    return 1;
+}
+
+// Consume once, only for the matching full RGBA8 upscale. RCAS already reconstructed alpha at the
+// direct output size. SGSR takes alpha from the guest rectangle as in the FSR 4 path.
+int vka_gsr2_output(VkCommandBuffer cb, const vka_img *src, const vka_img *dst, VkImageView alpha, VkImageView out) {
+    if (!D.pair.serial || !alpha || !out || !src->gpu_owned || src->cpu_dirty ||
+        !vka_sr_matches(D.pair, src->serial, vka_replay_frame(), src->gpu_writes, dst->w, dst->h)) return 0;
+    int direct = D.r.w == dst->w && D.r.h == dst->h;
+    if (!direct && D.r.h != 1080) return 0;
+    D.pair.serial = 0;
+    vka_enc_sync();
+    if (direct) {
+        VkImageBlit bl = {{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{0, 0, 0}, {(int32_t)dst->w, (int32_t)dst->h, 1}}};
+        bl.dstSubresource = bl.srcSubresource; bl.dstOffsets[1] = bl.srcOffsets[1];
+        vk.vkCmdBlitImage(cb, D.r.img, VK_IMAGE_LAYOUT_GENERAL, dst->img, VK_IMAGE_LAYOUT_GENERAL, 1, &bl, VK_FILTER_NEAREST);
+        vka_barrier(cb);
+    } else if (!vka_dlss_sgsr(cb, D.r.view, alpha, out, dst->w, dst->h)) return 0;
+    static uint32_t last;
+    if (last != D.r.h) {
+        last = D.r.h;
+        VLOG("GSR 2 output: %ux%u to %ux%u (%s)", D.r.w, D.r.h, dst->w, dst->h, direct ? "direct" : "SGSR 1");
+    }
+    return 1;
+}
+
 static uint32_t fbits(float f) { uint32_t u; memcpy(&u, &f, 4); return u; }
 // A sampled view of im in fmt (the texture's view format: an sRGB texture's view decodes, see vka_dlss_run), else in the image's own view format
 static VkImageView src_view(vka_img *im, uint32_t lv, VkImageAspectFlags asp, VkFormat fmt) {
@@ -154,6 +204,7 @@ static int blit_dst_ok(vka_img *d) {
 int vka_dlss_scale_alpha(VkCommandBuffer cb, VkImageView in, int sx, int sy, int iw, int ih, uint32_t tw, uint32_t th,
                          VkImageView alpha_in, float jx, float jy, int aw, int ah, uint32_t atw, uint32_t ath,
                          vka_img *d, uint32_t dl, int dx, int dy, int ow, int oh, int enc) {
+    D.pair.serial = 0;   // the scaling copy reuses r
     if (!in || !dl_ready() || d->f.kind || !blit_dst_ok(d) || !wimg_get(cb, &D.r, ow, oh)) return 0;
     vka_barrier(cb);
     // enc_pad: the shader's vec2 abase starts on an 8-byte boundary (offset 40), not right after enc (36); without it every alpha constant read one float late
@@ -174,6 +225,8 @@ int vka_dlss_scale(VkCommandBuffer cb, VkImageView in, int sx, int sy, int iw, i
 int vka_dlss_ready(void) { return dl_ready(); }
 
 int vka_dlss_run(VkCommandBuffer cb, const p_dlss *o, int mode, vka_img *s, uint32_t sl, VkFormat sfmt, int sx, int sy, int iw, int ih, vka_img *d, uint32_t dl, int enc, int dx, int dy, int ow, int oh) {
+    D.pair.serial = 0;
+    const int gw = ow, gh = oh;
     if (mode < 2 || mode > 3 || !dl_ready()) return 0;
     if (d->f.kind) { VRED_ONCE("DLSS stand-in: an integer or depth output (VkFormat %d): the bilinear path instead", d->f.vk); return 0; }
     if (!blit_dst_ok(d)) return 0;
@@ -199,6 +252,12 @@ int vka_dlss_run(VkCommandBuffer cb, const p_dlss *o, int mode, vka_img *s, uint
             VRED_ONCE("DLSS stand-in: GSR2 without a valid depth or motion rectangle: FSR 1 instead");
             mode = 2;
         } else {
+            int height = VKA_ENV("DM_VK_GSR2_OUTPUT", 0);
+            if (height && D.linear && !enc && !dx && !dy && !dl && !d->base && !d->lvk &&
+                d->f.vk == VK_FORMAT_R8G8B8A8_UNORM && d->w == (uint32_t)ow && d->h == (uint32_t)oh &&
+                vka_gsr2_promote(height, iw, ih, ow, oh)) {
+                ow = height * 16 / 9; oh = height;
+            }
             int f = 0, g;
             if (!(g = wimg_get(cb, &D.ycc, iw, ih)) || !(g = wimg_get(cb, &D.mdc, iw, ih))) return 0;
             for (int k = 0; k < 2; k++) {
@@ -273,9 +332,11 @@ int vka_dlss_run(VkCommandBuffer cb, const p_dlss *o, int mode, vka_img *s, uint
         _Static_assert(sizeof pr == 128, "push constants");
         VkImageView in[4] = {D.e.view, cv}; VkSampler sm[4] = {D.ns, D.ls}; dpass(cb, P_RCAS, in, sm, D.r.view, VK_NULL_HANDLE, &pr, ow, oh);
     }
-    VkImageBlit bl = {{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{0, 0, 0}, {ow, oh, 1}}, {VK_IMAGE_ASPECT_COLOR_BIT, dl, 0, 1}, {{dx, dy, 0}, {dx + ow, dy + oh, 1}}};
-    vk.vkCmdBlitImage(cb, D.r.img, VK_IMAGE_LAYOUT_GENERAL, d->img, VK_IMAGE_LAYOUT_GENERAL, 1, &bl, VK_FILTER_NEAREST);
+    VkImageBlit bl = {{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{0, 0, 0}, {ow, oh, 1}}, {VK_IMAGE_ASPECT_COLOR_BIT, dl, 0, 1}, {{dx, dy, 0}, {dx + gw, dy + gh, 1}}};
+    vk.vkCmdBlitImage(cb, D.r.img, VK_IMAGE_LAYOUT_GENERAL, d->img, VK_IMAGE_LAYOUT_GENERAL, 1, &bl, ow == gw ? VK_FILTER_NEAREST : VK_FILTER_LINEAR);
     vka_barrier(cb);
+    vka_img_written(d);
+    if (ow != gw) D.pair = (vka_sr_pair){d->serial, vka_replay_frame(), d->gpu_writes};
     D.lmode = mode; D.n++;
     if (D.n == 1 || (!(D.n & (D.n - 1)) && D.n <= 4096) || D.n % 18000 == 0)
         VLOG("DLSS stand-in (%s): %dx%d → %dx%d, reset %u, jitter %.3f %.3f (%llu evaluations)", how, iw, ih, ow, oh, o->reset, o->jitter[0], o->jitter[1], (unsigned long long)D.n);

@@ -382,6 +382,27 @@ final class GameSettings {
         } else if (Prefs.dlssGame(id)) {   // a game on the DLSS stand-in (game.tsv dlss_standin): its Upscaler is the stand-in (GSR2's sliders under GSR 2, the sharpness under FSR 1)
             int dm = GameUpscaler.dlssMode(a, id);
             picture.add(track(recRows, Recommend.UPSCALER, new Ui.Setting(a, "🔍", Tx.s(R.string.common_game_upscaler), v -> dlssMode(a, g, again)).value(shortName(VelaNpu.dlssModes()[dm])).chevron(a)));
+            if (dm == DlssTune.MODE_GSR2 && prof != null && Profile.PHONE.equals(prof.window)) {
+                String choice = Prefs.startWindow(a, id);
+                android.graphics.Rect bounds = a.getWindowManager().getCurrentWindowMetrics().getBounds();
+                int width = bounds.width(), height = bounds.height();
+                if (prof.gsr2Output(choice, width, height, 1080) != 0) {
+                    String label = Tx.s(R.string.common_resolution) + " · " + shortName(VelaNpu.dlssModes()[dm]);
+                    String fullHd = Tx.s(Profile.PHONE.equals(choice) ? R.string.game_fsr4_sgsr : R.string.game_gsr2_direct_1080p);
+                    String[] levels = prof.gsr2Output(choice, width, height, 1440) != 0
+                            ? new String[] {fullHd, Tx.s(R.string.game_phone_1440p_2560x1440)}
+                            : new String[] {fullHd};
+                    int output = prof.gsr2Output(choice, width, height, Prefs.gsr2Output(a, id, choice));
+                    int index = output == 1440 ? 1 : 0;
+                    String original = Tx.s(R.string.game_original);
+                    picture.add(new Ui.Setting(a, "📐", label, v -> choose(a, label, levels, original, output != 0, index,
+                            pick -> Prefs.gsr2Output(a, id, choice, pick == null ? 0 : pick == 0 ? 1080 : 1440), again))
+                            .value(output == 0 ? original : levels[index]).chevron(a).sub());
+                }
+            }
+            if (dm == DlssTune.MODE_FSR4 && prof != null && prof.phoneQuality(Prefs.startWindow(a, id)))
+                picture.add(new Ui.Setting(a, "✨", Tx.s(R.string.game_fsr4_sgsr), null)
+                        .toggle(a, Prefs.gameOption(a, id, Profile.FSR4_SGSR), (b, on) -> Prefs.gameOption(a, id, Profile.FSR4_SGSR, on)).sub());
             if (DlssTune.showsClarity(dm))
                 picture.add(new Ui.Setting(a, "🌀", Tx.s(R.string.game_motion_clarity), v -> clarity(a, g, again)).value(dflt(GameUpscaler.ownClarity(a, id), DlssTune.clarityName(GameUpscaler.clarity(a, id)))).chevron(a).sub());
             if (DlssTune.showsSharp(dm))
@@ -803,7 +824,7 @@ final class GameSettings {
     static String windowLabel(MainActivity a, String id) {
         String w = Prefs.gameWindow(a, id);
         Profile p = Profile.of(id);
-        if (p != null && p.modeOf(w) >= 0) return p.modeLabel(p.modeOf(w));   // the two-choice form (Profile.modes): Docked or Handheld
+        if (p != null && p.modeOf(w) >= 0) return p.modeLabel(p.modeOf(w));   // the mode picker (Profile.modes)
         return windowChoiceLabel(p, w);
     }
 
@@ -1001,8 +1022,8 @@ final class GameSettings {
     private static void resolution(MainActivity a, Game g, Runnable done) {
         Profile mp = Profile.of(g.titleId);
         String[] modes = mp != null ? mp.modes() : null;
-        if (modes != null) {   // a game with one docked and one handheld row (Profile.modes): those two choices only, as Display shows its two
-            new PadFocus.Builder(a).setTitle(windowTitle(g) + " · " + g.name).setSingleChoiceItems(new String[] {mp.modeLabel(0), mp.modeLabel(1)},
+        if (modes != null) {   // the same modes as the in-game panel
+            new PadFocus.Builder(a).setTitle(windowTitle(g) + " · " + g.name).setSingleChoiceItems(mp.modeLabels(),
                     mp.modeOf(Prefs.gameWindow(a, g.titleId)), (x, w) -> {
                 Prefs.gameWindow(a, g.titleId, modes[w]);
                 keepAdvanced(a, g);

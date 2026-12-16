@@ -664,6 +664,7 @@ DM_VK_FSR3_OUT_W	developer	Graphics			text			both
 DM_VK_FSR3_RESET	developer	Diagnostics			text			both							
 DM_VK_FSR3_SHARP	developer	Graphics			text			both							
 DM_VK_FSR3_WAVE	developer	Diagnostics			text		1 (quad shuffles) with Turnip, 0 with other drivers	both							
+DM_VK_FSR4_SGSR	internal	Graphics			text			both						selected in the supported game settings	
 DM_VK_FSR_SHARP	developer	Graphics			text			both							
 DM_VK_GATE_EVENT	developer	Graphics			text			both							
 DM_VK_GFX_CACHE_MAX	developer	Memory			text			both							
@@ -693,6 +694,7 @@ DM_VK_GSR2_KFOV	developer	Diagnostics			text			both
 DM_VK_GSR2_MINLERP	developer	Diagnostics			text			both							
 DM_VK_GSR2_MV	developer	Diagnostics			text			both							
 DM_VK_GSR2_MVNEAR	developer	Diagnostics			text			both							
+DM_VK_GSR2_OUTPUT	internal	Graphics			text			both						selected in the supported game settings	
 DM_VK_GSR2_SFCAP	developer	Diagnostics			text			both							
 DM_VK_GSR2_TUNE	developer	Diagnostics			text			both							
 DM_VK_GSR2_VK	developer	Diagnostics			text			both							

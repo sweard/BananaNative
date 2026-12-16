@@ -139,6 +139,31 @@ public final class LauncherJvmTest {
                 && mtf.resolutionEnv("original").equals(List.of("DM_GRAPHICS_SCALE=1", "DM_OPMODE=1")), "the larger rows pass no size: " + mtf.resolutionEnv("1280x720"));
         check(java.util.Arrays.equals(mtf.resolutionLive("960x540"), new int[] {2, 0, 960, 540}) && java.util.Arrays.equals(mtf.resolutionLive("1280x720"), new int[] {2, 0, 0, 0}),
                 "live 540p: " + java.util.Arrays.toString(mtf.resolutionLive("960x540")));
+        Profile phone = Profile.parse("0400E95004038001\tX\t0\tx\t\t\t\t\t\tscale:1536x864=1/console,1280x720=0/handheld\t\t\tphone").get(0);
+        check(java.util.Arrays.equals(phone.modes(), new String[] {"1536x864", "1280x720", "phone"})
+                && phone.modeOf("phone") == 2 && phone.modeLabels()[2].equals("Phone optimized"), "phone mode in both pickers");
+        check(phone.phoneQuality("phone") && !phone.phoneQuality("1280x720") && !phone.phoneQuality("1536x864")
+                && phone.resolutionEnv("phone", 3168, 1440, true).contains("DM_VK_FSR4_SGSR=1")
+                && !phone.resolutionEnv("1280x720", 3168, 1440, true).contains("DM_VK_FSR4_SGSR=1")
+                && !phone.resolutionEnv("1536x864", 3168, 1440, true).contains("DM_VK_FSR4_SGSR=1"), "FSR 4 quality is opt-in for phone mode only");
+        check(phone.gsr2Output("phone", 3168, 1440, 0) == 0 && phone.gsr2Output("phone", 1440, 3168, 1440) == 1440
+                && phone.gsr2Output("phone", 3168, 1440, 1080) == 1080 && phone.gsr2Output("phone", 2400, 1080, 1080) == 0
+                && phone.gsr2Output("phone", 2600, 1200, 1440) == 0 && phone.gsr2Output("phone", 2600, 1200, 1080) == 1080
+                && phone.gsr2Output("1280x720", 3168, 1440, 1440) == 0 && phone.gsr2Output("1536x864", 3168, 1440, 1080) == 0,
+                "GSR 2 output follows the phone window and leaves Docked unchanged");
+        check(phone.gsr2Output("1280x720", 3168, 1440, 0) == 0 && phone.gsr2Output("1280x720", 3168, 1440, 1080) == 1080
+                && phone.gsr2Output("1280x720", 1080, 1920, 1080) == 1080 && phone.gsr2Output("1280x720", 0, 0, 1080) == 1080
+                && mtf.gsr2Output("1280x720", 3168, 1440, 1080) == 0, "only the fixed Handheld window opts into direct 1080p");
+        check(!phone.resolutionLive() && phone.resolutionLive("phone") == null, "the display table is read at load");
+        check(phone.resolutionEnv("phone", 3168, 1440).equals(List.of("DM_GRAPHICS_SCALE=1", "DM_OPMODE=1", "DM_WINDOW_SIZE=2560x1440"))
+                && phone.resolutionEnv("1536x864", 3168, 1440).equals(List.of("DM_GRAPHICS_SCALE=1", "DM_OPMODE=1")), "mode-specific window");
+        List<String> handheld = List.of("DM_GRAPHICS_SCALE=0", "DM_OPMODE=0", "DM_WINDOW_SIZE=1920x1080");
+        check(phone.resolutionEnv("1280x720", 1440, 3168).equals(handheld)
+                && phone.resolutionEnv("1280x720", 3840, 2160).equals(handheld)
+                && phone.resolutionEnv("1280x720", 0, 0).equals(handheld), "handheld window matches its fixed crop");
+        check(phone.resolutionEnv("phone", 2400, 1080).contains("DM_WINDOW_SIZE=1920x1080")
+                && phone.resolutionEnv("phone", 2400, 1600).contains("DM_WINDOW_SIZE=2400x1350")
+                && phone.resolutionEnv("phone", 7680, 4320).contains("DM_WINDOW_SIZE=3840x2160"), "fit the game picture to the window");
         // The two-choice form (Profile.modes): one console row and one handheld row, both sizes, give Docked and Handheld; any other set of rows keeps the phone sizes
         Profile fe = Profile.parse("04007EF01F8AE000\tF\t0\tx\t\t\t\t\t\tscale:2048x1152=1/console,1920x1080=0/handheld").get(0);
         check(java.util.Arrays.equals(fe.modes(), new String[] {"2048x1152", "1920x1080"}) && fe.modeLabel(0).equals("Docked (1152p)") && fe.modeLabel(1).equals("Handheld (1080p)"),

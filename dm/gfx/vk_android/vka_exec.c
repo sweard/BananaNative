@@ -22,6 +22,7 @@
 #include <string.h>
 #include "vka_tstick.h"
 #include "vka_oq_count.h"
+#include "vka_fsr4_sgsr.h"
 
 typedef struct { uint64_t serial; p_set_rt rt; int has_rt; p_scissor sc; int has_sc; int64_t copy_stride, copy_img_stride; int rc_skip; vka_dstate d; } qstate;   // what a queue keeps between submissions (d: the draw state, vka_draw.c)
 static qstate S;
@@ -39,6 +40,7 @@ static unsigned sub_slots(void) {   // DM_VK_SUB_SLOTS (restart): read once, at 
     return v;
 }
 static int g_chunk_draws = -1, g_nx; static uint64_t g_chunk_d0;   // chunk(): draws a part, parts this submission, draws at its part's start
+static uint64_t sr_next_frame;   // a matching FSR 4 + SGSR 1 dispatch predicts a pre-pass fence on the next frame
 static VkCommandPool g_pool;
 static VkCommandBuffer g_cb;   // the submission being recorded (NULL without a device)
 static uint64_t g_cur_fence;   // the replay's reserved fence, or 0 when reserved at commit
@@ -110,6 +112,8 @@ extern uint64_t vka_n_rp, vka_n_bar, vka_n_sbar; static uint64_t g_n_ub, g_n_sub
 static _Atomic uint64_t g_fstart[64], g_fstart_f[64];   // when the replay began recording each frame's first submission (its number mod 64): the adaptive floor's spans
 static uint64_t g_job_frame; static int g_job_frame_set;   // the frame of the submission the worker replays (vka_exec_sub_frame)
 void vka_exec_sub_frame(uint64_t f) { g_job_frame = f; g_job_frame_set = 1; }
+// The game may advance g_frame while the worker is recording a submitted frame.
+uint64_t vka_replay_frame(void) { return g_job_frame_set ? g_job_frame : g_frame; }
 uint64_t vka_frame_start_ns(uint64_t f) { unsigned k = f % 64; return atomic_load(&g_fstart_f[k]) == f ? atomic_load(&g_fstart[k]) : 0; }   // now_ns; 0 = not known (vka_perf.c)
 // The skipped-work warning (vka_skipwarn.h, DM_VK_SKIP_WARN): once per run, when the replay skipped over the threshold's share of the draws and dispatches in two windows of
 // VKS_WINDOW frames in a row for causes of the device (refused pipelines and shaders, a missing feature) or shaders missing from the pack, the [RED] line below and
@@ -780,7 +784,11 @@ void vka_rp_sub_begin(void) {
                  vka_barrier(g_cb); }   // the re-uploads of CPU-written textures before the submission's draws read them
     vka_draw_sub_begin(g_cb, k);
     { void vka_pso_pause(int on); vka_pso_pause(0); }   // the game submits: resumed (mtl_drain paused the pipeline threads)
-    g_chunk_draws = VKA_ENV("DM_VK_CHUNK", 600);   // live: from the next submission
+    // Start the GPU earlier so less of the scene is outstanding at the synchronous HTP fence.
+    // Separate cache sites keep an explicit live override (including zero) in both paths.
+    if (sr_next_frame && sr_next_frame == vka_replay_frame() && VKA_ENV("DM_VK_FSR4_SGSR", 0) && VKA_ENV("DM_VK_DLSS", 3) == 5)
+        g_chunk_draws = VKA_ENV("DM_VK_CHUNK", 128);
+    else g_chunk_draws = VKA_ENV("DM_VK_CHUNK", 600);
     g_nx = 0; g_chunk_d0 = g_stat_draws;
     g_t_begin += now_ns() - tb0;
 }
@@ -935,6 +943,8 @@ static void chunk(void) {
     vka_draw_cb_switch(g_cb); vka_gp_part(g_cb);
     vka_crumb(g_cb, CR_PART_BEGIN, 0);
     g_chunk_d0 = g_stat_draws; g_n_chunks++;
+    // Leave capacity for mandatory splits (notably vela_flush) on long submissions.
+    if (g_nx == NCHUNK / 2 && g_chunk_draws == 128) g_chunk_draws = VKA_ENV("DM_VK_CHUNK", 600);
 }
 void vka_part_split(void) { if (g_cb) chunk(); }   // the work recorded so far goes to the GPU as a part of its own (vka_draw.c rp_begin, DM_VK_IND_PEEK=4); no pass may be open
 // DM_VK_CHUNK_PASS=n (live; default 600, 0 = off): a pass that has had n draws in the part in progress is also ended there and the part submitted; the next draw opens it again over the
@@ -1589,6 +1599,22 @@ static VelaImage vela_input(vka_img *im, VkFormat fmt, VkImageAspectFlags aspect
     return (VelaImage){im->img, view, fmt, im->aspect, w, h};
 }
 
+static vka_sr_pair sr_pair;
+static VkImageView sr_rgb;
+
+int vka_fsr4_sgsr(VkCommandBuffer cb, const vka_img *src, VkImageView alpha, VkImageView dst, uint32_t w, uint32_t h) {
+    if (!sr_rgb || !alpha || !dst || !src->gpu_owned || src->cpu_dirty ||
+        !vka_sr_matches(sr_pair, src->serial, vka_replay_frame(), src->gpu_writes, w, h)) return 0;
+    VkImageView rgb = sr_rgb;
+    sr_rgb = VK_NULL_HANDLE;
+    vka_enc_sync();
+    if (!vka_dlss_sgsr(cb, rgb, alpha, dst, w, h)) return 0;
+    sr_next_frame = sr_pair.frame + 1;
+    static unsigned count;
+    if (!(count++ % 120)) VLOG("FSR 4 + SGSR 1: 1920x1080 -> %ux%u, guest %ux%u, chunk %d", w, h, src->w, src->h, g_chunk_draws);
+    return 1;
+}
+
 static int vela_dlss(const p_dlss *o, vka_img *src, VkFormat fmt, vka_img *dst, int enc,
                      int iw, int ih, int ow, int oh, int dx, int dy, uint32_t dl) {
     static uint64_t failed_size, logged_size;
@@ -1598,7 +1624,11 @@ static int vela_dlss(const p_dlss *o, vka_img *src, VkFormat fmt, vka_img *dst, 
         iw > ow || ih > oh || o->base[DLSS_COLOR][0] || o->base[DLSS_COLOR][1] ||
         o->base[DLSS_DEPTH][0] || o->base[DLSS_DEPTH][1] || o->base[DLSS_MOTION][0] || o->base[DLSS_MOTION][1] ||
         !o->tex[DLSS_DEPTH] || !o->tex[DLSS_MOTION]) return 0;
-    VelaScene scene = {.target = {(uint32_t)ow,(uint32_t)oh}, .frame = g_frame, .exposure = o->pre_exposure, .reset = o->reset};
+    int promote = VKA_ENV("DM_VK_FSR4_SGSR", 0) && !enc && !dx && !dy && !dl && !dst->base && !dst->lvk &&
+                  ow == dst->w && oh == dst->h && dst->f.vk == VK_FORMAT_R8G8B8A8_UNORM &&
+                  vka_fsr4_promote(iw, ih, ow, oh);
+    int tw = promote ? 1920 : ow, th = promote ? 1080 : oh;
+    VelaScene scene = {.target = {(uint32_t)tw,(uint32_t)th}, .frame = promote ? vka_replay_frame() : g_frame, .exposure = o->pre_exposure, .reset = o->reset};
     scene.color = vela_input(src, fmt, VK_IMAGE_ASPECT_COLOR_BIT, iw, ih);
     scene.depth = vela_input(vka_tex_get(o->tex[DLSS_DEPTH], g_cb), 0, VK_IMAGE_ASPECT_DEPTH_BIT, iw, ih);
     scene.motion = vela_input(vka_tex_get(o->tex[DLSS_MOTION], g_cb), 0, VK_IMAGE_ASPECT_COLOR_BIT, iw, ih);
@@ -1610,6 +1640,9 @@ static int vela_dlss(const p_dlss *o, vka_img *src, VkFormat fmt, vka_img *dst, 
     vka_barrier(g_cb);
     vka_enc_sync();
     VkImageView result; double htp_ms;
+    sr_rgb = VK_NULL_HANDLE;
+    if (vka_gp_active) vka_gp_mark(g_cb, "vela-start", 0);
+    uint64_t begin = vka_gp_active ? now_ns() : 0;
     if (!api->upscale(&scene, &g_cb, vela_flush, &result, &htp_ms)) {
         failed_size = size;
         VRED("FSR 4 HTP failed; using FSR 3.1");
@@ -1619,9 +1652,22 @@ static int vela_dlss(const p_dlss *o, vka_img *src, VkFormat fmt, vka_img *dst, 
     static unsigned count;
     int report = !(count++ % 120) || logged_size != size;
     logged_size = size;
-    if (report) VLOG("FSR 4 HTP: %dx%d to %dx%d, graph %.2f ms", iw, ih, ow, oh, htp_ms);
-    return vka_dlss_scale_alpha(g_cb, result, 0, 0, ow, oh, ow, oh, scene.color.view, o->jitter[0], o->jitter[1],
-                                iw, ih, iw, ih, dst, dl, dx, dy, ow, oh, enc);
+    if (report) VLOG("FSR 4 HTP: %dx%d to %dx%d, graph %.2f ms", iw, ih, tw, th, htp_ms);
+    if (begin) {
+        double wall = (now_ns() - begin) / 1e6;
+        VLOG("FSR 4 profile: frame %llu, bridge %.2f ms, HTP %.2f ms, other %.2f ms (includes GPU wait)",
+             (unsigned long long)vka_replay_frame(), wall, htp_ms, wall - htp_ms);
+        vka_gp_mark(g_cb, "vela-post", 0);
+    }
+    // Always populate the guest rectangle, even if this frame has no matching NDSR dispatch.
+    if (!vka_dlss_scale_alpha(g_cb, result, 0, 0, tw, th, tw, th, scene.color.view, o->jitter[0], o->jitter[1],
+                              iw, ih, iw, ih, dst, dl, dx, dy, ow, oh, enc)) return 0;
+    vka_img_written(dst);
+    if (promote) {
+        sr_pair = (vka_sr_pair){dst->serial, scene.frame, dst->gpu_writes};
+        sr_rgb = result;
+    }
+    return 1;
 }
 
 // NVN2's DLSS (OP_DLSS, hle_nvn.c "NVN2's DLSS"): the network has no Vulkan counterpart, so the replay writes the output texture itself, so the game's post chain reads a
@@ -1675,7 +1721,7 @@ static void dlss_eval(const p_dlss *o) {
     }
     if (vka_fgmv_wanted()) vka_fgmv_op(g_cb, o);   // the motion-vector frame generator's op pass (any mode), with the whole op record (vka_fgmv.c)
     if (mode == 5) {
-        if (vela_dlss(o, s, sfmt, d, enc, iw, ih, ow, oh, dx, dy, dl)) { vka_img_written(d); g_stat_ops++; return; }
+        if (vela_dlss(o, s, sfmt, d, enc, iw, ih, ow, oh, dx, dy, dl)) { g_stat_ops++; return; }
         VRED_ONCE("FSR 4 NPU unavailable for this evaluation; using FSR 3.1");
         mode = 4;
     }
@@ -1690,7 +1736,7 @@ static void dlss_eval(const p_dlss *o) {
             vka_img_written(d); g_stat_ops++; return; }
         mode = 2;
     }
-    if (mode >= 2 && vka_dlss_run(g_cb, o, mode, s, sl, sfmt, sx, sy, iw, ih, d, dl, enc, dx, dy, ow, oh)) { vka_img_written(d); g_stat_ops++; return; }
+    if (mode >= 2 && vka_dlss_run(g_cb, o, mode, s, sl, sfmt, sx, sy, iw, ih, d, dl, enc, dx, dy, ow, oh)) { g_stat_ops++; return; }
     if (in_srgb != enc) {   // the bilinear scale through the decoding view, encoded for an sRGB output: a blit would carry one texture's encoding into the other
         VkImageView v = (s->usage & VK_IMAGE_USAGE_SAMPLED_BIT) && s->samples == 1 && !s->f.kind ? vka_view(s, sfmt ? sfmt : s->f.view, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_COLOR_BIT, sl, 1, 0, 1, NULL) : VK_NULL_HANDLE;
         uint32_t tw = s->w >> sl ? s->w >> sl : 1, th = s->h >> sl ? s->h >> sl : 1;
@@ -1772,8 +1818,8 @@ static void rcl_op(uint32_t op, const void *a) {   // after the op ran
         char x[200], y[200]; rcl_side(x, sizeof x, rc->addr); rcl_side(y, sizeof y, rc->addr + 16);
         g_rcl--; VLOG("rc cond: frame %llu sub %llu %s: %s | %s -> %s", (unsigned long long)g_frame, (unsigned long long)g_n_sub, rc->mode ? "draw if not equal" : "draw if equal", x, y, S.rc_skip ? "SKIP" : "draw");
         g_rcb.on = 1; g_rcb.skip = S.rc_skip; break; }
-    case OP_DRAW: case OP_DRAW_IDX: if (g_rcb.on) { if (g_rcb.nd < 3) rcl_key(S.d.bst[NVN_SHADER_STAGE_FRAGMENT] ? S.d.bst[NVN_SHADER_STAGE_FRAGMENT] : S.d.bst[0] ? S.d.bst[0] : S.d.bst[7], &g_rcb.k[g_rcb.nd]); g_rcb.nd++; } break;
-    case OP_DISPATCH: if (g_rcb.on) { if (g_rcb.nd + g_rcb.nx < 3) rcl_key(S.d.cprog, &g_rcb.k[g_rcb.nd + g_rcb.nx]); g_rcb.nx++; } break;
+    case OP_DRAW: case OP_DRAW_IDX: if (g_rcb.on) { if (g_rcb.nd < 3) rcl_key(vka_bound_program(&S.d, S.d.bst[NVN_SHADER_STAGE_FRAGMENT] ? NVN_SHADER_STAGE_FRAGMENT : S.d.bst[0] ? 0 : 7), &g_rcb.k[g_rcb.nd]); g_rcb.nd++; } break;
+    case OP_DISPATCH: if (g_rcb.on) { if (g_rcb.nd + g_rcb.nx < 3) rcl_key(vka_bound_program(&S.d, 5), &g_rcb.k[g_rcb.nd + g_rcb.nx]); g_rcb.nx++; } break;
     case OP_CLEAR_COLOR: if (g_rcb.on) { const p_clear_color *c = a; g_rcb.nc++; rcl_clear_note("color", S.has_rt && c->index >= 0 && c->index < 8 && c->index < S.rt.n ? S.rt.color[c->index] : NULL); } break;
     case OP_CLEAR_DS: if (g_rcb.on) { g_rcb.nc++; rcl_clear_note("depth", S.has_rt ? S.rt.depth : NULL); } break;
     case OP_CLEAR_TEX: if (g_rcb.on) { const p_clear_tex *c = a; g_rcb.nc++; rcl_clear_note("tex", c->tex); } break;
@@ -2054,7 +2100,7 @@ static int memu_walk(const uint8_t *p, int phase) {
                 if (phase < 0) return 1;
                 if (!vka_memu_batch(phase, &g_memu_st, d, p, n, bars)) { stop = MEMU_STOP_HOIST; break; }
                 n++; } }
-        else if (h.op != OP_DRAW_IDX && phase >= 0) vka_state_op(&g_memu_st, h.op, a);
+        else if (h.op != OP_DRAW_IDX && phase >= 0) vka_state_op(&g_memu_st, h.op, a, h.size);
         p += h.size;
     }
     if (phase == MEMU_ADD && n && stop >= 0) g_memu_stop[stop]++;
@@ -2122,7 +2168,7 @@ static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk ho
                          if (vka_memu_on()) { vka_memu_bar_met(bar_kept); if (!bar_kept) g_memu_cover = 0; }   // (the batch's entries past a barrier not taken in the pass go: vka_memu_draw.inc)
                          break;
         case OP_CLEAR_COLOR: case OP_CLEAR_DS: break;   // the pass is ended by the next draw over other targets, or the clear (vka_rp_clear)
-        default: if (g_cb && !vka_state_op(&S.d, h.op, a)) vka_rp_end(); else if (!g_cb) vka_state_op(&S.d, h.op, a); break;
+        default: if (g_cb && !vka_state_op(&S.d, h.op, a, h.size)) vka_rp_end(); else if (!g_cb) vka_state_op(&S.d, h.op, a, h.size); break;
         }
         switch (h.op) {
         case OP_END: return 0;

@@ -204,7 +204,20 @@ typedef struct { int32_t size; } p_patch_size;
 typedef struct { int32_t on; float lo, hi; } p_depth_bounds;   // SetDepthBounds: the enable and the bounds as the game passed them (clamped and checked at replay, nvn_dbnd.h)
 typedef struct { int32_t on; } p_depth_clamp;   // SetDepthClamp: depth outside [near, far] is clamped instead of clipped (Metal's depth clip mode)
 typedef struct { int32_t first, n; uint8_t sw[16][4]; } p_vp_swizzle;   // SetViewportSwizzles: per viewport the source of clip x, y, z, w (NVNviewportSwizzle) XOR the identity (0, 2, 4, 6), so 0 = unchanged
-typedef struct { const prog_t *prog; int32_t stages; } p_bind_program;
+typedef struct { const prog_t *prog; int32_t stages; uint32_t saved_stages; } p_bind_program;
+// NVN2 bind records own the stage descriptors. Only the active prefix of sd is recorded.
+// The control points into the host's immutable shader-control table, never the guest.
+#define NVN_SAVED_PROGRAM MAGIC('S','P','R','G')
+typedef struct { p_bind_program bind; uint64_t serial; NVNshaderData sd[6]; } p_bind_saved;
+static inline int nvn_saved_program(const p_bind_program *b, size_t bytes, prog_t *p) {
+    if (bytes < sizeof *b) return 0;
+    unsigned n = b->saved_stages;
+    if (!n || n > 6 || bytes != offsetof(p_bind_saved, sd) + n * sizeof(NVNshaderData)) return 0;
+    const p_bind_saved *s = (const p_bind_saved *)b;
+    p->magic = NVN_SAVED_PROGRAM; p->serial = s->serial; p->nstage = n;
+    memcpy(p->sd, s->sd, n * sizeof *s->sd);
+    return 1;
+}
 // kind: 0 blend 1 color 2 chmask 3 ms 4 poly 5 ds. Recorded with the state object's own bytes only (hle_nvn.c bind_state): 16 bytes with the header for color, channel mask and polygon state,
 // 24 for blend, multisample and depth-stencil, instead of 40 for all. Readers take that kind's size from bytes. Games size display-list heaps by GetCommandMemoryUsed: Super Mario Odyssey's
 // "DisplayList" GPU heap (62 MB, a bump allocator, main+0x5e8280) filled while a kingdom loaded with 40-byte state binds (39% of its bytes), and every display list after that got no memory

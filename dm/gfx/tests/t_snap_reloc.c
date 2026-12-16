@@ -55,6 +55,20 @@ int main(void) {
     // Records without snapshots are left alone
     sz = rec(src, OP_DRAW, sizeof(p_draw), 0); memcpy(dst, src, sz);
     CHECK(nvn_snap_relocate(dst, src, sz, (uint64_t)(uintptr_t)dst) == 0 && !memcmp(dst, src, sz), "DRAW: unchanged");
+    // A copied NVN2 binding keeps the shader descriptors that were recorded, including when the API object is set again.
+    const size_t bind_size = offsetof(p_bind_saved, sd) + sizeof(NVNshaderData);
+    prog_t live = { .serial = 10, .nstage = 1 }, saved = {0};
+    sz = rec(src, OP_BIND_PROGRAM, bind_size, 0);
+    p_bind_saved *bind = (p_bind_saved *)(src + 8);
+    bind->bind = (p_bind_program){&live, 1, 1};
+    bind->serial = live.serial;
+    bind->sd[0].data = 1234;
+    memcpy(dst, src, sz);
+    live.serial++; bind->sd[0].data = 5678;
+    const p_bind_program *copy = (const p_bind_program *)(dst + 8);
+    CHECK(nvn_saved_program(copy, bind_size, &saved) && saved.magic == NVN_SAVED_PROGRAM
+          && saved.serial == 10 && saved.nstage == 1 && saved.sd[0].data == 1234, "copied program descriptors");
+    CHECK(!nvn_saved_program(copy, sizeof *copy, &saved), "legacy size has no saved descriptors");
     printf("t_snap_reloc: %d checks, %d failed\n", checks, failed);
     return failed != 0;
 }

@@ -616,6 +616,14 @@ The replay on Metal (`dm/gfx/nvn/nvn_mtl.m`) and the Vulkan and OpenGL layers. E
 - **Found on:** [Breath of the Wild](../../dm/games/01007EF00011E000/README.md#found-on-this-game) 1.6.0 on an AYN Thor Pro (Adreno 740), Turnip Gen8 v39 and Mr. Purple T30 (Peanuts Native issue #170 of Peanuts Native). Every log of the game in that tracker (issues #17, #25, #125 and #145, Peanuts Native 0.1.0 to 0.1.4) has `a pass samples the texture it renders (serial 258 level 1) through levels 0+6: sampled through the levels below it`, and Tears of the Kingdom's (#157) the same line.
 
 
+### Repeated sampled view lookups for single-level attachments
+
+- **Symptom:** Draws that sample a render target repeatedly resolve its texture ID and image view under the texture lock.
+- **Cause** — The recording thread excluded every current attachment from its sampled view memo. A multi-level attachment can need a different view for each sampler or attached mip level. On an image with just one level, `fb_view_levels` always leaves the view unchanged.
+- **Fix** — In `vka_tex.c`, record whether a sampled image has one level while holding the image. Allow that view to be stored and reused across attachment changes. Sparse tracked images and multi-level images retain the attachment check. Registration versions, image generation, submission fences and storage access rules still apply. The pass hazard checks continue to identify the attachment even when its view can be reused.
+- **Check** — `dm/tools/tests/test_vka_fb_pinned_level.py` checks sampler pinning, view reuse, invalidation and color and depth attachment detection.
+- **Found on** — [Xenoblade Chronicles 2](../../dm/games/0400E95004038001/README.md#found-on-this-game), in the first Torna battle.
+
 ### Lower-left window origin
 
 - **Symptom:** text a game renders into textures for the title and the menus comes out upside down, while the scene looks right.
@@ -2091,12 +2099,40 @@ The slot is freed by the waiter when the compile finished in time, else by the c
 - **Fix:** the profile, not the host: such a key leaves `skip_layers`. Before a key goes in, check it in more than the places it was found (a live A/B: `nxctl.sh env DM_VK_SKIP_FS=` and back, screenshots of the same view; one key at a time).
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md#found-on-this-game): `5684f5e658eda176` (2026-11-16).
 
+### Monolith display table and scene size
+
+- **Symptom:** a window larger than the phone display consumes memory even when the active picture is smaller. Reducing only the allocation leaves the game cropping outside the image. Reducing the active dimensions as well lowers the scene resolution.
+- **Cause:** the game uses its display table for both the crop and the base dimensions of the scene and temporal upscaler. The half-size preset verifies the temporal target against the output dimensions before it draws.
+- **Fix:** at startup the Android launcher sets `DM_WINDOW_SIZE` to the 1920×1080 crop for Handheld. For Phone it fits a 16:9 rectangle within the current landscape window, bounded by the handheld crop and maximum window. The loader checks the main build and original display table before making any changes. Handheld keeps its crop. Phone sets the active dimensions to the window and keeps the original console reference for scene scale rounding, temporal sizing and the half-size comparison. All instruction sites must match before the loader changes the image. Docked uses the original table and code.
+- **Found on:** [Xenoblade Chronicles 2 – Nintendo Switch 2 Edition](../../dm/games/0400E95004038001/README.md#resolution-on-the-test-phone).
+
+### NDSR crops the scene in a larger output image
+
+- **Symptom:** the HUD fits the screen but the 3D scene appears zoomed into a corner. Running the network with `DM_VK_NDSR=0` restores the scene.
+- **Cause:** the spatial replacements scaled to the entire storage image even when the game dispatched work for only a subregion and sampled that subregion later.
+- **Fix:** `vka_ndsr_coverage.h` bounds the number of texels a direct dispatch can write by counting SPIR-V image stores at module load. Loops, stores in helpers and indirect dispatches have no such bound here. When the bound falls short, the reviewed NVN2 networks clamp output coordinates to the inclusive maximum in compute push constants `c24[1].zw` and add `c24[1].xy`. Check the corresponding input rectangle in `c24[0]`, both origins, storage bounds, store count and workgroup grid. Use the active width and height for the blit or spatial filter, including its intermediate image. Keep the original dispatch for an unrecognized partial layout.
+- **Found on:** [Xenoblade Chronicles 2 – Nintendo Switch 2 Edition](../../dm/games/0400E95004038001/README.md#found-on-this-game).
+
 ### The DLSS network resized
 
 - **Symptom:** `[RED] NVN unimplemented function called: nvnDlssNetworkResize (x0=… x1=0x300 x2=0x1b0)` at the title.
 - **Cause:** NVN2 lets a game resize a DLSS network instead of making a new one. The replay takes each evaluation's sizes from its parameters and textures, so the network keeps nothing of it.
 - **Fix:** `nvnDlssNetworkResize` succeeds, logging the first size (`hle_nvn.c`).
 - **Found on:** [Star Fox](../../dm/games/0400E88025B1A000/README.md): 768x432, once; its evaluations run 768x432 to 768x432.
+
+### FSR 4 followed by an RGBA8 spatial upscale
+
+- **Symptom:** A second enlargement uses a linear blit even with SGSR 1 selected. Reconstructing at the full window size instead can exceed the frame budget.
+- **Cause:** The temporal output is smaller than the window. The existing SGSR 1 dispatch writes B10G11R11, while this path needs RGBA8 with the guest alpha intact.
+- **Fix:** The optional `DM_VK_FSR4_SGSR` path reconstructs at 1080p on the single Performance graph. It still fills the temporal image. A matching full-frame RGBA8 dispatch samples RGB from Vela and alpha from that image, then writes the destination directly. Check the image serial, frame and write count before using the borrowed result. Another evaluation invalidates it. If the pair does not match or the optional pipeline fails, the ordinary blit still has its input. With `DM_VK_GPUPROF`, compare the bridge wall time with the HTP interval to account for the pre-pass fence and other bridge work. After a match, submit earlier at pass boundaries on the next frame to overlap more scene work with recording. The first half of the available command buffers uses a 128-draw threshold. The rest retain the usual 600 so long submissions still have room for the HTP split. An explicit `DM_VK_CHUNK` takes precedence throughout.
+- **Found on:** [Xenoblade Chronicles 2, Phone optimized](../../dm/games/0400E95004038001/README.md#optional-1080p--sgsr-1).
+
+### GSR 2 reconstruction above the guest resolution
+
+- **Symptom:** On Android, the final enlargement can soften foliage and fine edges when the GSR 2 history is smaller than the window.
+- **Cause** — The original GSR 2 path sized the history, upscale and RCAS passes to the game's temporal texture. A later linear blit enlarged that result for display.
+- **Fix** — With `DM_VK_GSR2_OUTPUT` enabled, `vka_dlss.c` keeps conversion and activation at input size and runs temporal reconstruction and RCAS at the requested height. A resize restarts history. The game still receives its original rectangle. A matching full RGBA8 upscale takes the 1080p or 1440p RCAS result directly when the window matches. Larger windows use SGSR 1 on the 1080p result with the game's alpha. For a 720p guest target and 1080p reconstruction, a four-pixel-aligned input can differ from 16:9 by up to two lines. The guest and output targets must still be exactly 16:9. The match checks the replay frame, source serial and GPU write count. A CPU write or reuse of the RCAS work image disqualifies it. Other readers use the guest texture.
+- **Found on** — [Xenoblade Chronicles 2](../../dm/games/0400E95004038001/README.md#gsr-2-output-on-the-test-phone).
 
 ### FSR 4 NPU history sampling (Android)
 

@@ -133,6 +133,46 @@ final class Profile {
         } catch (RuntimeException e) { return null; }
     }
 
+    static final String PHONE = "phone";
+
+    static final String FSR4_SGSR = "DM_VK_FSR4_SGSR";
+
+    boolean phoneQuality(String choice) {
+        return PHONE.equals(window) && PHONE.equals(choice) && modes() != null;
+    }
+
+    // Handheld always matches the 1080p window. Phone uses SGSR above 1080p or an exact 1440p match.
+    int gsr2Output(String choice, int width, int height, int requested) {
+        if (!PHONE.equals(window) || choice == null) return 0;
+        int mode = modeOf(choice);
+        if (mode == 1 && requested == 1080) return 1080;
+        if (mode != 2) return 0;
+        int fit = Math.min(Math.max(width, height) / 16, Math.min(width, height) / 9);
+        if (requested == 1440 && fit == 160) return 1440;
+        return requested == 1080 && fit > 120 ? 1080 : 0;
+    }
+
+    // Handheld allocates just its 1080p crop. Phone fits 16:9 in either orientation.
+    // Docked retains the game's complete layout.
+    List<String> resolutionEnv(String choice, int width, int height) {
+        return resolutionEnv(choice, width, height, false);
+    }
+
+    List<String> resolutionEnv(String choice, int width, int height, boolean quality) {
+        List<String> env = resolutionEnv(choice);
+        if (!PHONE.equals(window)) return env;
+        int mode = modeOf(choice);
+        if (mode == 1) {
+            env.add("DM_WINDOW_SIZE=1920x1080");
+        } else if (mode == 2 && width > 0 && height > 0) {
+            int fit = Math.min(Math.max(width, height) / 16, Math.min(width, height) / 9);
+            int units = Math.max(120, Math.min(240, fit));
+            if (quality) env.add(FSR4_SGSR + "=1");
+            env.add("DM_WINDOW_SIZE=" + (16 * units) + "x" + (9 * units));
+        }
+        return env;
+    }
+
     /**
      * The host's environment lines for a Game resolution choice (Prefs.WINDOWS: "original", "2560x1440", "1920x1080", "1600x900", "1280x720", "960x540", "848x480"): DM_WINDOW_SIZE=&lt;choice&gt; for a game with
      * window_fn rows (its window size) or res_levels rows (a cap on its dynamic resolution); DM_GRAPHICS_SCALE and DM_OPMODE from the choice's graphics_scale row for a game that sizes its scenes by the graphics scale. Such a
@@ -141,6 +181,7 @@ final class Profile {
      * DM_GRAPHICS_SIZE=&lt;its size&gt;, which the game's size gate draws (Mario Tennis Fever's 960x540, android/mtf_size.c). None for a game with neither.
      */
     List<String> resolutionEnv(String choice) {
+        if (PHONE.equals(window) && PHONE.equals(choice) && modes() != null) choice = modes()[0];
         List<String> env = new ArrayList<>();
         if (resolution.equals("window")) env.add("DM_WINDOW_SIZE=" + choice);
         else if (resolution.startsWith("window:")) env.add("DM_WINDOW_SIZE=" + sceneChoice(choice));   // a choice its list lacks: the game's own
@@ -279,9 +320,9 @@ final class Profile {
     /**
      * Whether Game resolution changes while the game runs (the in-game panel): only for a game with graphics_scale rows, whose host changes the graphics scale and operation mode
      * live and posts the console's notifications (Native.graphicsSet). A window_fn game's window size is written into its code at load, and a res_levels game's level lists
-     * are rewritten in its read-only data at load (loader.c): both apply at the next start.
+     * are rewritten at load (loader.c). A phone display table also needs a restart.
      */
-    boolean resolutionLive() { return resolution.startsWith("scale:"); }
+    boolean resolutionLive() { return resolution.startsWith("scale:") && !PHONE.equals(window); }
 
     /**
      * The graphics scale, operation mode and graphics size for a choice while the game runs (Native.graphicsSet): {scale, mode, width, height} of the row resolutionEnv takes, the size
@@ -375,7 +416,7 @@ final class Profile {
 
     /**
      * The two-choice form of Game resolution: a game whose graphics_scale rows are one console row and one handheld row, both sizes (the game's docked and handheld
-     * outputs, nothing between them), gets the choices Docked and Handheld instead of the phone sizes (Game settings, the in-game panel). {the console row's size,
+     * outputs, nothing between them), gets Docked and Handheld instead of the phone sizes. A phone display profile appends PHONE. {the console row's size,
      * the handheld row's size}: the values the two choices store. Null for any other game
      */
     String[] modes() {
@@ -391,22 +432,30 @@ final class Profile {
             if (k < 0 || m[k] != null) return null;
             m[k] = r.substring(0, eq);
         }
-        return m;
+        return PHONE.equals(window) ? new String[] {m[0], m[1], PHONE} : m;
     }
 
-    /** A two-choice form's label (k: 0 docked, 1 handheld): "Docked (1152p)" for a console row of 2048x1152, "Handheld (1080p)" for a handheld row of 1920x1080; null without the form */
+    String[] modeLabels() {
+        String[] labels = new String[modes().length];
+        for (int k = 0; k < labels.length; k++) labels[k] = modeLabel(k);
+        return labels;
+    }
+
+    /** A mode label (k: 0 docked, 1 handheld, 2 phone): "Docked (1152p)" for a console row of 2048x1152, "Handheld (1080p)" for a handheld row of 1920x1080; null without the form */
     String modeLabel(int k) {
         String[] m = modes();
+        if (m != null && PHONE.equals(m[k])) return Words.s("game_phone_optimized", "Phone optimized");
         return m == null ? null : windowLabel(m[k], modeName(k) + " (" + size(m[k])[1] + "p)");
     }
 
     /**
-     * Which of the two choices a Game resolution value takes (the row resolutionEnv takes): 0 docked, 1 handheld; -1 without the form. Original takes no row and starts the
+     * Which mode a Game resolution value takes: 0 docked, 1 handheld, 2 phone, -1 without modes. Original takes no row and starts the
      * game as its profile's op_mode says; it shows as Docked (an older choice, or Settings' default), and picking Docked stores the console row's size
      */
     int modeOf(String choice) {
         String[] m = modes();
         if (m == null) return -1;
+        if (m.length == 3 && PHONE.equals(choice)) return 2;
         String r = scalePick(choice);
         if (r == null) return choice.equals("original") ? 0 : -1;
         String c = r.substring(0, r.indexOf('='));

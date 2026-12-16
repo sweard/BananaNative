@@ -1,0 +1,20 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+// SGSR 1 on Vela's full-resolution RGB. Preserve alpha from the game's
+// temporal output, which already has the input jitter correction applied.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform sampler2D ps0;
+layout(set = 0, binding = 1) uniform sampler2D temporal;
+layout(set = 0, binding = 4, rgba8) uniform writeonly image2D dst;
+#include "sgsr1.h"
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(dst);
+    if (any(greaterThanEqual(p, size))) return;
+    highp vec2 source = vec2(textureSize(ps0, 0));
+    highp vec4 ViewportInfo[1];
+    ViewportInfo[0] = vec4(1.0 / source, source);
+    highp vec2 in_TEXCOORD0 = (vec2(p) + 0.5) / vec2(size);
+#include "sgsr1_body.h"
+    imageStore(dst, p, vec4(color.rgb, textureLod(temporal, in_TEXCOORD0, 0.0).a));
+}
