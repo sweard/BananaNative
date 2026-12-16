@@ -193,6 +193,25 @@ With Android FSR 4's mild vertical current-frame filter (K2 Y tap spacing ×0.70
 
 The close-up dodge animation varied between replays. One FSR 3.1 / FSR 4 pair followed the same animation throughout the sampled attack. On the first exposed frame, the median paired difference favored FSR 4 by 0.14 percentage points on the floor (39 poses) and 0.42 points within 2–8 recording pixels of the dark silhouette (33 poses). The clips show a small measured difference on this action, with no clear visible reduction in character trails.
 
+### Vela 0.28.0 device comparison
+
+**Current, 2026-12-16.** On SM8850 / HTP v81, the Phase 3B debug build ran 1.1.1 on a 1280×720 virtual display with FSR 4 from 640×360 and 2× frame generation capped at 30 game FPS and 60 output FPS. Each launch used a fresh copy of one battle save. Alternate full left and right stick holds every 1.5 s. The [four plans](../../../android/VELA_TODO.md) ran with both RIFE Ultra Fast and MLFI Fused. Rates below are game FPS / SurfaceFlinger presentations per second for the game layer.
+
+| Driver and preset | Serial 4/4 | A, concurrent 4/4 | B, concurrent 4/2 | C, serial 4/2 |
+|---|---:|---:|---:|---:|
+| Turnip v32, Ultra Fast | 30.0 / 60.0 | 30.0 / 60.1 | 30.1 / 60.0 | 30.0 / 60.1 |
+| System, Ultra Fast | 29.9 / 60.1 | 30.0 / 60.0 | 29.9 / 59.8 | 30.1 / 60.1 |
+| Turnip v32, Fused | 30.0 / 60.0 | 30.0 / 60.0 | 26.4 / 52.8 | 25.5 / 51.0 |
+| System, Fused | 27.7 / 55.4 | 27.8 / 55.5 | 20.4 / 41.0 | 20.4 / 40.7 |
+
+Fused took 19.4–20.6 ms per FG graph with four HVX threads and 31.6–32.7 ms with two. Across 34 complete sweeps including repeats and forced legacy runs, all requested plans took effect. Complete 120-input summaries generated 12,480 of 12,480 eligible pairs without a busy skip, cut, execution rejection or FG error. One display disconnect and two temperature stops interrupted other sweeps. Their incomplete windows were excluded. An audio stream restarted during the system Fused run. Reported panel rates varied between 60, 90 and 120 Hz across sessions. Initial temperatures differed. USB power and zero GPU and NSP rail counters precluded an energy comparison.
+
+**Flow quality.** A separate diagnostic build captured 41 consecutive game frames in device memory per driver. With B, each path and preset reconstructed the same 20 held-out odd frames from the even frames on that driver. This tests 15 to 30 FPS motion on 30 FPS input. Compared with the legacy decoder, native flow raised full-frame RGB mean absolute error by 2.21% on Turnip and 2.20% on the system driver for Fast, and by 2.95% and 2.48% for Ultra Fast. Legacy had lower error on 76 of those 80 comparisons. Edge Snap changed the other presets by less than 0.16%. Both paths showed occasional split targeting brackets on the recording.
+
+**Idle and cuts.** In the same diagnostic runs, 120/120 exact repeats skipped inference, 100/100 resumptions, slow moves and small HUD changes generated a midpoint, and 140/140 high-contrast horizontal pans avoided false cuts. In live play, the map, battle overlay, title, main menu and continue dialog kept animating without input.
+
+**Open.** For texture to white, white to black and black to checkerboard, RIFE detected 36/36 hard cuts and MLFI detected 0/24 across both drivers and paths. Fast pans and hard cuts produced the same peak `mean_dy` before flow decoding, 0.0927124 on FG2 and 0.0932007 on Fused. Both fall below 0.22. The 140 readings per MLFI preset fit an 8-bit grid after FP16 rounding, consistent with saturation. The internal encoding remains unverified.
+
 ### AV1 movies on dav1d
 
 The 82 movies are AV1 at 2560x1440. Android's default sends AV1 to the phone's hardware decoder ([Movie pictures late: decoding on the player's thread, AV1 on the CPU](../../../docs/reference/movies.md#movie-pictures-late-decoding-on-the-players-thread-av1-on-the-cpu-android)), and other games keep it. This game's profile has `av1_decoder dav1d`: dav1d frame-parallel (8 task threads and 5 frames in flight on an 8-core phone), its arm64 assembly built into the Android host, each picture converted to RGBA on the decode thread and written into the image pool's tracked pages in one go (`hle_movie_av1.c`, `hle_codec_video.c`). Measured on the same Thor:

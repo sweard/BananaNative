@@ -2,9 +2,9 @@
 
 Updated 2026-12-16 · SM8850 / HTP v81 · Vela v0.28.0 · Baseline commit `a2a2acb5`
 
-**Current status** — Phase 3 and 3B passed offscreen functional checks. All five frame generation (FG) models now select their Vela v0.28.0 flow path automatically. All six super-resolution (SR) models remain available. The two fast RIFE presets need an image quality comparison on hardware.
+**Current status** — The first [Fire Emblem device comparison](../dm/games/04007EF01F8AE000/README.md#vela-0280-device-comparison) covered scheduling, motion, idle behavior and both flow choices. **Open failure** — MLFI missed hard cuts. The current five frame generation (FG) and six super-resolution (SR) models and their defaults are unchanged.
 
-**Device testing awaits user confirmation.** This applies to every phase. Combine the outstanding phase 3 and 3B checks with the phase 2 device comparisons. The two new Ultra models remain on hold.
+This round used only Fire Emblem Fortune's Weave on a virtual display. The two new Ultra models remain on hold.
 
 ## 1. Upgrade and restore scheduling · Complete
 
@@ -15,9 +15,9 @@ Updated 2026-12-16 · SM8850 / HTP v81 · Vela v0.28.0 · Baseline commit `a2a2a
 
 Host tests used simulated QNN calls and synthetic shader inputs. See the [build and scheduling notes](README.md#local-vela-npu-build-for-sm8850) for the configuration.
 
-## 2. Compare the four plans · Awaiting confirmation
+## 2. Compare the four plans · Short runs complete
 
-Use [XC2 NS2](../dm/games/0400E95004038001/README.md) as the primary workload and [Fire Emblem Fortune's Weave](../dm/games/04007EF01F8AE000/README.md) as a cross-check. Follow the [device test guide](TESTING.md) with `dev.nxnative.android`, isolated saves, the system driver and Turnip.
+Use the same Fire Emblem battle save and follow the [device test guide](TESTING.md) with `dev.nxnative.android`, isolated saves, the system driver and Turnip.
 
 | Plan | `DM_VELA_DISPATCH` | Scheduling | SR / FG HVX threads | Comparison |
 |---|---|---|---|---|
@@ -26,29 +26,29 @@ Use [XC2 NS2](../dm/games/0400E95004038001/README.md) as the primary workload an
 | B (default) | 2 | Concurrent | 4 / 2 | Compare with A to isolate the FG thread count |
 | C | 3 | Serial | 4 / 2 | Compare with baseline for thread count and B for scheduling |
 
-- [ ] Hold the scene, resolution, models, FPS cap, refresh rate and starting temperature steady within each comparison. Confirm both SR and FG actually ran.
-- [ ] Record requested and active plans, QNN override acceptance and fallback reasons. Separate fallback runs from the requested plan's results. Host call overlap alone cannot establish parallel execution on the HTP.
-- [ ] Compare game and output FPS, 1% lows, SR and FG queue and inference times, generated/eligible pairs, busy skips, cuts, errors, overlaps and rejections. Use the 120-input summaries and enable `DM_FG_TIMINGS=1` for diagnosis.
-- [ ] Compare power, temperature and sustained throttling. Review character trails, HUD flicker and reconstruction quality in matched scenes. Record unavailable measurements explicitly.
-- [ ] Document the results per game and driver, then decide whether to retain B as the default.
+- [x] Run all four plans on both drivers with RIFE Ultra Fast and MLFI Fused. Confirm SR and FG activity, active plans, HVX overrides and any fallback. Host call overlap alone cannot establish parallel execution on the HTP.
+- [x] Compare game and output FPS, presentation 1% lows, SR and FG queue and inference times, generated/eligible pairs, busy skips, cuts, errors, overlaps and rejections. Use 120-input summaries and separate per-frame diagnostics.
+- [ ] Match starting temperature and refresh rate across runs. Collect game-frame 1% lows, reliable power and sustained throttling data. Keep B as the general default pending stronger evidence. Evaluate four FG threads for Fused separately.
 
-## 3. Improve motion and idle behavior · Offscreen checks complete
+## 3. Improve motion and idle behavior · MLFI hard cuts open
 
 - [x] **RIFE false cuts.** The 960×540 high-contrast 8 px pan triggered the high-difference test on Quality, Fast and Ultra Fast. Check for [consistent horizontal motion](../dm/gfx/vk_android/vela/fg_activity.hpp) before confirming a cut. The [regression test](../dm/gfx/tests/t_vela_activity.cpp) covers both directions. The original offscreen stress run improved from 22/25 to 25/25. Standard cases passed 75/75 and genuine cut copies passed 9/9.
 - [x] **P1 static scenes.** Skip FG inference and synthesis on still pairs across all five presets. Offscreen sequences passed 345/345 checks at three sizes with simulated QNN calls. All 180 idle pairs avoided inference. Slow pans and HUD changes woke FG immediately.
-- [ ] Measure idle power and inference counts on the device in menus, maps and dialogue. Check slow motion, small HUD animations and transitions into and out of pauses for stale frames or pacing changes.
-- [ ] **MLFI verification.** Compare the real [`mean_dy` output](../dm/gfx/vk_android/vela/framegen.inc) for FG2 and Fused on pans and cuts. The 10/10 offline luma proxy result leaves actual NPU behavior open.
+- [x] Measure inference counts on the map, battle overlay, title, menu and continue dialog. Exercise exact holds, resumption, slow motion and small HUD changes on the HTP.
+- [x] Compare the real [`mean_dy` output](../dm/gfx/vk_android/vela/framegen.inc) for FG2 and Fused on pans and cuts. The device result supersedes the offline luma proxy for these models.
+- [ ] **P0** Fix MLFI hard-cut detection. Investigate scalar saturation and compare independent luma statistics plus the horizontal-motion check against both fast pans and hard cuts. Lowering the threshold alone cannot separate the observed cases.
+- [ ] Measure idle power and test story dialogue, stale frames and pacing across longer pauses.
 - [ ] Check moving silhouettes, subtitles, small objects and translucent HUD elements for trails, tearing and flicker. Keep repeatable examples for regressions.
 
-## 3B. Select the optical flow path by model · Offscreen checks complete
+## 3B. Select the optical flow path by model · First device comparison complete
 
 - [x] **P0** Run `edge_snap480` after the 480×270 decode for MLFI FG2, MLFI Fused and RIFE Quality. The edge pass corrected an injected displacement and preserved uniform and zero motion.
 - [x] **P0** Use `decode_rife_hires` at 224×128 for RIFE Ultra Fast and 256×160 for RIFE Fast. Pass the actual flow dimensions to the warp shader. The [selection tests](../dm/gfx/tests/t_vela_flow.cpp) cover all five models.
 - [x] **P1** Retain the original 480×270 decoder. All 150 fallback checks passed across a forced override (`DM_VELA_FLOW=0`), either shader missing, invalid shader headers, pipeline creation failure and native image allocation failure.
 - [x] **P1** Check the packaged shaders and all 11 model hashes. Standard cases passed 75/75, stress cases 100/100, direct flow checks 17/17 and idle, motion, cut and reset sequences 345/345. Host dispatch tests covered all four plans.
 - [x] **P1** Diagnose the fast RIFE presets offscreen. Keep [automatic selection](../dm/gfx/vk_android/vela/fg_flow.hpp) and the legacy fallback pending device measurements.
-- [ ] **P1** After device approval, compare Fast and Ultra Fast against `DM_VELA_FLOW=0` first. Inspect small objects, narrow strokes, occlusion and moving edges with real NPU output.
-- [ ] Compare all five presets for edge quality, latency, GPU time and power on both drivers. Keep the same model and NPU dispatch plan in each comparison.
+- [x] Compare all five presets against `DM_VELA_FLOW=0` on both drivers with plan B. Measure full-frame and edge error on identical inputs within each driver, and collect live frame rates, GPU busy time and available presentation latency samples.
+- [ ] **P1** Check Fast and Ultra Fast on a second scene with thin strokes, small moving objects and occlusion before deciding on a per-model legacy preference. Match refresh rate for latency, isolate shader time and measure power.
 - [ ] **P2** Evaluate the optional `splat_flow` pass separately for multi-frame generation.
 
 ### RIFE Fast and Ultra Fast · Offscreen diagnosis
@@ -65,7 +65,7 @@ At 960×540, four shapes moved 8 px horizontally at four positions per preset. N
 
 Over 99.98% of the error fell within four pixels of an object or occluder boundary. Disabling the legacy decoder's 2×2 corner search and wider neighbor search closed 89.1% of the gap. The 4 px midpoint displacement spans only 1.07 Fast or 0.93 Ultra Fast grid cells, below the native decoder's two-cell threshold for neighbor averaging in this horizontal test.
 
-The tests used synthetic flow and masks. With a mask derived from the known midpoint, native flow still had higher error in 31 of 32 cases. Actual gameplay quality, GPU time and power remain unverified.
+The tests used synthetic flow and masks. With a mask derived from the known midpoint, native flow still had higher error in 31 of 32 cases. See the linked device comparison for real HTP output.
 
 ## 4. Add RIFE Ultra · P1 · On hold
 
