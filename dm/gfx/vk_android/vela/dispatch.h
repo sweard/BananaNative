@@ -13,8 +13,12 @@ static inline int vela_fg_threads(int id) {
     return id == VELA_CONCURRENT_2 || id == VELA_SERIAL_2 ? 2 : 4;
 }
 
-// A window of up to 120 inputs for one model and dispatch setting. Only adjacent
-// pairs can produce a midpoint. A cut copies the current frame, without interpolation.
+// A successful dispatch with no midpoint because the input is still. Keep the
+// existing C output layouts compatible with stages that predate idle detection.
+enum { VELA_FG_IDLE = 2 };
+
+// A window of up to 120 inputs. Only adjacent, non-idle pairs count towards
+// the skip rate. A cut copies the current frame, without interpolation.
 typedef struct {
     int active;
     unsigned inputs, pairs, generated, busy, cuts, errors, rejected, fg_calls, sr_calls;

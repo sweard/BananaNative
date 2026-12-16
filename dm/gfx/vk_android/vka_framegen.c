@@ -395,6 +395,7 @@ static int vela_fg(int selected, int changed, uint64_t serial, int format, const
     static uint64_t ticket;
     static double last;
     static int failed[VELA_FG_COUNT], previous_plan = -1, previous_active = -1;
+    static unsigned idle_count;
     const int plan = vela_dispatch(VKA_ENV("DM_VELA_DISPATCH", VELA_CONCURRENT_2));
     static const char *const names[VELA_FG_COUNT] = {"", "MLFI FG2", "RIFE Quality", "MLFI Fused", "RIFE Ultra Fast", "RIFE Fast"};
     if (selected <= 0 || selected >= VELA_FG_COUNT) { reason("%s", "Unknown Vela model"); vka_fps_fg(-1, 1); atomic_store(&g_state, -1); return 0; }
@@ -479,17 +480,20 @@ static int vela_fg(int selected, int changed, uint64_t serial, int format, const
              copy_fmt ? api->interpolate_format(&input, copy_fmt, vela_fg_submit, &out) : api->interpolate(&input, vela_fg_submit, &out);
     vka_tex_drop(im);
     static const char *const plans[] = {"baseline", "A", "B", "C"};
+    int idle = api->interpolate_dispatch && ok == VELA_FG_IDLE;
+    if (stats.inputs <= 1) idle_count = 0;
+    idle_count += idle;
     int active = vela_dispatch(stats.active);
     int timings = VKA_ENV("DM_FG_TIMINGS", 0);
     if (active != previous_active || !ok || stats.inputs == 120 || timings) {
         previous_active = active;
         VLOG("Vela %s requested=%s active=%s %s HVX SR/FG=4/%d%s", model, plans[plan], plans[active],
              vela_concurrent(active) ? "concurrent" : "serial", vela_fg_threads(active), plan != active ? " fallback" : "");
-        if (stats.inputs && (stats.pairs || !ok)) {
+        if (stats.inputs && (stats.pairs || idle_count || !ok)) {
             unsigned attempts = stats.fg_calls + stats.busy;
-            VLOG("Vela %s window=%u pairs=%u generated=%u skipped=%u (%.1f%%) busy=%u cuts=%u errors=%u "
+            VLOG("Vela %s window=%u idle=%u pairs=%u generated=%u skipped=%u (%.1f%%) busy=%u cuts=%u errors=%u "
                  "host_overlaps=%llu rejected=%u pack=%.2f ms FG calls=%u queue=%.2f ms graph=%.2f ms SR calls=%u queue=%.2f ms graph=%.2f ms",
-                 model, stats.inputs, stats.pairs, stats.generated, stats.pairs - stats.generated,
+                 model, stats.inputs, idle_count, stats.pairs, stats.generated, stats.pairs - stats.generated,
                  stats.pairs ? 100. * (stats.pairs - stats.generated) / stats.pairs : 0., stats.busy, stats.cuts, stats.errors,
                  (unsigned long long)stats.overlaps, stats.rejected, stats.pack_ms / stats.inputs, stats.fg_calls,
                  attempts ? stats.fg_queue_ms / attempts : 0., stats.fg_calls ? stats.fg_ms / stats.fg_calls : 0.,
@@ -502,11 +506,11 @@ static int vela_fg(int selected, int changed, uint64_t serial, int format, const
     if (stats.sr_calls) snprintf(sr, sizeof sr, " · SR %.2f ms", stats.sr_ms / stats.sr_calls);
     if (stats.fg_calls || out.htp_ms > 0)
         snprintf(fg, sizeof fg, " · FG %.2f ms", stats.fg_calls ? stats.fg_ms / stats.fg_calls : out.htp_ms);
-    if (stats.pairs) snprintf(counts, sizeof counts, " · %u/%u · busy %u · cut %u · overlap %llu",
-                               stats.generated, stats.pairs, stats.busy, stats.cuts, (unsigned long long)stats.overlaps);
-    snprintf(status, sizeof status, "%s 2x · %s%s%s · HVX 4/%d%s%s%s%s", model, plans[plan],
+    if (stats.pairs || idle_count) snprintf(counts, sizeof counts, " · %u/%u · idle %u · busy %u · cut %u · overlap %llu",
+                               stats.generated, stats.pairs, idle_count, stats.busy, stats.cuts, (unsigned long long)stats.overlaps);
+    snprintf(status, sizeof status, "%s %s · %s%s%s · HVX 4/%d%s%s%s%s", model, idle ? "paused" : "2x", plans[plan],
              plan == active ? "" : " -> ", plan == active ? "" : plans[active], vela_fg_threads(active), sr, fg, counts,
-             out.busy ? " · busy" : !out.image ? " · waiting" : "");
+             out.busy ? " · busy" : !out.image && !idle ? " · waiting" : "");
     reason("%s", status);
     *out_period = period/2;
     if (!out.image) { atomic_store(&g_state, 2); vka_fps_fg(2, 1); return 0; }

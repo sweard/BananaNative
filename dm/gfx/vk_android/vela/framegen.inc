@@ -1,4 +1,5 @@
-// Android HTP v81 interpolation. Both models use the present thread's window history.
+// Android HTP v81 interpolation. Both model families use the present thread's window history.
+#include "fg_activity.hpp"
 namespace {
 
 constexpr VkFormat fg_format=VK_FORMAT_R8G8B8A8_UNORM;
@@ -389,6 +390,13 @@ struct Framegen {
         wait();   // The host may release the source image as soon as record returns.
         out.pack_ms=Runtime::elapsed(start);
         if(!pair) { passes.has_prior=false; return; }
+        // Keep the new history image and luma for immediate wake-up, but never
+        // reuse flow or HUD state from before the pause.
+        if(modern && passes.is_static()) {
+            status.idle=true;
+            passes.has_prior=false;
+            return;
+        }
         bool cut=rife && passes.scene_cut();
         if(!cut) {
             status.ran=sr.execute_graph(true,graph,&input,outputs,rife ? 2 : 3,timing,modern || input_width==320);
@@ -483,13 +491,13 @@ int vela_interpolate_dispatch(int selected,const VelaFgInput *input,VkFormat cop
     }
     *stats=active->htp.finish(status,ok,output->busy,output->pack_ms,timing);
     output->htp_overlaps=stats->overlaps;
-    return ok;
+    return ok && status.idle ? VELA_FG_IDLE : int(ok);
 }
 
 extern "C" __attribute__((visibility("default")))
 int vela_interpolate_model(int selected,const VelaFgInput *input,VkFormat copy_format,VelaFgSubmit submit,VelaFgOutput *output) {
     VelaDispatchStats stats{};
-    return vela_interpolate_dispatch(selected,input,copy_format,submit,output,&stats);
+    return vela_interpolate_dispatch(selected,input,copy_format,submit,output,&stats)!=0;
 }
 
 extern "C" __attribute__((visibility("default")))

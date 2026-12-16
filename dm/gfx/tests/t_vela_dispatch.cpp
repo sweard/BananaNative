@@ -82,5 +82,10 @@ int main() {
     assert(s.fg_calls==117 && s.fg_queue_ms==117 && s.fg_ms==234 && s.pack_ms==120);
     s=h.finish({},true,false,0,{});
     assert(s.inputs==1 && !s.pairs && !s.fg_calls && !s.generated && !s.errors && !s.cuts);
+    for(int i=0;i<8;++i) s=h.finish({true,false,false,true},true,false,1,{});
+    assert(s.inputs==9 && !s.pairs && !s.fg_calls && !s.generated && !s.cuts && !s.busy);
+    s=h.finish({true,false,true},true,false,1,{1,2});
+    assert(s.inputs==10 && s.pairs==1 && s.generated==1 && s.fg_calls==1);
+    std::puts("Idle inputs excluded from eligible pairs and immediate resume PASS");
     std::puts("HVX override rejection, invalid plan, cuts, errors and window rollover PASS");
 }

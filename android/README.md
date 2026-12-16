@@ -123,6 +123,8 @@ Linux can build the stage with Zsh, the .NET 10 SDK and the Linux Android NDK. S
 
 ### Local Vela NPU build for SM8850
 
+See the [Vela NPU TODO](VELA_TODO.md) for the offscreen baseline, device comparisons and remaining work.
+
 The Android bridge uses the Vulkan provider and SDR 2× frame generation shaders from [Vela v0.28.0](https://github.com/zrprod9-cmyk/vela/tree/v0.28.0) (`52c97e3`). Pass that checkout's `provider/` to `--vela-provider` and the checkout root to `--rife-source`. Android retains the six FSR 4.1.1 graphs and five MLFI/RIFE graphs from [NPU Package 40](https://github.com/zrprod9-cmyk/vela/releases/tag/v0.25.1) for SM8850. The Android bridge handles history, queue submission and presentation. Extract `packs/fsr4.wpack` from `vela-npu-user-40.tar.zst`. Compile each of the six graph names listed in [the staging script](../scripts/build_vela_android.py) with the Package 40 Android graph compiler and the X9U's OEM QNN HTP backend:
 
 ```sh
@@ -149,7 +151,11 @@ Select MLFI or RIFE under **Frame generation** to set NPU scheduling in the defa
 
 The replay thread can submit SR for a later frame while the present thread runs FG on an earlier pair. A change of plan starts a fresh pair history. A change of FG thread count also drains the old graph and restores the context. For B and C the bridge requests two HVX threads through QNN before the first FG execution. A rejected override restores the original graph and uses the baseline. On a recoverable dispatch rejection, A falls back to baseline and B to C. FG waits up to 8 ms for the serial lock on the five staged models, then skips that pair if SR is still busy.
 
-The in-game status shows requested and active plans, SR/FG thread settings, mean SR and FG graph times, generated/eligible pairs, busy skips, cuts and host overlaps. The Vela log summarizes up to 120 inputs at a time. Set `DM_FG_TIMINGS=1` for per-input logging. The skip rate counts busy, cut and failed pairs against adjacent pairs, excluding history warm-up. A cut repeats the current frame. Queue and graph times are host averages in ms, with SR measured per graph call (a frame may use multiple tiles). `host_overlaps` counts overlapping host calls. Confirm actual HTP parallelism, power and throughput on the target device.
+The in-game status shows requested and active plans, SR/FG thread settings, mean SR and FG graph times, generated/eligible pairs, idle pairs, busy skips, cuts and host overlaps. The Vela log summarizes up to 120 inputs at a time. Set `DM_FG_TIMINGS=1` for per-input logging. The skip rate counts busy, cut and failed pairs against adjacent pairs, excluding history warm-up and intentional idle pauses. Queue and graph times are host averages in ms, with SR measured per graph call (a frame may use multiple tiles). `host_overlaps` counts overlapping host calls. Confirm actual HTP parallelism, power and throughput on the target device.
+
+All five presets compare RGB on a 480×270 grid during input packing. RIFE also checks its model-resolution luma statistics. A still pair puts FG in `paused` state and increments `idle`. The game frame is presented directly. Packing and history updates continue, so the first changed pair can run inference with fresh flow and HUD history. SR scheduling is unchanged.
+
+For a suspected RIFE cut, the bridge checks whether one horizontal shift of up to 5% of the picture width aligns the two frames across most of 16 scanlines. A strong match allows interpolation through a pan. A confirmed cut still repeats the current frame. MLFI retains its own `mean_dy` cut decision.
 
 ## The launcher
 

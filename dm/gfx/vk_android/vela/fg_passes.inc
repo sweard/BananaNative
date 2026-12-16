@@ -5,9 +5,9 @@ struct VelaFgPasses {
     bool rife{}, fg2{};
     static constexpr auto general=VK_IMAGE_LAYOUT_GENERAL;
     static constexpr auto read=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    FgPass pack, luma_pack, flow_decode, mask_decode, warp;
+    FgPass pack, luma_pack, analyze, flow_decode, mask_decode, warp;
     Image flows[2]{}, hud[2]{}, luma[2]{}, mask{};
-    Buffer stats{};
+    Buffer stats{}, activity{};
     unsigned slot{};
     bool has_prior{};
 
@@ -19,7 +19,8 @@ struct VelaFgPasses {
         constexpr auto sample=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         constexpr auto buffer=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
         constexpr auto store=VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-        pack.group_height=luma_pack.group_height=mask_decode.group_height=warp.group_height=8;
+        pack.group_height=luma_pack.group_height=analyze.group_height=mask_decode.group_height=warp.group_height=8;
+        analyze.init(sr.dev,path.parent_path()/"activity.spv",{sample,sample,buffer},4);
         luma_pack.init(sr.dev,path/"pack_mlfi_qrgb.spv",{sample,buffer,store},8);
         if(rife) {
             pack.init(sr.dev,path/"pack_rife.spv",{sample,sample,buffer,buffer,sample,store},20);
@@ -37,13 +38,17 @@ struct VelaFgPasses {
         stats=fsr4core::create_buffer(sr.pd,sr.dev,16,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                                       VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
         if(rife) check(vkMapMemory(sr.dev,stats.memory,0,16,0,&stats.mapped),"map RIFE cut statistics");
+        activity=fsr4core::create_buffer(sr.pd,sr.dev,sizeof(FgActivity),VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                                         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        check(vkMapMemory(sr.dev,activity.memory,0,sizeof(FgActivity),0,&activity.mapped),"map FG activity");
     }
 
     void destroy(VkDevice device) {
-        for(auto pass : {&pack,&luma_pack,&flow_decode,&mask_decode,&warp}) pass->destroy(device);
+        for(auto pass : {&pack,&luma_pack,&analyze,&flow_decode,&mask_decode,&warp}) pass->destroy(device);
         for(auto im : {&flows[0],&flows[1],&hud[0],&hud[1],&luma[0],&luma[1],&mask})
             fsr4core::destroy_image(device,*im);
         fsr4core::destroy_buffer(device,stats);
+        fsr4core::destroy_buffer(device,activity);
     }
 
     void resize(Runtime &sr,uint32_t w,uint32_t h) {
@@ -70,26 +75,37 @@ struct VelaFgPasses {
             const int pc[]{0,width,height,int(fg2)};
             pack.record(cb,fg2 ? width/2 : width,height,{FgResource::sample(prev,sampler),FgResource::sample(cur,sampler),
                         FgResource::storage(packed)},pc,sizeof(pc));
-            return;
+        } else {
+            std::memset(stats.mapped,0,16);
+            // The shader declares a storage image even with the small-history cache disabled.
+            sr.image_barrier(cb,mask.image,VK_IMAGE_ASPECT_COLOR_BIT,VK_IMAGE_LAYOUT_UNDEFINED,general);
+            const struct { int hdr,w,h; float t; int flags; } pc{0,width,height,0.5f,0};
+            FgResource counts{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,{}, {stats.buffer,0,16}};
+            pack.record(cb,width/4,height,{FgResource::sample(prev,sampler),FgResource::sample(cur,sampler),
+                FgResource::storage(packed),counts,FgResource::sample(prev,sampler),FgResource::store(mask)},&pc,sizeof(pc));
         }
-        std::memset(stats.mapped,0,16);
-        // No small-history cache on Android. The shader still declares a storage image for that option.
-        sr.image_barrier(cb,mask.image,VK_IMAGE_ASPECT_COLOR_BIT,VK_IMAGE_LAYOUT_UNDEFINED,general);
-        const struct { int hdr,w,h; float t; int flags; } pc{0,width,height,0.5f,0};
-        FgResource counts{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,{}, {stats.buffer,0,16}};
-        pack.record(cb,width/4,height,{FgResource::sample(prev,sampler),FgResource::sample(cur,sampler),
-            FgResource::storage(packed),counts,FgResource::sample(prev,sampler),FgResource::store(mask)},&pc,sizeof(pc));
+        // Reuse the existing pack fence. Only the change bit needs a host clear.
+        static_cast<FgActivity *>(activity.mapped)->changed=0;
+        FgResource probe{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,{}, {activity.buffer,0,sizeof(FgActivity)}};
+        const uint32_t capture_rows=rife;
+        analyze.record(cb,480,270,{FgResource::sample(prev,sampler),FgResource::sample(cur,sampler),probe},
+                       &capture_rows,sizeof(capture_rows));
         VkMemoryBarrier host{VK_STRUCTURE_TYPE_MEMORY_BARRIER,nullptr,VK_ACCESS_SHADER_WRITE_BIT,VK_ACCESS_HOST_READ_BIT};
         vkCmdPipelineBarrier(cb,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,VK_PIPELINE_STAGE_HOST_BIT,
                              0,1,&host,0,nullptr,0,nullptr);
     }
 
-    bool scene_cut() const {
+    bool is_static() const {
+        if(static_cast<const FgActivity *>(activity.mapped)->changed) return false;
+        if(!rife) return true;
+        // Keep Vela's additional luma and high-change checks on the RIFE input grid.
         const auto *s=static_cast<const uint32_t *>(stats.mapped);
-        const float n=width*height, norm=1.0f/(255*n);
-        const float dy=s[0]*norm, weber=s[1]*norm, luma=s[2]*norm, high=s[3]/n;
-        return dy>0.22f*(luma<0.18f ? 0.55f+2.5f*luma : 1.0f) ||
-               (weber>0.50f && dy>0.045f && high>0.40f) || (high>0.68f && dy>0.08f);
+        return s[0]<0.0004f*255*width*height && s[3]==0;
+    }
+
+    bool scene_cut() const {
+        return static_cast<const FgActivity *>(activity.mapped)->scene_cut(
+            static_cast<const uint32_t *>(stats.mapped),width*height);
     }
 
     void decode(Runtime &sr,VkCommandBuffer cb,unsigned index,const Image &cur,VkSampler sampler,

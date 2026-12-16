@@ -1,0 +1,34 @@
+#version 450
+
+// Compare RGB before either model runs. Sample the same grid on both frames so
+// even isolated HUD changes can wake FG. Ignore alpha in the SDR window.
+layout(local_size_x=16, local_size_y=8) in;
+layout(binding=0) uniform sampler2D previous;
+layout(binding=1) uniform sampler2D current;
+layout(binding=2, std430) buffer Activity {
+    uint changed;
+    uint rowPairs[];
+} activity;
+layout(push_constant) uniform Params { uint rife; } pc;
+
+shared uint moving;
+void main() {
+    if (gl_LocalInvocationIndex == 0) moving = 0;
+    barrier();
+    uvec2 p = gl_GlobalInvocationID.xy;
+    if (p.y < 270) {
+        vec2 uv = (vec2(p) + 0.5) / vec2(480, 270);
+        vec3 a = textureLod(previous, uv, 0).rgb;
+        vec3 b = textureLod(current, uv, 0).rgb;
+        if (any(greaterThan(abs(a-b), vec3(0.5/255.0)))) atomicOr(moving, 1u);
+
+        // Keep 16 scanlines for the CPU to check only on suspected RIFE cuts.
+        if (pc.rife != 0 && p.y % 17 == 8) {
+            uint i = (p.y / 17 * 480 + p.x) * 2;
+            activity.rowPairs[i] = packUnorm4x8(vec4(a, 1));
+            activity.rowPairs[i+1] = packUnorm4x8(vec4(b, 1));
+        }
+    }
+    barrier();
+    if (gl_LocalInvocationIndex == 0 && moving != 0) atomicOr(activity.changed, 1u);
+}

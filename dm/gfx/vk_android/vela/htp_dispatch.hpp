@@ -19,7 +19,7 @@ struct HtpDispatch {
         double queue_ms{}, graph_ms{};
     };
     struct Frame {
-        bool pair{}, cut{}, ran{};
+        bool pair{}, cut{}, ran{}, idle{};
     };
     // Only the present thread accesses the FG window. SR publishes a completed
     // call after graphExecute, never while it waits for a GPU fence.
@@ -96,8 +96,9 @@ struct HtpDispatch {
         if(w.active!=plan) w={};
         w.active=plan;
         ++w.inputs;
-        w.pairs+=frame.pair;
-        w.generated+=frame.pair && success && !busy && !frame.cut;
+        const bool eligible=frame.pair && !frame.idle;
+        w.pairs+=eligible;
+        w.generated+=eligible && success && !busy && !frame.cut;
         w.busy+=busy;
         w.cuts+=frame.cut;
         w.errors+=!success;

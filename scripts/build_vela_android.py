@@ -140,6 +140,10 @@ def main():
     glslc = next((args.ndk / 'shader-tools').glob('*/glslc'))
     rife = payload / 'fg/rife'
     if args.rife_source:
+        fg.mkdir(exist_ok=True)
+        activity = fg / 'activity.spv'
+        subprocess.run([glslc, '--target-env=vulkan1.2', '-O', SOURCE / 'fg_activity.comp', '-o', activity], check=True)
+        subprocess.run([glslc.with_name('spirv-val'), '--target-env', 'vulkan1.2', activity], check=True)
         stage_framegen(args.rife_source, args.rife_graph, rife, glslc, RIFE_MODEL)
         if args.mlfi_graph:
             stage_framegen(args.rife_source, args.mlfi_graph, fg / 'mlfi', glslc, MLFI_MODEL)
