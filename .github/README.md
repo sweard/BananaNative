@@ -2,9 +2,9 @@
 
 This fork adds FSR 4 upscaling and 2× frame generation on Snapdragon 8 Elite Gen 5 phones (SM8850, HTP v81). The current `android` branch uses [Vela v0.28.0](https://github.com/zrprod9-cmyk/vela/tree/v0.28.0) and **MLFI FG2** as its only NPU frame generation model.
 
-**[Download the earlier 8e5 preview (46ee6b3a)](https://github.com/sweard/BananaNative/releases/download/npu-8e5-46ee6b3a/banana-native-npu-46ee6b3a-8e5.apk)** · [Release notes and SHA-256](https://github.com/sweard/BananaNative/releases/tag/npu-8e5-46ee6b3a)
+**[Download the FG2 preview for 8e5 (461e277b, 134.3 MiB)](https://github.com/sweard/BananaNative/releases/download/npu-8e5-461e277b/banana-native-npu-461e277b-8e5.apk)** · [Release notes and SHA-256](https://github.com/sweard/BananaNative/releases/tag/npu-8e5-461e277b) · [Build instructions](../android/README.md#local-vela-npu-build-for-sm8850)
 
-The linked APK predates the FG2-only build. For the changes below, follow the [Android build instructions](../android/README.md#local-vela-npu-build-for-sm8850). The test app appears as **Banana Native NPU** (`dev.nxnative.android`) and can coexist with the [upstream release](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative).
+This Android 13+ preview uses the same package ID and signing certificate as [the previous preview](https://github.com/sweard/BananaNative/releases/tag/npu-8e5-46ee6b3a). The test app appears as **Banana Native NPU** (`dev.nxnative.android`) and can coexist with the [upstream release](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative).
 
 ## NPU features
 
@@ -21,7 +21,7 @@ FG2 pauses inference on still frames, resumes when the picture changes and check
 ### What we tested
 
 - **On device, before removing the other models.** In *Fire Emblem Fortune's Weave* 1.1.1 on the OPPO X9U with Turnip v27.0.0-R3, FG2 displayed about 60 FPS from 30 game FPS. At 120 Hz, [pacing changes](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-5-device-results) raised the share of frames displayed exactly two refreshes apart from 88.9% to 97.9%. Median submission-to-display latency for original frames rose by 3 ms. [Follow-up tests](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-5b-device-results) still showed variable 1% lows.
-- **FG2-only build.** All 390 [offscreen checks](../android/VELA_TODO.md#5-improve-120-hz-pacing-and-evaluate-latency-modes--p1) passed with simulated NPU execution. Device verification of the reduced package and upgrades from earlier settings is pending.
+- **FG2-only build.** All 390 [offscreen checks](../android/VELA_TODO.md#5-improve-120-hz-pacing-and-evaluate-latency-modes--p1) passed with simulated NPU execution. The published APK contains the same native libraries and Vela assets as the tested build. Device checks for gameplay and upgrades from the earlier preview are pending.
 
 ### Earlier preview highlights
 
