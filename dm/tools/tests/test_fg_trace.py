@@ -61,6 +61,65 @@ class TraceTests(unittest.TestCase):
         self.assertEqual(len(series['original_done_to_display']), 1)
         self.assertEqual(len(series['game_interval']), 3)
 
+    def test_cadence_budget(self):
+        for hz in (60, 90, 120):
+            with self.subTest(hz=hz):
+                rows = trace.read_trace(capture(hz, 8))
+                groups = trace.cadence_30_to_60(rows)
+                self.assertEqual(set(groups), {'lead_at_least_refresh'})
+                self.assertEqual(groups['lead_at_least_refresh']['observed'], 3)
+                self.assertEqual(groups['lead_at_least_refresh']['long'], 0)
+                self.assertEqual(groups['lead_at_least_refresh']['game_gaps'], 0)
+
+    def test_cadence_request_and_game_gaps(self):
+        rows = trace.read_trace(capture(120, 8))
+        tick = rows[2]['refresh']
+        # A late display with an on-time request and a short lead.
+        rows[2]['actual'] += tick
+        rows[2]['present'] = rows[2]['want'] - tick + 1
+        # A late request after a longer game interval, without a calibrated end.
+        rows[4]['actual'] += tick
+        rows[4]['want'] += tick
+        rows[4]['filled'] += tick
+        rows[4]['done'] = 0
+        # Exactly one refresh of lead is in the longer-lead group.
+        rows[6]['present'] = rows[6]['want'] - tick
+        groups = trace.cadence_30_to_60(rows)
+        short = groups['lead_under_refresh']
+        self.assertEqual((short['long'], short['both_long'], short['long_gpu_by_request']), (1, 0, 1))
+        late = groups['request_after_slot']
+        self.assertEqual((late['long'], late['both_long'], late['long_calibrated']), (1, 1, 0))
+        self.assertEqual(groups['lead_at_least_refresh']['observed'], 1)
+
+    def test_cadence_missing_data_and_boundaries(self):
+        rows = trace.read_trace(capture(60, 20))
+        del rows[1]['actual']
+        rows[4]['swap'] += 1
+        rows[6]['game'] += 1
+        rows[8]['result'] = -4
+        rows[10]['refresh'] = 11111111
+        rows[12]['seq'] += 1
+        rows[14]['want'] = 0
+        rows[16]['present'] = 0
+        rows[18]['timing'] = 0
+        groups = trace.cadence_30_to_60(rows)
+        self.assertEqual(set(groups), {'no_request', 'unknown_lead'})
+        self.assertEqual(sum(c['observed'] for c in groups.values()), 2)
+
+    def test_cadence_report_is_optional(self):
+        rows = trace.read_trace(capture(120, 4))
+        rows[2]['actual'] += rows[2]['refresh']
+        rows[2]['done'] = rows[2]['want'] + 1
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            trace.report(rows)
+        self.assertNotIn('lead_at_least_refresh', out.getvalue())
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            trace.report(rows, cadence=True)
+        self.assertIn('lead_at_least_refresh observed=1 long=1', out.getvalue())
+        self.assertIn('long_calibrated=1 long_gpu_by_request=0', out.getvalue())
+
     def test_boundary_and_clock_availability(self):
         rows = trace.read_trace(capture(60, 6))
         rows[2]['done'] = 0

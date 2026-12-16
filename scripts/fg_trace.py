@@ -124,7 +124,53 @@ def distribution(values, rates=False):
     return result
 
 
-def report(rows):
+def cadence_30_to_60(rows):
+    """Classify original → generated intervals against a 60 FPS display budget."""
+    groups = defaultdict(lambda: Counter(observed=0, long=0, game_samples=0, game_gaps=0,
+                                         both_long=0, long_calibrated=0, long_gpu_by_request=0))
+    for a, b in zip(rows, rows[1:]):
+        if a['gen'] or not b['gen'] or a['swap'] != b['swap']:
+            continue
+        if b['seq'] != a['seq'] + 1 or b['game'] != a['game'] + 1:
+            continue
+        hz = panel(b)
+        if hz not in (60, 90, 120) or panel(a) != hz:
+            continue
+        if any(r['result'] not in (0, 1000001003) or not r['timing'] or not r.get('actual') for r in (a, b)):
+            continue
+        gap = b['actual'] - a['actual']
+        if gap <= 0:
+            continue
+        # At 90 Hz the longer half of the normal 1/2 pattern is two refreshes.
+        refresh = b['refresh']
+        budget = (1 if hz == 60 else 2) * refresh
+        want = b['want']
+        if not want:
+            group = 'no_request'
+        elif want > a['actual'] + budget:
+            group = 'request_after_slot'
+        elif not b['present']:
+            group = 'unknown_lead'
+        elif want - b['present'] < refresh:
+            group = 'lead_under_refresh'
+        else:
+            group = 'lead_at_least_refresh'
+        counts = groups[group]
+        counts['observed'] += 1
+        long_gap = gap > budget + refresh / 2
+        counts['long'] += long_gap
+        if 0 < a['filled'] < b['filled']:
+            counts['game_samples'] += 1
+            if b['filled'] - a['filled'] > 1e9 / 30 + refresh / 2:
+                counts['game_gaps'] += 1
+                counts['both_long'] += long_gap
+        if long_gap and want and 0 < b['submit'] <= b.get('done', 0) <= b['actual']:
+            counts['long_calibrated'] += 1
+            counts['long_gpu_by_request'] += b['done'] <= want
+    return groups
+
+
+def report(rows, cadence=False):
     # Do not bridge a refresh transition or a swapchain recreation.
     for (swap, hz), group in groupby(rows, lambda r: (r['swap'], panel(r))):
         batch = list(group)
@@ -133,6 +179,9 @@ def report(rows):
               ' '.join(f'{k}={v}' for k, v in sorted(counts.items())))
         if gaps:
             print('  refresh_intervals', ' '.join(f'{k}x={v}' for k, v in sorted(gaps.items())))
+        if cadence:
+            for group, values in sorted(cadence_30_to_60(batch).items()):
+                print('  original_to_generated', group, ' '.join(f'{k}={v}' for k, v in values.items()))
         for name, samples in sorted(series.items()):
             stats = distribution(samples, name in ('display_interval', 'game_interval'))
             print(f'  {name} n={len(samples)}', ' '.join(f'{k}={v:.3f}' for k, v in stats.items() if k != 'n'))
@@ -142,6 +191,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('log', type=Path)
     parser.add_argument('--csv', type=Path, help='export joined measurements')
+    parser.add_argument('--cadence-30-to-60', action='store_true',
+                        help='compare game and display gaps for 2× FG at 30 game FPS on 60/90/120 Hz displays')
     args = parser.parse_args()
     try:
         with args.log.open(encoding='utf-8', errors='replace') as f:
@@ -153,7 +204,7 @@ def main():
                 writer = csv.DictWriter(f, list(dict.fromkeys(' '.join(FIELDS.values()).split())))
                 writer.writeheader()
                 writer.writerows(rows)
-        report(rows)
+        report(rows, args.cadence_30_to_60)
     except (OSError, ValueError) as error:
         parser.error(str(error))
 

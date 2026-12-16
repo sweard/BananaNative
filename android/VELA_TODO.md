@@ -2,11 +2,11 @@
 
 Updated 2026-12-16 · SM8850 / HTP v81 · Vela v0.28.0 · Baseline commit `a2a2acb5`
 
-**Current status** — [Phase 3D device results](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-3d-device-results) confirm the 3C cut fix, automatic scheduling and fast RIFE decoder choice. The first timing captures locate most long intervals between an original frame and the next generated frame. All five frame generation (FG) and six super-resolution (SR) graphs are unchanged.
+**Current status** — [Phase 3D device results](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-3d-device-results) confirm the 3C cut fix, automatic scheduling and fast RIFE decoder choice. The [cadence follow-up](../dm/games/04007EF01F8AE000/README.md#vela-0280-cadence-follow-up) links most long 120 Hz intervals to a short lead between the present call and the requested time. Keep both pacing defaults. All five frame generation (FG) and six super-resolution (SR) graphs are unchanged.
 
 **Next run** — Use Turnip v27.0.0-R3 as the primary driver on a virtual display with Fire Emblem Fortune's Weave. Keep Mainline v32 for comparison with 3B and the system driver for short compatibility checks. Keep the current five presets, 2× interpolation, Auto dispatch and serial fallback. Leave both new Ultra models on hold.
 
-**Order** — Finish 3D (presentation timing), then 3E (quality) and 3F (sustained performance and energy). Use those results for 5 (response modes) and 6A (scheduling). Defer low-motion policies, higher multipliers and system-driver tuning.
+**Order** — Start 3E (quality) with fixed HUD labels and check the remaining 3C settings behavior during the same session. Follow with 3F (sustained performance and energy). Use those results for 5 (response modes) and 6A (scheduling). Defer low-motion policies, higher multipliers and system-driver tuning.
 
 ## 1. Upgrade and restore scheduling · Complete
 
@@ -75,14 +75,15 @@ The tests used synthetic flow and masks. With a mask derived from the known midp
 - [x] Switch between Fused, FG2 and RIFE during play under Auto. Verify host overrides, serial fallback on injected rejection and recovery. Compare the fast RIFE presets with upstream using matched inputs.
 - [ ] Verify per-game inheritance and manual overrides through the launcher's settings UI.
 
-## 3D. Measure presentation cadence on Turnip · P0
+## 3D. Measure presentation cadence on Turnip · Short-run diagnosis complete
 
 - [x] Add [optional presentation diagnostics](README.md#frame-presentation-diagnostics) for game submissions, host FG work, generated slots, original images, present GPU timestamps, requested and actual times. Preserve guest IDs and frame order. The Vulkan offscreen probe read 60/60 present query pairs on slot reuse.
 - [x] [Analyze](../scripts/fg_trace.py) game and display intervals, p50/p95/p99, 1% lows, per-slot latency, missing observations and repeated refreshes. At 30 → 60 FPS the ideal 60/90/120 Hz timing model gives display 1% lows of 60/45/60 FPS. The 120 Hz model alone does not explain the device lows. Test delayed, missing and conflicting feedback [separately](../dm/tools/tests/test_fg_trace.py).
 - [x] Capture trace-off and trace-on windows at the observed refresh for Fused A, FG2 B, Ultra Fast B and FG off. Cross-check Vulkan feedback against SurfaceFlinger. Starting temperatures varied. Presentation timestamps exclude physical input latency.
 - [x] Compare original → generated and generated → original spacing, acquisition stalls, calibrated GPU completion where available, and requested versus actual display times.
 - [x] Compare the refresh grid and first-image pacing limit separately. Log refresh changes and missing feedback. The mixed-rate run does not support changing defaults.
-- [ ] Separate late game submissions from late presentation of on-time work. Repeat the controls with matched temperatures and longer, stable 60, 90 and 120 Hz windows. Cross-check the host refresh estimate against display intervals, allowing for the expected 1/2-refresh alternation at 90 Hz.
+- [x] Use [`--cadence-30-to-60`](README.md#frame-presentation-diagnostics) to count long game intervals, requests beyond the expected slot and late display after an in-budget request. Check calibrated GPU end times for each group.
+- [x] Compare the two controls separately in longer windows at measured 60, 90 and 120 Hz. Cross-check Vulkan against SurfaceFlinger, exclude clock transitions and allow the expected 1/2-refresh alternation at 90 Hz. Starting temperatures were similar in the controlled repeats. Keep temperature matching in 3F.
 
 ## 3E. Compare quality across scenes · P1
 
@@ -105,6 +106,7 @@ The tests used synthetic flow and masks. With a mask derived from the known midp
 - [x] Compare Vela v0.28.0 at `52c97e3` with Android. In `npu-layer/npufg/vela_mlfifg_layer.cpp`, `parseLatencyModeStr` maps Fast to microlag (0), Instant to zerolag (1), Max Smooth to buffered (2). Fast limits the lead of the first output and can flush a late real frame. Instant queues the real frame first, then extrapolates with a sample time above 1. Max Smooth allows more queue cushion. The displayed millisecond labels are upstream targets.
 - [x] Android [queues the midpoint before the current frame](../dm/gfx/vk_android/vka_present.c) and [aligns desired times to the refresh grid](../dm/gfx/vk_android/vka_fgtime.h). Changing only a present deadline cannot implement Instant. It would also require real-first submission, extrapolation, safe image lifetimes and cut handling. Keep the current 2× path as the control.
 
+- [ ] At 120 Hz, test whether a small, bounded increase in the lead of the generated image reduces long intervals without the full latency cost of disabling the first-image cap. Compare against both 3D controls. Retain the refresh grid.
 - [ ] Evaluate Instant, Fast and Max Smooth at 2×. Compare input-to-display latency, missed presents and frame pacing at matched refresh rates. Keep latency selection independent of NPU scheduling.
 
 ## 6A. Evaluate adaptive scheduling · P1
