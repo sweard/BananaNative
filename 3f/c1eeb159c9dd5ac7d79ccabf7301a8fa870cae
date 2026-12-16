@@ -1,0 +1,47 @@
+dm/gfx/vk_android/fgui/spv.py
+  s_c52d969b048e3f::t_e12162d077cbd8 4-5,10,43-44,52,66-70,73-77,80-81,93-94
+android/host/CMakeLists.txt
+  s_c52d969b048e3f::t_7450f55d68cc51 41,43-57,151
+  s_c52d969b048e3f::t_689191bfadb344 42,58
+dm/gfx/vk_android/vka_fgmv.c
+  s_c52d969b048e3f::t_689191bfadb344 34-36
+  s_c52d969b048e3f::t_7450f55d68cc51 33
+dm/gfx/vk_android/fgmv/spv.py
+  s_c52d969b048e3f::t_689191bfadb344 4-5,10,45-46,54,68-72,75-79,82-83,95-96
+.github/README.md
+  s_832dd79f78a59a::t_6f25aa403ded59 10,16,25
+  s_832dd79f78a59a::t_b4c03483146154 9,17,27
+dm/gfx/vk_android/vka_fgui.c
+  s_c52d969b048e3f::t_7450f55d68cc51 27-30
+README.md
+  s_832dd79f78a59a::t_6f25aa403ded59 10,16,25
+  s_832dd79f78a59a::t_b4c03483146154 9,17,27
+android/README.md
+  s_c52d969b048e3f::t_9ebb85ad826238 107-110
+dm/games/04007EF01F8AE000/README.md
+  s_c52d969b048e3f::t_7c1ef9df6a88f4 126-131
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3fc1eeb159c9dd5ac7d79ccabf7301a8fa870cae",
+  "prompts": {},
+  "sessions": {
+    "s_832dd79f78a59a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a27ca1-0090-7711-be19-f55b058ec423",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_c52d969b048e3f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27ca1-0090-7711-be19-f55b058ec423",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
