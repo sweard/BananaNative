@@ -1,0 +1,19 @@
+android/VELA_TODO.md
+  s_c52d969b048e3f::t_4a95cdf17510db 9,33-34,42-43,53-54,89,98-100,102
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "81823c829691a0f4b5fc9b235f8a7ea301810999",
+  "prompts": {},
+  "sessions": {
+    "s_c52d969b048e3f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27ca1-0090-7711-be19-f55b058ec423",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
