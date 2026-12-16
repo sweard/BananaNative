@@ -6,7 +6,7 @@ Updated 2026-12-16 · SM8850 / HTP v81 · Vela v0.28.0 · Baseline commit `a2a2a
 
 **Next run** — Use Turnip v27.0.0-R3 as the primary driver on a virtual display with Fire Emblem Fortune's Weave. Keep Mainline v32 for comparison with 3B and the system driver for short compatibility checks. Keep the current five presets, 2× interpolation, Auto dispatch and serial fallback. Leave both new Ultra models on hold.
 
-**Order** — Start 3F by validating the power source and confirming the live battlefield visually before each run. Use the sustained measurements for 5 (response modes) and 6A (scheduling). Defer low-motion policies, higher multipliers and system-driver tuning.
+**Order** — Skip all remaining phase 3 work. Phase 4 stays on hold. Start phase 5 with the 120 Hz presentation timing experiment using the phase 3D controls, then compare latency modes at 2×. Follow with phase 6A using the phase 2 scheduling profiles. Defer low-motion policies, higher multipliers and system-driver tuning.
 
 ## 1. Upgrade and restore scheduling · Complete
 
@@ -30,7 +30,8 @@ Use the same Fire Emblem battle save and follow the [device test guide](TESTING.
 
 - [x] Run all four plans on both drivers with RIFE Ultra Fast and MLFI Fused. Confirm SR and FG activity, active plans, HVX overrides and any fallback. Host call overlap alone cannot establish parallel execution on the HTP.
 - [x] Compare game and output FPS, presentation 1% lows, SR and FG queue and inference times, generated/eligible pairs, busy skips, cuts, errors, overlaps and rejections. Use 120-input summaries and separate per-frame diagnostics.
-Track matched long runs and power in 3F. Track timing distributions in 3D.
+
+Phase 3D covers timing distributions. The short runs do not establish sustained performance or energy use.
 
 ## 3. Improve motion and idle behavior · Complete
 
@@ -38,7 +39,8 @@ Track matched long runs and power in 3F. Track timing distributions in 3D.
 - [x] **P1 static scenes.** Skip FG inference and synthesis on still pairs across all five presets. Offscreen sequences passed 345/345 checks at three sizes with simulated QNN calls. All 180 idle pairs avoided inference. Slow pans and HUD changes woke FG immediately.
 - [x] Measure inference counts on the map, battle overlay, title, menu and continue dialog. Exercise exact holds, resumption, slow motion and small HUD changes on the HTP.
 - [x] Compare the real [`mean_dy` output](../dm/gfx/vk_android/vela/framegen.inc) for FG2 and Fused on pans and cuts. The device result supersedes the offline luma proxy for these models.
-Track longer pauses and visual artifacts in 3E, and idle energy in 3F.
+
+Phase 3E covers longer pauses and visual artifacts. Idle energy remains unmeasured.
 
 ## 3B. Select the optical flow path by model · First device comparison complete
 
@@ -48,7 +50,8 @@ Track longer pauses and visual artifacts in 3E, and idle energy in 3F.
 - [x] **P1** Check the packaged shaders and all 11 model hashes. Standard cases passed 75/75, stress cases 100/100, direct flow checks 17/17 and idle, motion, cut and reset sequences 345/345. Host dispatch tests covered all four plans.
 - [x] **P1** Diagnose the fast RIFE presets offscreen and retain both paths for device comparisons.
 - [x] Compare all five presets against `DM_VELA_FLOW=0` on both drivers with plan B. Measure full-frame and edge error on identical inputs within each driver, and collect live frame rates, GPU busy time and available presentation latency samples.
-- [ ] **P2** Evaluate the optional `splat_flow` pass separately for multi-frame generation.
+
+**Skipped** — Separate evaluation of the optional `splat_flow` pass for multi-frame generation.
 
 ### RIFE Fast and Ultra Fast · Offscreen diagnosis
 
@@ -83,7 +86,7 @@ The tests used synthetic flow and masks. With a mask derived from the known midp
 - [x] Compare original → generated and generated → original spacing, acquisition stalls, calibrated GPU completion where available, and requested versus actual display times.
 - [x] Compare the refresh grid and first-image pacing limit separately. Log refresh changes and missing feedback. The mixed-rate run does not support changing defaults.
 - [x] Use [`--cadence-30-to-60`](README.md#frame-presentation-diagnostics) to count long game intervals, requests beyond the expected slot and late display after an in-budget request. Check calibrated GPU end times for each group.
-- [x] Compare the two controls separately in longer windows at measured 60, 90 and 120 Hz. Cross-check Vulkan against SurfaceFlinger, exclude clock transitions and allow the expected 1/2-refresh alternation at 90 Hz. Starting temperatures were similar in the controlled repeats. Keep temperature matching in 3F.
+- [x] Compare the two controls separately in longer windows at measured 60, 90 and 120 Hz. Cross-check Vulkan against SurfaceFlinger, exclude clock transitions and allow the expected 1/2-refresh alternation at 90 Hz. Starting temperatures were similar in the controlled repeats.
 
 ## 3E. Compare quality across scenes · Device comparison complete
 
@@ -91,12 +94,12 @@ The tests used synthetic flow and masks. With a mask derived from the known midp
 - [x] [Measure fixed HUD text](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-3e-image-quality) over consecutive frames separately from full-frame and edge error. Inspect targeting brackets, occlusion, moving portraits and translucent HUD against uncompressed originals. Distinguish the rewind timeline from the live battlefield.
 - [x] Check subtitles and resumption after a long dialogue hold. Distinguish animated waiting scenes from exact repeats.
 - [x] Compare FG2 with Fused and Fast with Quality. Include reversals, pans and cuts. Keep the current defaults until visual inspection and timing support a change.
-- [ ] **P2 follow-up** Isolate local transitions in a repeatable test. Measure disappearing text and portrait fragments below the bright-text threshold, and distinguish trailing corners already in the source from defects introduced by FG.
 
-## 3F. Measure sustained performance and energy · P1
+**Skipped** — A dedicated regression test for disappearing text, portrait fragments and trailing selection corners. These artifacts remain open.
 
-- [ ] Check a reliable power source before drawing energy conclusions. USB net current and zero-valued rail samples are unusable. Compare true stills, animated menus and play separately.
-- [ ] Verify the minimap and bottom-right battle controls before measuring. Exclude the rewind timeline from battlefield windows. Match refresh, starting temperature, brightness, save and camera motion. Compare Fused A with serial 4/4, then FG2 and Ultra Fast A/B. Measure frame intervals, queue delays, power, energy per displayed frame and thermal throttling over repeated long runs.
+## 3F. Measure sustained performance and energy · Skipped
+
+Power-source validation and matched long runs for Fused, FG2 and Ultra Fast were skipped. USB net current and zero-valued rail samples cannot establish energy per displayed frame. Sustained frame rates and thermal throttling remain unverified.
 
 ## 4. Add RIFE Ultra · P1 · On hold
 
