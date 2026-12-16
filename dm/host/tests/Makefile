@@ -94,6 +94,7 @@ run: $(B)/t_language $(B)/t_motion $(B)/t_heap_size $(B)/t_touch $(B)/t_gesture 
 	TMPDIR="$(abspath $(B))" $(B)/t_album $(QUIET)
 	$(B)/t_motion_pro
 	$(B)/t_motion_pro_mac
+	$(B)/t_motion_dsu
 	TMPDIR="$(abspath $(B))" $(B)/t_hid
 	$(B)/t_pad_hid
 	$(B)/t_haptics
@@ -106,6 +107,7 @@ run: $(B)/t_language $(B)/t_motion $(B)/t_heap_size $(B)/t_touch $(B)/t_gesture 
 	$(B)/t_gates
 	$(B)/t_android_av
 	$(B)/t_android_input
+	$(B)/t_android_dsu
 	$(B)/t_android_shlib
 	$(B)/t_android_imgmem
 	$(B)/t_android_zshare
@@ -113,6 +115,8 @@ run: $(B)/t_language $(B)/t_motion $(B)/t_heap_size $(B)/t_touch $(B)/t_gesture 
 	$(B)/t_android_prunebatch
 	$(B)/t_android_tstick
 	$(B)/t_android_dsplanes
+	$(B)/t_android_cubeview
+	$(B)/t_android_oq_first
 	$(B)/t_android_lowram
 	$(B)/t_android_livemap
 	$(B)/t_android_smap
@@ -125,12 +129,16 @@ run: $(B)/t_language $(B)/t_motion $(B)/t_heap_size $(B)/t_touch $(B)/t_gesture 
 	$(B)/t_android_pwbusy
 	$(B)/t_android_tf
 	$(B)/t_android_hangparts
+	$(B)/t_android_crumbs
 	$(B)/t_android_auto
 	$(B)/t_nvn_dpool
 	$(B)/t_android_t2tpath
 	$(B)/t_android_wbfollow
 	$(B)/t_nvn_levelof
 	$(B)/t_nvn_dlssrange
+	$(B)/t_window_table
+	$(B)/t_docked_sr
+	$(B)/t_android_tiledwb
 	$(B)/t_android_pckeep
 	$(B)/t_android_pwlist
 	$(B)/t_android_pworder
@@ -152,9 +160,14 @@ run: $(B)/t_language $(B)/t_motion $(B)/t_heap_size $(B)/t_touch $(B)/t_gesture 
 	$(B)/t_android_poolslot
 	$(B)/t_android_prepass
 	$(B)/t_android_tlsig
+	$(B)/t_android_fgpin
+	$(B)/t_android_fgpost
+	$(B)/t_android_fgnpace
+	$(B)/t_android_gensnap
 	$(B)/t_android_gbar
 	$(B)/t_android_memu
 	$(B)/t_android_quad_ind
+	$(B)/t_android_updepth
 	TMPDIR="$(abspath $(B))" $(B)/t_android_layerreq
 	$(B)/t_server_environment
 run: $(B)/t_nro
@@ -312,7 +325,7 @@ run: $(B)/t_ue_freed_ring
 $(B)/t_ue_freed_ring: t_ue_freed_ring.c ../hle_uemalloc.c ../hle.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -g -Wno-unused-function -I.. $(GINC) -o $@ t_ue_freed_ring.c
 $(B)/t_swkbd: t_swkbd.c ../hle_swkbd.c ../hle.h ../dm.h $(GAME_H) | $(B)
-	$(CLANG) -O1 -Wno-unused-function -I.. $(GINC) -o $@ t_swkbd.c ../hle_swkbd.c $(BIGSTACK)
+	$(CLANG) -O1 -Wno-unused-function -I.. $(GINC) -o $@ t_swkbd.c $(BIGSTACK)
 run: $(B)/t_bigstack
 $(B)/t_bigstack: t_bigstack.c ../hle_bigstack.c ../hle.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -Wall -Wno-unused-function -I.. $(GINC) -o $@ t_bigstack.c ../hle_bigstack.c
@@ -381,6 +394,9 @@ run: $(B)/t_motion_pro $(B)/t_motion_pro_mac
 run: $(B)/t_account
 $(B)/t_account: t_account.c ../hle_account.c ../hle.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function $(GINC) -o $@ t_account.c $(BIGSTACK)
+run: $(B)/t_motion_dsu
+$(B)/t_motion_dsu: t_motion_dsu.c ../motion_dsu.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -fsanitize=address,undefined -o $@ t_motion_dsu.c
 $(B)/t_motion_pro: t_motion_pro.c ../motion_pro.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -fsanitize=address,undefined -o $@ t_motion_pro.c
 $(B)/t_motion_pro_mac: t_motion_pro_mac.m ../motion_pro_mac.h ../motion_pro.h ../dm_input.h | $(B)
@@ -472,7 +488,7 @@ resolution: $(B)/t_resolution
 	$(B)/t_resolution 1 60 old
 	$(B)/t_resolution 1 30 wrong
 	@for fps in 0 30 60; do for mode in 0 1 unset invalid; do $(B)/t_resolution $$mode $$fps asia || exit 1; done; done
-tsan: $(B)/t_audio_spsc_tsan $(B)/t_hid_tsan
+tsan: $(B)/t_audio_spsc_tsan $(B)/t_hid_tsan fgui-tsan
 	$(B)/t_audio_spsc_tsan
 	TMPDIR="$(abspath $(B))" $(B)/t_hid_tsan
 
@@ -555,9 +571,12 @@ coverage:
 	LLVM_PROFILE_FILE="$(call cov_profile,$(B)/cov)" $(MAKE) -i B=$(B)/cov SAN="$(COV_FLAGS)" run
 	@$(call cov_export,$(B)/cov)
 # The Android host's pure parts (dm/host/android): resampler, channel map, SPS size, MediaCodec picture layouts; gamepad / touch / sensor mapping
-run: $(B)/t_android_av $(B)/t_android_input $(B)/t_android_shlib $(B)/t_android_spvpatch $(B)/t_android_imgmem $(B)/t_android_zshare $(B)/t_android_texlimit $(B)/t_android_prunebatch $(B)/t_android_tstick $(B)/t_android_dsplanes $(B)/t_android_lowram $(B)/t_android_livemap $(B)/t_android_smap $(B)/t_android_mapbudget $(B)/t_android_rsslog $(B)/t_android_hostmem $(B)/t_android_psogate $(B)/t_android_hangparts $(B)/t_android_wbfollow $(B)/t_android_pckeep $(B)/t_android_pwlist $(B)/t_android_pworder $(B)/t_android_fmtlist $(B)/t_android_place $(B)/t_android_ovl $(B)/t_android_pace $(B)/t_android_fgpace $(B)/t_lse_unaligned $(B)/t_android_skipwarn $(B)/t_android_gmem $(B)/t_android_fpenv $(B)/t_android_soft $(B)/t_android_qsched $(B)/t_android_poolslot $(B)/t_android_prepass $(B)/t_android_tlsig $(B)/t_android_texown $(B)/t_android_gbar $(B)/t_android_memu $(B)/t_android_auto $(B)/t_android_layerreq $(B)/t_android_driverpath $(B)/t_android_placefail $(B)/t_android_rplist $(B)/t_android_quad_ind $(B)/t_android_vdef $(B)/t_android_acqwait
+run: $(B)/t_android_av $(B)/t_android_input $(B)/t_android_shlib $(B)/t_android_spvpatch $(B)/t_android_imgmem $(B)/t_android_zshare $(B)/t_android_texlimit $(B)/t_android_prunebatch $(B)/t_android_tstick $(B)/t_android_dsplanes $(B)/t_android_cubeview $(B)/t_android_oq_first $(B)/t_android_lowram $(B)/t_android_livemap $(B)/t_android_smap $(B)/t_android_mapbudget $(B)/t_android_rsslog $(B)/t_android_hostmem $(B)/t_android_psogate $(B)/t_android_hangparts $(B)/t_android_crumbs $(B)/t_android_wbfollow $(B)/t_android_pckeep $(B)/t_android_pwlist $(B)/t_android_pworder $(B)/t_android_fmtlist $(B)/t_android_place $(B)/t_android_ovl $(B)/t_android_pace $(B)/t_android_fgpace $(B)/t_lse_unaligned $(B)/t_android_skipwarn $(B)/t_android_gmem $(B)/t_android_fpenv $(B)/t_android_soft $(B)/t_android_qsched $(B)/t_android_poolslot $(B)/t_android_prepass $(B)/t_android_tlsig $(B)/t_android_fgpin $(B)/t_android_fgpost $(B)/t_android_fgnpace $(B)/t_android_gensnap $(B)/t_android_texown $(B)/t_android_gbar $(B)/t_android_memu $(B)/t_android_auto $(B)/t_android_layerreq $(B)/t_android_driverpath $(B)/t_android_placefail $(B)/t_android_rplist $(B)/t_android_quad_ind $(B)/t_android_vdef $(B)/t_android_acqwait
 $(B)/t_android_av: t_android_av.c ../android/av_android.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. $(WEAK_HOST) -o $@ t_android_av.c
+run: $(B)/t_android_dsu
+$(B)/t_android_dsu: t_android_dsu.c ../android/motion_dsu.c ../motion_dsu.h ../dm_input.h ../dm.h $(GAME_H) | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -fsanitize=address,undefined -I.. $(GINC) -o $@ t_android_dsu.c
 $(B)/t_android_input: t_android_input.c ../android/input_map.c ../android/input_map.h ../../gfx/vk_android/vka_present_fit.h ../motion_fusion.h ../dm_input.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_input.c
 # The Android Vulkan replay's shader library reader and binding walker (dm/gfx/vk_android/vka_shlib.c, vka_bind.c) with the vendored zstd decoder, the older ABIs it plays (vka_abi_compat.h) and the write log's formats (vka_gml.h); DM_VK_SHLIB=<dmsh_vk.lib> adds the real library
@@ -585,6 +604,12 @@ $(B)/t_android_tstick: t_android_tstick.c $(VKA)/vka_tstick.h | $(B)
 # Depth and stencil planes in the render pass feedback rule (vka_dsplanes.h; vka_draw.c)
 $(B)/t_android_dsplanes: t_android_dsplanes.c $(VKA)/vka_dsplanes.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_dsplanes.c
+# Sampled cube-view layer ranges counted in cubes, as nvn_mtl.m tex_by_id (vka_cubeview.h; vka_tex.c view_of, vka_tex_id_can_cube)
+$(B)/t_android_cubeview: t_android_cubeview.c $(VKA)/vka_cubeview.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_cubeview.c
+# Samples-passed counting: the first report with no reset before it starts counting and writes 0, the base for later paired reports (vka_oq_count.h; vka_exec.c oq_report)
+$(B)/t_android_oq_first: t_android_oq_first.c $(VKA)/vka_oq_count.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_oq_first.c
 # A profile's low-RAM keys: the predicate (profile keys, MemTotal at most 12 GiB, DM_VK_LOW_RAM) and the image cache's ceiling (vka_lowram.h; vka_tex.c vka_low_ram, img_limit_update)
 $(B)/t_android_lowram: t_android_lowram.c $(VKA)/vka_lowram.h $(VKA)/vka_texlimit.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_lowram.c
@@ -621,6 +646,20 @@ run: $(B)/t_nvn_levelof
 $(B)/t_nvn_dlssrange: t_nvn_dlssrange.c ../../gfx/nvn/nvn_dlss_range.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -fsanitize=address,undefined -I.. -o $@ t_nvn_dlssrange.c
 run: $(B)/t_nvn_dlssrange
+# The window-size table (window_table.h; loader.c window_table_apply): the display and Resolution settings, the crop, the exact DLSS ratio and the lever's words; the quality
+# rows, the slots and the render-factor candidates, and the render factor pick (docked_sr.h) against reference vectors
+$(B)/t_window_table: t_window_table.c ../window_table.h ../docked_sr.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_window_table.c -lm
+run: $(B)/t_window_table
+# The docked spatial-ratio index (docked_sr.h; loader.c docked_sr_apply): the env parse, the word check, the new words and table, the sizes by the game's ceil and DRS level;
+# the render factor's words and DM_DOCKED_RENDER_PCT
+$(B)/t_docked_sr: t_docked_sr.c ../docked_sr.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_docked_sr.c -lm
+run: $(B)/t_docked_sr
+# The profile's block-linear write-back target: its exact shape, DM_VK_TILED_WB_TARGET and the rest of the rule (vka_twbtgt.h; vka_tex.c twb_tgt_kind)
+$(B)/t_android_tiledwb: t_android_tiledwb.c $(VKA)/vka_twbtgt.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_tiledwb.c
+run: $(B)/t_android_tiledwb
 run: nvn-replay-storage
 .PHONY: nvn-replay-storage
 nvn-replay-storage: $(B)/t_nvn_cmdarena $(B)/t_android_texcontent
@@ -655,6 +694,12 @@ android-tf: $(B)/t_android_tf
 # Where in a submission the GPU stopped, from the parts' timestamps (vka_hangparts.h; vka_exec.c vka_exec_hang_parts)
 $(B)/t_android_hangparts: t_android_hangparts.c $(VKA)/vka_hangparts.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_hangparts.c
+# GPU breadcrumbs: the present's crumbs, their text and the fence of a part-start crumb (vka_crumbs.h; vka_exec.c "GPU breadcrumbs")
+$(B)/t_android_crumbs: t_android_crumbs.c $(VKA)/vka_crumbs.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_crumbs.c
+.PHONY: android-crumbs
+android-crumbs: $(B)/t_android_crumbs
+	$(B)/t_android_crumbs
 # Automatic defaults by driver: the rules and the "[auto]" log line (vka_auto.h; vka_dev.c auto_log)
 $(B)/t_android_auto: t_android_auto.c $(VKA)/vka_auto.h $(VKA)/vka_psogate.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_auto.c
@@ -662,7 +707,7 @@ $(B)/t_android_auto: t_android_auto.c $(VKA)/vka_auto.h $(VKA)/vka_psogate.h | $
 $(B)/t_android_pckeep: t_android_pckeep.c $(VKA)/vka_pckeep.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_pckeep.c
 # The prewarm list's records and the profiles' seed lists (vka_pwlist.h; vka_pso.c pw_*): a seed of another key layout fails here, not silently on the phone
-$(B)/t_android_pwlist: t_android_pwlist.c $(VKA)/vka_pwlist.h $(VKA)/vka_gkey.h $(wildcard ../../games/*/vk_prewarm.bin) | $(B)
+$(B)/t_android_pwlist: t_android_pwlist.c $(VKA)/vka_pwlist.h $(VKA)/vka_gkey.h $(VKA)/vka_tess.h $(wildcard ../../games/*/vk_prewarm.bin) | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -DGAMES_DIR='"$(abspath ../../games)"' -o $@ t_android_pwlist.c
 # Prewarm list ordering and heavy-compute lane scheduler (vka_pworder.h; vka_pso.c pw_start / pw_main)
 $(B)/t_android_pworder: t_android_pworder.c $(VKA)/vka_pworder.h $(VKA)/vka_pwlist.h $(VKA)/vka_gkey.h | $(B)
@@ -747,6 +792,26 @@ $(B)/t_android_prepass: t_android_prepass.c $(VKA)/vka_prepass.h | $(B)
 # Host-signalled timelines on the Android replay (dm/gfx/vk_android/vka_tlsig.h): queue order, the ring's bound, strictly increasing signals per timeline
 $(B)/t_android_tlsig: t_android_tlsig.c $(VKA)/vka_tlsig.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_tlsig.c
+# Frame generation under the UI on the Android replay: the snapshot pins (dm/gfx/vk_android/vka_fgpin.h; a slot a submission reads is not rewritten until its fence) and
+# the settings snapshot both threads read (vka_gensnap.h); both also under ThreadSanitizer (make fgui-tsan, part of make tsan)
+$(B)/t_android_fgpin: t_android_fgpin.c $(VKA)/vka_fgpin.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_fgpin.c -lpthread
+# LSFG's input without UI only while its composite is ready, and the generated frames of a pair dropped when the composite it needs fails (vka_fgpost.h)
+$(B)/t_android_fgpost: t_android_fgpost.c $(VKA)/vka_fgpost.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_fgpost.c
+# Native FG's own pacing: what is generated after a stall or a burst, and how long each image is held (vka_fgnpace.h)
+$(B)/t_android_fgnpace: t_android_fgnpace.c $(VKA)/vka_fgnpace.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_fgnpace.c -lm
+$(B)/t_android_gensnap: t_android_gensnap.c $(VKA)/vka_gensnap.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_gensnap.c -lpthread
+$(B)/t_android_fgpin_tsan: t_android_fgpin.c $(VKA)/vka_fgpin.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=thread -I.. -o $@ t_android_fgpin.c -lpthread
+$(B)/t_android_gensnap_tsan: t_android_gensnap.c $(VKA)/vka_gensnap.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=thread -I.. -o $@ t_android_gensnap.c -lpthread
+.PHONY: fgui-tsan
+fgui-tsan: $(B)/t_android_fgpin_tsan $(B)/t_android_gensnap_tsan
+	$(B)/t_android_fgpin_tsan
+	$(B)/t_android_gensnap_tsan
 
 # Soft textures and images that start at a finer texture level (vka_soft.h; vka_tex.c "Soft textures", sparse_base): candidates, level and view mapping, the whole-storage set
 $(B)/t_android_soft: t_android_soft.c $(VKA)/vka_soft.h | $(B)
@@ -759,6 +824,11 @@ $(B)/t_android_memu: t_android_memu.c $(VKA)/vka_memu_spv.c $(VKA)/vka_memu_spv.
 # Non-indexed indirect QUADS -> VkDrawIndexedIndirect compute header and host math
 $(B)/t_android_quad_ind: t_android_quad_ind.c $(VKA)/vka_quad_indirect_spv.h | $(B)
 	$(CLANG) -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -I$(VKA) -o $@ t_android_quad_ind.c
+# The depth convention FSR 3.1 takes a DLSS call's depth in (vka_updepth.h; vka_fsr3.c P_ZFLIP): the call's flags, DM_VK_FSR3_DEPTH, the flip shader built in or not, and
+# a pipeline or image that could not be made
+run: $(B)/t_android_updepth
+$(B)/t_android_updepth: t_android_updepth.c $(VKA)/vka_updepth.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_updepth.c
 
 # The replay's SPIR-V rewrite of integer-fed vertex inputs (vka_spvpatch.c): the selftest's vertex shader, validated by spirv-val when it is on the PATH; DM_VK_SPV_DIR=<.spv folder> adds those modules
 $(B)/t_android_spvpatch: t_android_spvpatch.c $(VKA)/vka_spvpatch.c $(VKA)/vka_spvpatch.h $(VKA)/vka_selftest_spv.h | $(B)
@@ -840,3 +910,10 @@ $(B)/t_android_pkp_ui43: t_android_pkp_ui43.c ../android/pkp_ui43.c ../android/p
 
 $(B)/t_err_code: t_err_code.c ../err_code.h | $(B)
 	$(CLANG) -O1 -Wall -Werror -o $@ $<
+
+.PHONY: threadname
+threadname: $(B)/t_android_thread_name
+	$(B)/t_android_thread_name
+run: threadname
+$(B)/t_android_thread_name: t_android_thread_name.c ../plat/plat_thread_name.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_thread_name.c -lpthread

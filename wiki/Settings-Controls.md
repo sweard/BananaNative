@@ -31,9 +31,9 @@ Each connected gamepad is a player of its own. The in-game panel's **Controllers
 - **Default:** on.
 
 ## Button mapping
-- **What it does:** one row per Switch button with the controller button that presses it. Tap a row, then press a button on the controller; it swaps with the one it replaces. **Save** stores it, **Reset to default** drops it. The on-screen controls are not changed.
-- **When to toggle:** when your controller's layout differs from the game's expectation.
-- **What to expect:** applies at the next start (the host reads it once). Settings has the default for every game; a game's own mapping wins.
+- **What it does:** one row per Switch button with the controller button that presses it, plus quick face-layout buttons (**Switch (B/A, Y/X)**, **Xbox (A/B, X/Y)**, **Xbox A/B**) that switch A/B/X/Y while keeping shoulder and D-pad assignments intact. Tap a row, then press a button on the controller; it swaps with the one it replaces. **Save** stores it, **Reset to default** drops it. The on-screen controls are not changed. When gamepads are connected, Settings lets you choose **All controllers (default)** or save a mapping bound to a specific controller.
+- **When to toggle:** when your controller's layout differs from the game's expectation, or when switching between Xbox-style and Nintendo-style controllers.
+- **What to expect:** Settings' **All controllers (default)** and Game settings apply at the next start (a game's own mapping wins over the global default); a controller's own saved mapping applies automatically when that controller connects or during play.
 
 ## Xbox button label swap
 - **What it does:** for Xbox-style layouts. **Off**, **Swap labels for X/Y and A/B** (the on-screen prompts are redrawn), or **Swap labels for X/Y, swap buttons A/B** (prompts for X/Y are redrawn and A and B are swapped by label).

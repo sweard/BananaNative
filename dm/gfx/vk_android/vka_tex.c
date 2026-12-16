@@ -6,6 +6,7 @@
 // one object and a present through another meet. Every image stays in VK_IMAGE_LAYOUT_GENERAL after its first use: no layout tracking until the draw path needs it
 #if defined(__ANDROID__)
 #include "vka.h"
+#include "vka_cubeview.h"
 #include "vka_texcontent.h"
 #include "vka_poolslot.h"
 #include "vka_dsplanes.h"
@@ -15,6 +16,7 @@
 #include "../nvn/nvn_dirty.h"
 #include <errno.h>
 #include <fcntl.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,8 +29,12 @@
 #include "vka_lowram.h"
 #include "vka_spvpatch.h"
 #include "game_profile.h"
+#ifndef DM_GAME_LOW_RAM_ADDR_NOPLACE
+#define DM_GAME_LOW_RAM_ADDR_NOPLACE 0   // (an older header)
+#endif
 #include "vka_texown.h"
 #include "vka_wbfollow.h"
+#include "vka_twbtgt.h"   // the profile's write-back target (twb_tgt_kind)
 #include "vka_block_linear_spv.h"   // the block-linear write-back shader (tiled_wb_record)
 #include "../nvn/nvn_tex.h"
 
@@ -603,6 +609,50 @@ static vka_img *img_create(const tex_t *t, const vka_fmt *f, uint32_t base) {
         VRED("sparse texture serial %llu %ux%u format %#x: dense from level %u (levels %u-%u left out: the sparse address space is full)", (unsigned long long)t->serial, t->d.width, t->d.height, t->d.format, b, base, b - 1); }
     return im;
 }
+static int img_linear_zero(vka_img *im, VkImageCreateInfo ci, const uint32_t *formats, uint32_t nformats) {
+    // Start with large sparse color targets in the tested UNORM formats.
+    unsigned excluded = NVN_TEXTURE_FLAGS_LINEAR | NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET | NVN_TEXTURE_FLAGS_DISPLAY;
+    if (!g_zwant || !vka_shader_direct_images() || !VKA_ENV("DM_VK_ZSHARE", 1) || !im->vpool || im->is_video || im->fl.any ||
+        im->d.target != NVN_TEXTURE_TARGET_2D || !(im->d.flags & NVN_TEXTURE_FLAGS_SPARSE) || (im->d.flags & excluded) ||
+        im->base || im->layers != 1 || im->samples != 1 || im->L.size < (128ull << 20) ||
+        (ci.format != VK_FORMAT_R8_UNORM && ci.format != VK_FORMAT_R16_UNORM && ci.format != VK_FORMAT_R16G16_UNORM)) return 0;
+    VkFormatFeatureFlags sampled = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+    VkFormatFeatureFlags source = sampled | VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_TRANSFER_SRC_BIT;
+    VkFormatProperties p;
+    vk.vkGetPhysicalDeviceFormatProperties(V.pd, ci.format, &p);
+    source |= p.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_MINMAX_BIT;
+    if ((p.linearTilingFeatures & source) != source) return 0;
+    for (uint32_t i = 0; i < nformats; i++) {
+        vk.vkGetPhysicalDeviceFormatProperties(V.pd, (VkFormat)formats[i], &p);
+        VkFormatFeatureFlags view = sampled | (p.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_MINMAX_BIT);
+        if ((p.linearTilingFeatures & view) != view) return 0;
+    }
+    ci.flags |= VK_IMAGE_CREATE_ALIAS_BIT;
+    ci.tiling = VK_IMAGE_TILING_LINEAR;
+    ci.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    ci.initialLayout = VK_IMAGE_LAYOUT_PREINITIALIZED;
+    VkImageFormatProperties lim;
+    if (vk.vkGetPhysicalDeviceImageFormatProperties(V.pd, ci.format, ci.imageType, ci.tiling, ci.usage, ci.flags, &lim) ||
+        im->w > lim.maxExtent.width || im->h > lim.maxExtent.height || im->levels > lim.maxMipLevels) return 0;
+    if (vk.vkCreateImage(V.dev, &ci, NULL, &im->img)) return 0;
+    uint64_t fresh = 0;
+    if (vka_imem_bind_linear_zero(im->img, &im->m, &fresh)) {
+        vk.vkDestroyImage(V.dev, im->img, NULL);
+        im->img = VK_NULL_HANDLE;
+        return 0;
+    }
+    im->usage = ci.usage;
+    im->cflags = ci.flags;
+    if (fresh) vka_mem_grew(fresh);
+    g_img_made_n++;
+    g_img_made_b += fresh;
+    made_note((uint64_t)(uintptr_t)im->mem, im->w, im->h, im->layers, im->levels, im->d.format, im->d.flags, im->m.size);
+    static _Atomic int logged;
+    if (atomic_fetch_add(&logged, 1) < 32)
+        VLOG("linear zero image: serial %llu %ux%u format %d, %u mips, %.2f MiB requirements, %.2f MiB newly allocated",
+             (unsigned long long)im->serial, im->w, im->h, ci.format, im->levels, im->m.size / 1048576.0, fresh / 1048576.0);
+    return 1;
+}
 // res: a sparse residency image; *why (with res, on NULL): 1 = the sparse address space is full, 2 = refused otherwise (a dense one may be made), 3 = the format has no sparse
 // residency at this shape (a dense one may be made)
 static vka_img *img_create_(const tex_t *t, const vka_fmt *f, uint32_t base, int res, int *why, uint64_t *need) {
@@ -692,6 +742,7 @@ static vka_img *img_create_(const tex_t *t, const vka_fmt *f, uint32_t base, int
     im->usage = u; im->cflags = fl; im->nvf = (uint32_t)nfl; memcpy(im->vf, fls, sizeof im->vf);   // (fls: 2 + VKFL_MAX entries, as vf)
     VkImageCreateInfo ci = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .pNext = nfl ? &fli : NULL, .flags = fl, .imageType = it, .format = f->vk, .extent = {im->w, im->h, im->depth}, .mipLevels = im->levels,
         .arrayLayers = im->layers, .samples = (VkSampleCountFlagBits)im->samples, .tiling = VK_IMAGE_TILING_OPTIMAL, .usage = u, .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED};
+    if (!res && img_linear_zero(im, ci, fls, (uint32_t)nfl)) return im;
     VkResult r = vk.vkCreateImage(V.dev, &ci, NULL, &im->img);
     if (r && res) { VRED_ONCE("sparse residency image of serial %llu: vkCreateImage %d: dense images instead", (unsigned long long)t->serial, r); *why = 2; free(im); return NULL; }
     if (r) { VRED("texture serial %llu %ux%ux%u format %#x (VkFormat %d) levels %u layers %u samples %u: vkCreateImage %d", (unsigned long long)t->serial, im->w, im->h, im->depth, d->format, f->vk, im->levels, im->layers, im->samples, r); free(im); return NULL; }
@@ -862,6 +913,118 @@ static uint64_t mem_hash(const uint8_t *p, uint64_t n) { uint64_t h = 1469598103
 enum { GW_COPY, GW_FILL, GW_UPDATE, GW_OPAQUE };
 typedef struct { uint64_t lo, hi, src, seq, fence; uint32_t kind, value; uint8_t *data; } gw_t;
 static gw_t *g_gw; static int g_ngw, g_gwcap; static uint64_t g_gwseq = 1, g_gw_over, g_gw_late;
+// The pending writes (not done yet: every entry left by the last prepare's compaction, and each one recorded since) as intervals sorted by their start, each carrying the highest
+// end of any interval that starts at or before it, so that a read can prove in one binary search that no pending write reaches it and needs neither the lock nor the scan.
+// Coarser sets do not do it: with a whole-space box [lo, hi), with 64 MiB regions, and with a 64 KiB page bloom, every read of this game still took the scan (measured: 0 %
+// passed) although none of the reads that scanned overlapped a pending write (measured: 0 %) - the sets held the writes whose fence had been done since the last prepare, and
+// one of those (a heap-sized copy or fill) covers the range the uniform words are read from. So the set drops an interval as soon as its fence is done (gw_ivl_refilter, once a
+// frame at most, from the read that sees the set's highest fence done), exactly as the scan does.
+// Replay-owned: the set is written (gw_pending_add, gw_pending_reset, gw_ivl_refilter) and probed without g_tmu (vka_tex_gw_read) only on the thread that owns the replay and
+// walks g_gw; that ownership is what serializes its plain writes (memmove, qsort, the header fields) against the probe, not g_tmu or a publication protocol. g_tmu serializes
+// g_gw against the other threads that record, and the slow paths (refilter and scan) take it as well. Any change that lets another thread probe or write the set has to
+// publish a snapshot a concurrent reader can walk, or take g_tmu on both sides. An interval whose fence was not known when it was recorded (0, set at the commit) stays until
+// the next prepare rebuilds the set, which only sends more reads to the scan, never fewer than the scan would decide. (DM_VK_RD_GWBOX=0, live, for A/B: always scan.)
+typedef struct { uint64_t lo, hi, fence, himax; } gw_ivl;   // a pending write's start, end and fence, and the highest end of any pending write that starts at or before it
+// The set is a fixed array and never a grown one: the probe above walks it by index, so a grown or reallocated array would move it under that walk. A frame with more pending
+// writes than this marks the set full, and the reads take the scan until the next prepare rebuilds it: the scan is the right answer either way, and a game with that many
+// pending writes had only the scan before the set existed
+enum { GW_IVL_MAX = 2048 };
+static gw_ivl g_gw_ivl[GW_IVL_MAX]; static int g_gw_nivl; static int g_gw_ivl_full; static uint64_t g_gw_ivl_fmax;   // all four: replay-owned, see above
+static _Atomic unsigned long long g_gw_rskip, g_gw_rlskip, g_gw_rscan, g_gw_rfail;   // reads the interval set cleared lock-free, reads cleared after taking g_tmu, reads that scanned, fallback tries with the test on (pace line)
+static _Atomic unsigned long long g_gw_rover, g_gw_rnone;              // of the reads that scanned: one whose range a pending write overlaps, one that found no pending write over it
+static _Atomic int g_gw_ngw_max;   // the longest pending list seen: written under g_tmu (gw_ngw_note), sampled relaxed by the pace line from another thread
+static inline uint64_t gw_ivl_lo(int i) { return g_gw_ivl[i].lo; }
+static inline uint64_t gw_ivl_himax(int i) { return g_gw_ivl[i].himax; }
+static inline uint64_t gw_ivl_fmax(void) { return g_gw_ivl_fmax; }
+static inline uint64_t gw_ivl_done(void) { return gw_ivl_fmax(); }   // vka_done() the set was last made exact for; a later one may drop more intervals
+static inline int gw_ivl_n(void) { return g_gw_nivl; }
+static void gw_ngw_note(int n) {   // (g_tmu held by the caller) raise the high-water mark with a relaxed atomic store: the stats read it from a thread that does not hold g_tmu
+    if (n > atomic_load_explicit(&g_gw_ngw_max, memory_order_relaxed)) atomic_store_explicit(&g_gw_ngw_max, n, memory_order_relaxed);
+}
+static int gw_ivl_cmp(const void *a, const void *b) {
+    uint64_t x = ((const gw_ivl *)a)->lo, y = ((const gw_ivl *)b)->lo;
+    return x < y ? -1 : x > y ? 1 : 0;
+}
+static void gw_ivl_ends(void) {   // (g_tmu held) the running highest end over the intervals as they are now
+    uint64_t h = 0;
+    for (int j = 0; j < g_gw_nivl; j++) { if (g_gw_ivl[j].hi > h) h = g_gw_ivl[j].hi; g_gw_ivl[j].himax = h; }
+}
+static int gw_ivl_overlaps_locked(uint64_t addr, uint64_t n) {   // (g_tmu held)
+    int cnt = g_gw_nivl;
+    if (!cnt || g_gw_ivl[0].lo >= addr + n) return 0;
+    int lo = 0, hi = cnt;
+    while (hi - lo > 1) { int mid = (lo + hi) / 2; if (g_gw_ivl[mid].lo < addr + n) lo = mid; else hi = mid; }
+    return g_gw_ivl[lo].himax > addr;
+}
+static void gw_ivl_insert(const gw_t *w) {   // (g_tmu held, replay-owning thread)
+    if (g_gw_ivl_full || g_gw_nivl >= GW_IVL_MAX) { g_gw_ivl_full = 1; return; }   // more pending writes than the set holds: this frame's reads scan
+    int i = g_gw_nivl;
+    if (i > 0 && g_gw_ivl[i - 1].lo > w->lo) {
+        int lo = 0, hi = i;
+        while (lo < hi) { int mid = (lo + hi) / 2; if (g_gw_ivl[mid].lo <= w->lo) lo = mid + 1; else hi = mid; }
+        i = lo;
+        memmove(&g_gw_ivl[i + 1], &g_gw_ivl[i], (size_t)(g_gw_nivl - i) * sizeof *g_gw_ivl);
+    }
+    // The running max only rises for the entries after the new one, and only up to the first that already covers it: a full re-walk here made a frame's
+    // insertions quadratic (the case the set exists for is the one that records many of them).
+    uint64_t prev = i > 0 ? g_gw_ivl[i - 1].himax : 0;
+    uint64_t hl = w->hi > prev ? w->hi : prev;
+    g_gw_ivl[i] = (gw_ivl){w->lo, w->hi, w->fence, hl}; g_gw_nivl++;
+    for (int j = i + 1; j < g_gw_nivl && g_gw_ivl[j].himax < hl; j++) g_gw_ivl[j].himax = hl;
+}
+static void gw_ivl_refilter(void) {   // (g_tmu held, replay-owning thread) drop what the scan would skip: an interval whose fence is done
+    uint64_t done = vka_done(); int k = 0;
+    for (int i = 0; i < g_gw_nivl; i++) if (!(g_gw_ivl[i].fence && g_gw_ivl[i].fence <= done)) g_gw_ivl[k++] = g_gw_ivl[i];
+    g_gw_nivl = k; gw_ivl_ends();
+    g_gw_ivl_fmax = done;   // (the set is exact for this value of vka_done(); a later one may drop more)
+}
+static void gw_pending_add(const gw_t *w) {
+    gw_ngw_note(g_ngw);
+    if (!VKA_ENV("DM_VK_RD_GWBOX", 1)) {
+        if (!g_gw_ivl_full) { g_gw_nivl = 0; g_gw_ivl_full = 1; }
+        return;
+    }
+    if (w->fence && w->fence <= vka_done()) return;
+    if (g_gw_ivl_full) return;
+    gw_ivl_insert(w);
+}
+static void gw_pending_reset(void) {   // the entries a compaction kept are the pending ones (called with g_tmu held, replay-owning thread)
+    uint64_t done = vka_done();
+    int k = 0, full = 0;
+    for (int i = 0; i < g_ngw; i++) {
+        const gw_t *w = &g_gw[i];
+        if (w->fence && w->fence <= done) continue;   // filter completed writes before filling the index
+        if (k >= GW_IVL_MAX) { full = 1; break; }
+        g_gw_ivl[k++] = (gw_ivl){w->lo, w->hi, w->fence, 0};
+    }
+    if (full) {
+        g_gw_nivl = 0;
+        g_gw_ivl_full = 1;
+    } else {
+        if (k > 1) qsort(g_gw_ivl, (size_t)k, sizeof *g_gw_ivl, gw_ivl_cmp);
+        g_gw_nivl = k;
+        gw_ivl_ends();
+        g_gw_ivl_full = 0;
+    }
+    g_gw_ivl_fmax = done;
+    gw_ngw_note(g_ngw);
+}
+static void gw_pending_rebuild(void) {
+    gw_ngw_note(g_ngw);
+    if (!VKA_ENV("DM_VK_RD_GWBOX", 1)) {
+        if (!g_gw_ivl_full) { g_gw_nivl = 0; g_gw_ivl_full = 1; }
+        return;
+    }
+    gw_pending_reset();
+}
+void vka_tex_gw_stats(unsigned long long *skip, unsigned long long *lskip, unsigned long long *scan, unsigned long long *fail, int *ngw_max) {   // sampled from the presenting thread while another records: relaxed atomic loads
+    *skip = atomic_load_explicit(&g_gw_rskip, memory_order_relaxed); *lskip = atomic_load_explicit(&g_gw_rlskip, memory_order_relaxed);
+    *scan = atomic_load_explicit(&g_gw_rscan, memory_order_relaxed); *fail = atomic_load_explicit(&g_gw_rfail, memory_order_relaxed);
+    *ngw_max = atomic_load_explicit(&g_gw_ngw_max, memory_order_relaxed);
+}
+void vka_tex_gw_stats2(unsigned long long *over, unsigned long long *none) {
+    *over = atomic_load_explicit(&g_gw_rover, memory_order_relaxed); *none = atomic_load_explicit(&g_gw_rnone, memory_order_relaxed);
+}
 static void gw_add(int kind, uint64_t dst, uint64_t n, uint64_t src, uint32_t value, const void *data) {
     if (!n) return;
     vka_tbuf_wrote(dst, n);   // (images of buffer textures over it are copied again at their next use)
@@ -882,6 +1045,7 @@ static void gw_add(int kind, uint64_t dst, uint64_t n, uint64_t src, uint32_t va
         }
     uint8_t *cp = NULL; if (kind == GW_UPDATE && (cp = malloc(n))) memcpy(cp, data, n); else if (kind == GW_UPDATE) kind = GW_OPAQUE;
     g_gw[g_ngw++] = (gw_t){dst, dst + n, src, g_gwseq++, 0, (uint32_t)kind, value, cp};
+    gw_pending_add(&g_gw[g_ngw - 1]);
     pthread_mutex_unlock(&g_tmu);
 }
 void vka_tex_gw_copy(uint64_t src, uint64_t dst, uint64_t n) { gw_add(GW_COPY, dst, n, src, 0, NULL); }
@@ -1052,18 +1216,67 @@ static uint8_t *gw_content(const uint8_t *mem, uint64_t n, uint64_t *seen) {
 }
 // Guest range [addr, addr + n) as the GPU sees it after the writes recorded so far (for a uniform buffer shadowed in scratch while inline updates are deferred in an open pass):
 // 1 = known and written to out (or, when out is NULL, known without reading), 0 = an uncompleted opaque write or a copy from a range with a pending write overlaps [addr, addr + n)
-int vka_tex_gw_read(uint64_t addr, uint64_t n, void *out) {
+//
+// This runs for every uniform word a draw's bindings resolve (vka_draw.c rd_cb), so the parts of it that cost nothing when there is nothing to find are kept off the common
+// path, each behind its own switch (live, for A/B, DM_VK_RD_GW*):
+//   DM_VK_RD_GWBOX=1 (default): the sorted set of live write extents decides first: a range that none of them covers needs neither the lock nor the scan. The probe is
+//                                lock-free, not thread-free: it reads the replay-owned set on the thread that owns it (see the note above g_gw_ivl)
+//   DM_VK_RD_GWADDR=1 (default): for callers that already proved placement (vka_tex_gw_read_placed, i.e. rd_cb), skip the second vka_addr (a rwlock and a binary search);
+//                                vka_tex_gw_read always checks placement so unplaced/partially-unmapped ranges still fall back to dm_guest_read_mapped
+//   DM_VK_RD_GWLOC=1 (default): the lock is taken only for refilter or scan (at 0, g_tmu is taken on every read, scan or not)
+static int gw_read(uint64_t addr, uint64_t n, void *out, int placed) {
     if (!n) return 1;
+    // (VKA_ENV caches per call site and re-reads when a live control line bumps the generation: each of these is one load and a compare)
+    int box = VKA_ENV("DM_VK_RD_GWBOX", 1) != 0, a2 = placed && VKA_ENV("DM_VK_RD_GWADDR", 1) != 0, loc = VKA_ENV("DM_VK_RD_GWLOC", 1) != 0;
     if (out) {
-        if (vka_addr(addr, n, NULL, NULL, NULL)) memcpy(out, (const void *)(uintptr_t)addr, (size_t)n);
+        if (a2 || vka_addr(addr, n, NULL, NULL, NULL)) memcpy(out, (const void *)(uintptr_t)addr, (size_t)n);
         else dm_guest_read_mapped(out, (uintptr_t)addr, (size_t)n);
-    } else if (!vka_addr(addr, n, NULL, NULL, NULL) && dm_guest_unmapped((uintptr_t)addr, n)) return 0;
-    pthread_mutex_lock(&g_tmu);
-    uint64_t a = addr, b = a + n, done = vka_done(); uint8_t *c = out; int ok = 1;
+    } else if (!a2 && !vka_addr(addr, n, NULL, NULL, NULL) && dm_guest_unmapped((uintptr_t)addr, n)) return 0;
+    int held = 0;
+    if (!loc) { pthread_mutex_lock(&g_tmu); held = 1; }
+    if (box) {   // the interval set, replay-owned: the probe below and the writers above run on the same thread, so plain reads see whole entries
+        if (held) {
+            if (!g_gw_ivl_full) {
+                int hit = gw_ivl_overlaps_locked(addr, n);
+                if (hit && g_gw_ivl_fmax < vka_done()) {
+                    gw_ivl_refilter();
+                    hit = gw_ivl_overlaps_locked(addr, n);
+                }
+                if (!hit) { pthread_mutex_unlock(&g_tmu); atomic_fetch_add_explicit(&g_gw_rlskip, 1, memory_order_relaxed); return 1; }
+            }
+        } else {
+            int cnt = gw_ivl_n(); int hit = 0;
+            int known = !g_gw_ivl_full;   // a set that overflowed does not describe this frame: the scan decides
+            if (known && cnt && gw_ivl_lo(0) < addr + n) {   // the last interval that starts before the read ends; nothing pending reaches the read unless that interval's running highest end does
+                int lo = 0, hi = cnt; while (hi - lo > 1) { int mid = (lo + hi) / 2; if (gw_ivl_lo(mid) < addr + n) lo = mid; else hi = mid; }
+                hit = gw_ivl_himax(lo) > addr;
+                if (hit && gw_ivl_done() < vka_done()) {
+                    pthread_mutex_lock(&g_tmu); held = 1;
+                    if (g_gw_ivl_fmax < vka_done()) gw_ivl_refilter();
+                    if (!g_gw_ivl_full && !gw_ivl_overlaps_locked(addr, n)) {
+                        pthread_mutex_unlock(&g_tmu); atomic_fetch_add_explicit(&g_gw_rlskip, 1, memory_order_relaxed); return 1;
+                    }
+                    hit = 1;   // still pending after the refilter: the scan decides (with g_tmu held, as held says)
+                }
+            }
+            if (known && !hit) { atomic_fetch_add_explicit(&g_gw_rskip, 1, memory_order_relaxed); return 1; }   // no pending write can overlap: the memory itself
+        }
+        atomic_fetch_add_explicit(&g_gw_rfail, 1, memory_order_relaxed);
+    }
+    atomic_fetch_add_explicit(&g_gw_rscan, 1, memory_order_relaxed);
+    if (!held) { pthread_mutex_lock(&g_tmu); held = 1; }
+    if (box) {
+        static _Atomic int nd; int k = atomic_fetch_add(&nd, 1); if (k < 8) VLOG("gw read %#llx +%#llx: %d pending intervals in the set; nearest below [%#llx, %#llx) fence %llu, above [%#llx, %#llx) fence %llu; vka_done %llu, highest fence in the set %llu",
+              (unsigned long long)addr, (unsigned long long)n, g_gw_nivl, (unsigned long long)(g_gw_nivl ? g_gw_ivl[0].lo : 0), (unsigned long long)(g_gw_nivl ? g_gw_ivl[0].hi : 0), (unsigned long long)(g_gw_nivl ? g_gw_ivl[0].fence : 0),
+              (unsigned long long)(g_gw_nivl ? g_gw_ivl[g_gw_nivl - 1].lo : 0), (unsigned long long)(g_gw_nivl ? g_gw_ivl[g_gw_nivl - 1].hi : 0), (unsigned long long)(g_gw_nivl ? g_gw_ivl[g_gw_nivl - 1].fence : 0),
+              (unsigned long long)vka_done(), (unsigned long long)g_gw_ivl_fmax); (void)k;
+    }
+    uint64_t a = addr, b = a + n, done = vka_done(); uint8_t *c = out; int ok = 1, over = 0;
     for (int i = 0; i < g_ngw; i++) {
         const gw_t *w = &g_gw[i];
         if (w->fence && w->fence <= done) continue;
         if (w->hi <= a || w->lo >= b) continue;
+        over = 1;
         if (w->kind == GW_OPAQUE) { ok = 0; break; }
         uint64_t lo = w->lo > a ? w->lo : a, hi = w->hi < b ? w->hi : b;
         if (w->kind == GW_COPY) {
@@ -1080,8 +1293,11 @@ int vka_tex_gw_read(uint64_t addr, uint64_t n, void *out) {
         }
     }
     pthread_mutex_unlock(&g_tmu);
+    atomic_fetch_add_explicit(over ? &g_gw_rover : &g_gw_rnone, 1, memory_order_relaxed);
     return ok;
 }
+int vka_tex_gw_read(uint64_t addr, uint64_t n, void *out) { return gw_read(addr, n, out, 0); }
+int vka_tex_gw_read_placed(uint64_t addr, uint64_t n, void *out) { return gw_read(addr, n, out, 1); }
 // Storage the guest has not mapped (all or part of it): its content as zeros, in a copy (NULL: all mapped). A memory pool is placed memory only once the GPU gets an address
 // in it (vka_mem.c mtl_pool_need); before, placing mapped the whole pool read-write, and Mario Kart World 1.8.0 uploads a texture of a CPU_NO_ACCESS pool whose pages its
 // SDK has not mapped (SIGSEGV in the deswizzle at 0x4074003000, phone m22)
@@ -1547,7 +1763,7 @@ static int img_own(vka_img *im, VkCommandBuffer cb) {   // caller holds g_tmu; 1
     VkCommandBuffer ucb = !vka_scr_up && !ds_here(im, cb) && cb && cb == vka_rp_cb() && vka_up_on() ? vka_up_begin() : VK_NULL_HANDLE, rc = ucb ? ucb : cb;
     vka_img *n = rc ? img_create(&t, &im->f, im->base) : NULL;   // (g_zwant is 0: memory of its own)
     if (!n) { if (ucb) vka_up_end();
-        static _Atomic int k; if (atomic_fetch_add(&k, 1) < 8) VRED("zero-shared image serial %llu %ux%u format %#x: no memory of its own (%.0f MiB%s): its writes go to the memory it shares", (unsigned long long)im->serial,
+        static _Atomic int k; if (atomic_fetch_add(&k, 1) < 8) VRED("zero-shared image serial %llu %ux%u format %#x: could not make writable backing (%.0f MiB%s)", (unsigned long long)im->serial,
                                                                       im->w, im->h, im->d.format, im->m.size / 1048576.0, rc ? "" : ", no command buffer");
         return 0; }
     vka_img_barrier(rc, n->img, n->aspect, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
@@ -1559,20 +1775,24 @@ static int img_own(vka_img *im, VkCommandBuffer cb) {   // caller holds g_tmu; 1
     n->inited = 1;
     VkImage oi = im->img; vka_imem om = im->m; void *ov = im->views;
     im->img = n->img; im->m = n->m; im->views = NULL; im->usage = n->usage; im->bytes = n->bytes; im->fl = n->fl;
+    im->cflags = n->cflags; im->nvf = n->nvf; memcpy(im->vf, n->vf, sizeof im->vf);
     n->img = oi; n->m = om; n->views = ov; n->bytes = 0;
     if (im->holds) { n->zold = im->zold; im->zold = n; }   // (a holder may read im->img unlocked: the old image stays until it lets go, vka_tex_drop)
     else vka_after(vka_fence_last() + 1, img_destroy, n);   // (after the submission being recorded, which may hold commands that read it)
     atomic_fetch_add_explicit(&g_tgen, 1, memory_order_release);
     unsigned nid = redirty_ids(im);
     vka_imem_zowned();
-    if (g_zown++ < 16) VLOG("zero-shared image serial %llu %ux%u layers %u format %#x: memory of its own at its first write (%.1f MiB, frame %llu, %u texture IDs written again)", (unsigned long long)im->serial,
+    if (g_zown++ < 16) VLOG("%s image serial %llu %ux%u layers %u format %#x: memory of its own at its first write (%.1f MiB, frame %llu, %u texture IDs written again)", om.z == VKA_ZSHARE_LINEAR ? "linear zero" : "zero-shared", (unsigned long long)im->serial,
                             im->w, im->h, im->layers, im->d.format, im->bytes / 1048576.0, (unsigned long long)vka_frame(), nid);
     return 1;
 }
-void vka_tex_own(vka_img *im, VkCommandBuffer cb) {
-    if (!im || !im->m.z) return;   // (m.z changes on the recording thread only)
+int vka_tex_own(vka_img *im, VkCommandBuffer cb) {
+    if (!im || !im->m.z) return 1;   // (m.z changes on the recording thread only)
     if (!vka_up_on() && cb && cb == vka_rp_cb() && vka_rp_is_open()) vka_rp_end();   // (no upload batch: the clear goes into cb, outside a pass)
-    pthread_mutex_lock(&g_tmu); img_own(im, cb); pthread_mutex_unlock(&g_tmu);
+    pthread_mutex_lock(&g_tmu);
+    int ok = img_own(im, cb);
+    pthread_mutex_unlock(&g_tmu);
+    return ok;
 }
 
 // Adreno's low-resolution depth (LRZ) across depth buffers, after nx2android's Vulkan backend: its driver applied the LRZ of the depth buffer used before in the binning of
@@ -1796,6 +2016,20 @@ static int first_mode(const tex_t *t, const vka_fmt *f, int cpu) {
     return mode;
 }
 static void img_first_use(vka_img *im, const tex_t *t, VkCommandBuffer cb, int mode) {
+    if (im->m.z == VKA_ZSHARE_LINEAR) {
+        // The global dependency orders earlier reads and layout transitions through all aliases of the backing.
+        vka_barrier(cb);
+        VkImageMemoryBarrier b = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_HOST_WRITE_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
+            .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT, .oldLayout = VK_IMAGE_LAYOUT_PREINITIALIZED, .newLayout = VK_IMAGE_LAYOUT_GENERAL,
+            .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = im->img,
+            .subresourceRange = {im->aspect, 0, VK_REMAINING_MIP_LEVELS, 0, VK_REMAINING_ARRAY_LAYERS}};
+        vk.vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_HOST_BIT | VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, NULL, 0, NULL, 1, &b);
+        vka_barrier(cb);
+        im->inited = 1;
+        im->mode = ST_ZERO;
+        g_st_up[ST_ZERO]++;
+        return;
+    }
     vka_img_barrier(cb, im->img, im->aspect, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
     im->inited = 1;
     if (mode != ST_ZERO) im->from_mem = 1;
@@ -1857,7 +2091,7 @@ int vka_low_ram(void) {
     static _Atomic int on = -1;
     int r = atomic_load(&on);
     if (r >= 0) return r;
-    int has = DM_GAME_LOW_RAM_PLACE_PART_MB || DM_GAME_LOW_RAM_IMG_CACHE_MAX_MB || DM_GAME_LOW_RAM_APP_POOL_MB, force = VKA_ENV("DM_VK_LOW_RAM", -1);
+    int has = DM_GAME_LOW_RAM_PLACE_PART_MB || DM_GAME_LOW_RAM_IMG_CACHE_MAX_MB || DM_GAME_LOW_RAM_APP_POOL_MB || DM_GAME_LOW_RAM_ADDR_NOPLACE, force = VKA_ENV("DM_VK_LOW_RAM", -1);
     uint64_t total = 0;
     if (has) {
         int fd = open("/proc/meminfo", O_RDONLY | O_CLOEXEC);
@@ -1866,9 +2100,9 @@ int vka_low_ram(void) {
     r = vklr_applies(has, total, force);
     int exp = -1;
     if (atomic_compare_exchange_strong(&on, &exp, r) && has)
-        VLOG("low-RAM profile keys %s: MemTotal %.0f MiB%s (placed parts from %d MiB, image cache at most %d MiB, reported memory total %d MiB; DM_VK_LOW_RAM=0 / 1 overrides)", r ? "apply" : "do not apply",
+        VLOG("low-RAM profile keys %s: MemTotal %.0f MiB%s (placed parts from %d MiB, image cache at most %d MiB, reported memory total %d MiB%s; DM_VK_LOW_RAM=0 / 1 overrides)", r ? "apply" : "do not apply",
              total / 1048576.0, force >= 0 ? (force ? ", DM_VK_LOW_RAM=1" : ", DM_VK_LOW_RAM=0") : total && total <= VKLR_MEM_TOTAL_MAX ? ", 12 GiB or less" : ", over 12 GiB",
-             DM_GAME_LOW_RAM_PLACE_PART_MB, DM_GAME_LOW_RAM_IMG_CACHE_MAX_MB, DM_GAME_LOW_RAM_APP_POOL_MB);
+             DM_GAME_LOW_RAM_PLACE_PART_MB, DM_GAME_LOW_RAM_IMG_CACHE_MAX_MB, DM_GAME_LOW_RAM_APP_POOL_MB, DM_GAME_LOW_RAM_ADDR_NOPLACE ? ", pools placed by parts not placed whole for their address" : "");
     return atomic_load(&on);
 }
 int vka_low_ram_place_part_mb(void) { return DM_GAME_LOW_RAM_PLACE_PART_MB && vka_low_ram() ? DM_GAME_LOW_RAM_PLACE_PART_MB : 0; }
@@ -2484,7 +2718,7 @@ cut:;
 }
 static int img_own(vka_img *im, VkCommandBuffer cb);
 static void upload(vka_img *im, const tex_t *t, VkCommandBuffer cb) {   // (callers hold g_tmu)
-    if (im->m.z) img_own(im, cb);   // a CPU write into a zero-shared image's storage (vka_tex_prepare): memory of its own before the upload
+    if (!img_own(im, cb)) return;   // memory of its own before the upload
     uint64_t t0 = now_ns(), nb = 0; upload_(im, t, cb, &nb);
     atomic_fetch_add_explicit(&g_up_ns, now_ns() - t0, memory_order_relaxed); atomic_fetch_add_explicit(&g_up_bytes, nb, memory_order_relaxed);
 }
@@ -2546,11 +2780,34 @@ void mtl_tex_release(tex_t *t) {
     if (im) { g_park_ok = 1; unref_locked(im); g_park_ok = 0; }   // (DM_VK_IMG_PARK: the image may wait for a texture object of the same storage and shape)
     pthread_mutex_unlock(&g_tmu);
 }
-// Linear textures the GPU wrote in this submission. Metal makes a linear texture on the pool buffer, so what the GPU renders there is in guest memory for the CPU to read
-// (agl reads small linear render targets back on the CPU, such as a 1x1 R16F one in Donkey Kong Bananza's level); here the image is copied back into the storage
+// Textures the GPU wrote in this submission whose content is copied back into their storage. Metal makes a linear texture on the pool buffer, so what the GPU renders there
+// is in guest memory for the CPU to read (agl reads small linear render targets back on the CPU, such as a 1x1 R16F one in Donkey Kong Bananza's level); here the image is
+// copied back into the storage. On the Switch every texture is memory the CPU can map, block-linear ones too: Xenoblade Chronicles X: Definitive Edition's engine measures
+// the scene's brightness into 1x1 block-linear render targets (written by compute stores, flags IMAGE | COMPRESSIBLE) and reads them on the CPU to set the exposure, which
+// read zeros (a dark scene: the highest exposure, the picture blown out to white). The render-written mips below (tiled_wb_kind) take neither stores nor those flags, and
+// are off by default; a block-linear texture whose one level fits one GOB (64 bytes by 8 rows) is copied back after any GPU write as a linear one is, which costs as little
+// (img_wb_gob). DM_VK_TILED_WB=0 (live) leaves those out too: read when a write queues the copy-back, whose kind (im->wb_gob) the copy then keeps, so a switch
+// while one is queued never sends a block-linear texture through the linear copy
 static vka_img **g_wb; static int g_nwb, g_wbcap;
-// A linear texture whose GPU writes are copied back into its storage (vka_tex_writeback): one level-free, single-sample colour texture of plain texels
-static int img_wb_kind(const vka_img *im) { return (im->d.flags & (NVN_TEXTURE_FLAGS_LINEAR | NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET)) && im->mem && im->samples == 1 && im->f.kind < 3 && im->f.bw == 1; }
+// A block-linear colour texture whose only level fits one GOB: its layout (nvn_deswizzle_geom: row bytes, block rows, the level's start, the tile height and depth), else 0.
+// 2D, one layer, single-sample, plain texels whose size divides 16 bytes (each 16-byte piece of a GOB is contiguous in memory, in either GOB order: nvn_bl_offset).
+// Not in a pool the CPU cannot access (CPU_NO_ACCESS): the CPU never reads it, so nothing is copied back (Ocarina of Time's 1x1 RGBA32F targets)
+static int img_wb_linear(const vka_img *im) { return (im->d.flags & (NVN_TEXTURE_FLAGS_LINEAR | NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET)) != 0; }
+static int img_wb_gob(const vka_img *im, uint32_t *row_bytes, uint32_t *rows, uint64_t *base, unsigned *th, unsigned *td) {
+    if (img_wb_linear(im) || im->d.target != NVN_TEXTURE_TARGET_2D || (im->d.levels ? im->d.levels : 1) != 1 || im->layers > 1) return 0;
+    if (im->pool && (pool_flags(im->pool) & NVN_MEMORY_POOL_FLAGS_CPU_NO_ACCESS)) return 0;
+    uint32_t slices, bpb;
+    if (nvn_deswizzle_geom(&im->d, 0, 0, row_bytes, rows, &slices, base, th, td, &bpb) || slices != 1 || !bpb || 16 % bpb || bpb != im->f.bpb) return 0;
+    return *row_bytes <= 64 && *rows <= 8;
+}
+// A texture whose GPU writes are copied back into its storage (vka_tex_writeback), single-sample colour of plain texels: 1 a linear one, 2 a block-linear one of one GOB
+// (unless DM_VK_TILED_WB=0), else 0
+static int img_wb_kind(const vka_img *im) {
+    uint32_t rb, rows; uint64_t base; unsigned th, td;
+    if (!im->mem || im->samples != 1 || im->f.kind >= 3 || im->f.bw != 1) return 0;
+    if (img_wb_linear(im)) return 1;
+    return VKA_ENV("DM_VK_TILED_WB", 2) != 0 && img_wb_gob(im, &rb, &rows, &base, &th, &td) ? 2 : 0;
+}
 // Render-written mips of storage-backed 2D block-linear textures, copied back into their storage (tiled_wb_record). Packing on the GPU keeps
 // the pool bytes in queue order and makes them visible to guest CPU fence waiters.
 static void wb_queue_locked(vka_img *im) {
@@ -2579,6 +2836,7 @@ static int wb_cancel_locked(vka_img *im) {   // the queue's reference, which vka
     }
     im->wb_pending = 0;
     im->tiled_wb_levels = 0;
+    im->wb_gob = 0;
     return n;
 }
 
@@ -2594,6 +2852,38 @@ static int tiled_wb_kind(const vka_img *im) {
                       | NVN_TEXTURE_FLAGS_SPARSE | NVN_TEXTURE_FLAGS_COMPRESSIBLE | NVN_TEXTURE_FLAGS_IMAGE))
         && im->pgen && nvn_pool_live(im->pool, &pf, &sparse) == im->pgen
         && !sparse && !(pf & (NVN_MEMORY_POOL_FLAGS_CPU_NO_ACCESS | NVN_MEMORY_POOL_FLAGS_VIRTUAL));
+}
+
+// The profile's write-back target (game.tsv tiled_wb_target; vka_twbtgt.h): DM_VK_TILED_WB_TARGET (live) 0 off, 1 on (the default with the row); without the row nothing
+// matches, nothing is read and nothing is logged. Logged at the first GPU write of a target-sized texture and on a change
+#ifndef DM_GAME_TWB_TARGET_W
+#define DM_GAME_TWB_TARGET_W 0
+#define DM_GAME_TWB_TARGET_H 0
+#define DM_GAME_TWB_TARGET_FORMAT 0
+#define DM_GAME_TWB_TARGET_FLAGS 0
+#endif
+static const vka_twb_tgt g_twb_tgt = {DM_GAME_TWB_TARGET_W, DM_GAME_TWB_TARGET_H, DM_GAME_TWB_TARGET_FORMAT, DM_GAME_TWB_TARGET_FLAGS};
+static int twb_tgt_on(void) {
+    static _Atomic int told = -1;
+    int m = VKA_ENV("DM_VK_TILED_WB_TARGET", g_twb_tgt.w ? 1 : 0) > 0;
+    if (atomic_load_explicit(&told, memory_order_relaxed) != m && atomic_exchange(&told, m) != m)
+        VLOG("twb: thumbnail target write-back %s (%ux%u fmt %#x, texture flags %#x, untracked render targets in pools the CPU can read; the profile's tiled_wb_target, "
+             "DM_VK_TILED_WB_TARGET=%d)", m ? "on" : "off", g_twb_tgt.w, g_twb_tgt.h, g_twb_tgt.format, g_twb_tgt.flags, m);
+    return m;
+}
+// im is the profile's target and a render into its level color_level may be written back (also checked again when the write-back is recorded, with level 0). The size and
+// format first: any other texture costs two compares, and a profile without the row one
+static int twb_tgt_kind(const vka_img *im, int color_level) {
+    if (!g_twb_tgt.w || im->w != g_twb_tgt.w || im->h != g_twb_tgt.h || (uint32_t)im->d.format != g_twb_tgt.format) return 0;
+    if (!vka_twb_tgt_shape(&g_twb_tgt, twb_tgt_on(), im->w, im->h, (uint32_t)im->d.format, im->d.flags)) return 0;
+    unsigned flags = im->d.flags, pf = 0;
+    int sparse = 0, live = im->pgen && nvn_pool_live(im->pool, &pf, &sparse) == im->pgen;
+    const vka_twb_tgt_in in = {V.push_desc != 0, color_level, im->par != NULL, im->track != 0, im->mem != NULL, im->samples, im->layers,
+        im->d.target == NVN_TEXTURE_TARGET_2D, im->w == im->d.width && im->h == im->d.height,
+        im->f.kind < 3 && im->f.bw == 1 && im->f.bh == 1 && im->f.bpb && !(im->f.bpb & (im->f.bpb - 1)),
+        (flags & (NVN_TEXTURE_FLAGS_LINEAR | NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET)) != 0, (flags & NVN_TEXTURE_FLAGS_SPARSE) != 0,
+        live, live && sparse, live && (pf & NVN_MEMORY_POOL_FLAGS_CPU_NO_ACCESS), live && (pf & NVN_MEMORY_POOL_FLAGS_VIRTUAL)};
+    return vka_twb_tgt_hit(&in);
 }
 
 static VkPipeline g_tiled_wb_pipe;
@@ -2641,7 +2931,8 @@ static int tiled_wb_pipeline(void) {
 }
 
 static int tiled_wb_record(VkCommandBuffer cb, vka_img *im, uint32_t levels) {
-    if (!tiled_wb_kind(im) || !tiled_wb_pipeline()) return 0;
+    int tgt = twb_tgt_kind(im, 0);   // the profile's target (any DM_VK_TILED_WB mode)
+    if (!(tiled_wb_kind(im) || tgt) || !tiled_wb_pipeline()) return 0;
     VkDeviceSize align = V.props.limits.minStorageBufferOffsetAlignment;
     VkDeviceSize dst_off;
     VkBuffer dst;
@@ -2700,6 +2991,13 @@ static int tiled_wb_record(VkCommandBuffer cb, vka_img *im, uint32_t levels) {
         vk.vkCmdPushConstants(cb, g_tiled_wb_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof geometry[i], geometry[i]);
         vk.vkCmdDispatch(cb, (geometry[i][7] + 63) / 64, 1, 1);
     }
+    if (tgt) {   // the profile's target: its first write-back and every 256th logged
+        static _Atomic unsigned total;
+        unsigned t = atomic_fetch_add(&total, 1) + 1;
+        if (t == 1 || !(t & 255))
+            VLOG("twb target: %s write-back%s: serial %llu %ux%u fmt %#x texture flags %#x mips %#x, %llu bytes at %p, frame %llu", t == 1 ? "first" : "a", t == 1 ? "" : " (every 256th)",
+                 (unsigned long long)im->serial, im->w, im->h, im->d.format, im->d.flags, levels, (unsigned long long)im->L.size, im->mem, (unsigned long long)vka_frame());
+    }
     static _Atomic unsigned logs;
     unsigned n = atomic_fetch_add(&logs, 1);
     if (n < 16 || !(n & 255))
@@ -2724,15 +3022,20 @@ void vka_img_written_lv_at(vka_img *im, uint32_t lv, int color_level, const char
         VLOG("large image serial %llu %ux%u layers %u format %#x (%.1f MiB): first GPU write at frame %llu (%s:%d), sampled by %u draws before, %u other textures over its storage", (unsigned long long)im->serial,
              im->w, im->h, im->layers, im->d.format, im->m.size / 1048576.0, (unsigned long long)vka_frame(), file, line, im->nsamp, im->novl); }
     im->gpu_owned = 1; im->gpu_lv |= lv;
+    im->wb_fence = wbf_fence_after_write(im->wb_fence);   // the last copy-back no longer holds the image, queued again below or not (vka_wbfollow.h)
     { uint64_t f = vka_frame(); if (im->wr_frame != f) { im->wr_prev = im->wr_frame; im->wr_frame = f; } }   // (vka_draw.c pass_redrawn)
     touch_fence_locked(im);
     bc_sync_queue_locked(im);
-    if (img_wb_kind(im)) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 32)   // which GPU writes a copied-back linear texture takes (the copy-back covers the whole image)
-        VLOG("linear texture serial %llu %ux%u format %#x: GPU write at frame %llu (%s:%d)%s", (unsigned long long)im->serial, im->w, im->h, im->d.format,
-             (unsigned long long)vka_frame(), file, line, im->wb_pending ? ", a copy-back already queued" : ""); }
-    if (img_wb_kind(im)) wb_queue_locked(im);   // a linear copy-back, or below the render-written mips of a block-linear texture
+    int wbk = img_wb_kind(im);
+    if (wbk) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 32)   // which GPU writes a copied-back texture takes (the copy-back covers the whole image)
+        VLOG("%s texture serial %llu %ux%u format %#x pool flags %#x: GPU write at frame %llu (%s:%d)%s", wbk == 1 ? "linear" : "block-linear",
+             (unsigned long long)im->serial, im->w, im->h, im->d.format, im->pool ? pool_flags(im->pool) : 0, (unsigned long long)vka_frame(), file, line, im->wb_pending ? ", a copy-back already queued" : ""); }
+    if (wbk) {   // a whole-image copy-back of the kind found now (im->wb_gob), or below the render-written mips of a block-linear texture
+        if (!im->wb_pending) { wb_queue_locked(im); if (im->wb_pending) im->wb_gob = wbk == 2; }
+    }
     else if (color_level >= 0 && color_level < 32 && V.push_desc
-             && VKA_ENV("DM_VK_TILED_WB", 0) && tiled_wb_kind(im)) {   // off by default until the compute pass's GPU cost per submission is measured (DM_VK_TILED_WB=1 on)
+             && ((VKA_ENV("DM_VK_TILED_WB", 2) == 1 && tiled_wb_kind(im))   // off by default until the compute pass's GPU cost per submission is measured (DM_VK_TILED_WB=1 on)
+                 || twb_tgt_kind(im, color_level))) {                  // the profile's target (tiled_wb_target, DM_VK_TILED_WB_TARGET), whatever DM_VK_TILED_WB is
         wb_queue_locked(im);
         if (im->wb_pending) im->tiled_wb_levels |= UINT32_C(1) << color_level;
     }
@@ -2750,11 +3053,34 @@ void vka_tex_writeback(VkCommandBuffer cb) {
             else VRED_ONCE("block-linear texture serial %llu %ux%u format %#x: rendered mips %#x not written back into its storage: the CPU reads what it held",
                            (unsigned long long)im->serial, im->w, im->h, im->d.format, im->tiled_wb_levels);
             im->tiled_wb_levels = 0;
+            im->wb_gob = 0;
             unref_locked(im);
             continue;
         }
         uint32_t bpb = im->f.bpb, h = im->h; size_t row = im->d.stride ? im->d.stride : (size_t)im->w * bpb;
         VkBuffer b; VkDeviceSize o;
+        uint32_t trb, trows; uint64_t tbase; unsigned th, td;
+        int gob = im->wb_gob; im->wb_gob = 0;   // the kind decided when the copy-back was queued, whatever DM_VK_TILED_WB says now
+        if (gob || !img_wb_linear(im)) {   // block-linear, one GOB: each 16-byte piece of each block row to its place (nvn_bl_offset, the texture's GOB order). Never the linear copy
+            if (!gob || !img_wb_gob(im, &trb, &trows, &tbase, &th, &td)) {
+                VRED_ONCE("block-linear texture serial %llu %ux%u format %#x queued for a copy-back of no known kind: not copied, the CPU reads what its storage held", (unsigned long long)im->serial, im->w, im->h, im->d.format);
+                unref_locked(im); continue; }
+            if ((im->pgen && nvn_pool_live(im->pool, NULL, NULL) != im->pgen) || !vka_addr((uint64_t)(uintptr_t)im->mem, tbase + 512, &b, &o, NULL) || o % 16) {
+                VRED_ONCE("block-linear texture serial %llu (format %#x, pool flags %#x) cannot be copied back into its storage: the CPU reads what it held", (unsigned long long)im->serial, im->d.format,
+                          im->pool ? pool_flags(im->pool) : 0); unref_locked(im); continue; }
+            VkBufferImageCopy c[32]; uint32_t n = 0;
+            for (uint32_t y = 0; y < trows && y < h; y++)
+                for (uint32_t x = 0; x < trb && x < im->w * bpb; x += 16) {
+                    uint32_t bytes = trb - x < 16 ? trb - x : 16; if (bytes > im->w * bpb - x) bytes = im->w * bpb - x;
+                    c[n++] = (VkBufferImageCopy){o + tbase + nvn_bl_offset(x, y, 0, trb, trows, th, td, nvn_gob_order(&im->d)), 0, 0, {im->aspect, 0, 0, 1}, {(int32_t)(x / bpb), (int32_t)y, 0}, {bytes / bpb, 1, 1}};
+                }
+            if (!any) { vka_barrier(cb); any = 1; }
+            vk.vkCmdCopyImageToBuffer(cb, im->img, VK_IMAGE_LAYOUT_GENERAL, b, n, c);
+            im->wb_fence = vka_fence_last();
+            static _Atomic int nt; if (atomic_fetch_add(&nt, 1) < 4) VLOG("block-linear texture serial %llu %ux%u format %#x: the GPU's content copied back into its storage (%u pieces)", (unsigned long long)im->serial, im->w, im->h, im->d.format, n);
+            unref_locked(im);
+            continue;
+        }
         if ((im->pgen && nvn_pool_live(im->pool, NULL, NULL) != im->pgen) || row % bpb || !vka_addr((uint64_t)(uintptr_t)im->mem, (uint64_t)row * (h - 1) + (uint64_t)im->w * bpb, &b, &o, NULL) || o % (bpb % 4 ? 4 * bpb : bpb)) {
             VRED_ONCE("linear texture serial %llu (format %#x, row %zu) cannot be copied back into its storage: the CPU reads what it held", (unsigned long long)im->serial, im->d.format, row); unref_locked(im); continue; }
         if (!any) { vka_barrier(cb); any = 1; }
@@ -2819,16 +3145,16 @@ void mtl_tex_write_region(const tex_t *t, unsigned level, unsigned layer0, const
         pthread_mutex_unlock(&g_tmu);
         return;
     }
-    if (im->gpu_owned || img_pool_dead(im)) {
+    if (img_pool_dead(im)) {
         pthread_mutex_unlock(&g_tmu);
         return;
     }
-    // A texture the game updates through WriteTexels gets its content from those writes (the region copies below, or a whole re-upload): it stops following its pages. Tracking
-    // it write-protected the pool memory around it, which is shared with command memory, and a large atlas faulted tens of thousands of times (Splatoon Raiders: 57,000 faults,
-    // texture prepare 65-79 ms; untracked 5,900 and 1 ms). Its protected pages fault once each and are not protected again. A game that also fills the texture with plain CPU
-    // stores is not followed from here on: if one exists, this is where it shows (the texture stays as WriteTexels left it)
-    if (im->track || im->mode == ST_TRACK) { im->track = 0; im->mode = ST_FILL; }
-    im->wt = 1;
+    // Explicit WriteTexels updates the named region even when earlier GPU draws filled
+    // this image. Keep the other GPU-written texels and avoid a whole-storage re-upload.
+    if (!im->gpu_owned) {
+        if (im->track || im->mode == ST_TRACK) { im->track = 0; im->mode = ST_FILL; }
+        im->wt = 1;
+    }
     const vka_fmt *f = &im->f;
     int nz = r->depth ? r->depth : 1;
     // The raw guest bytes are only the image's texels when no conversion lies between them (depth/stencil, video, a mapped format: the whole-image upload handles those),
@@ -2838,7 +3164,8 @@ void mtl_tex_write_region(const tex_t *t, unsigned level, unsigned layer0, const
     if (f->kind >= 3 || im->m.z || im->is_video || im->base || level >= im->levels || layer0 + (unsigned)r->zoffset + (unsigned)nz > im->layers ||
         r->xoffset < 0 || r->yoffset < 0 || r->width <= 0 || r->height <= 0 ||
         (uint64_t)r->xoffset + (uint64_t)r->width > lw || (uint64_t)r->yoffset + (uint64_t)r->height > lh) {
-        redo_add_locked(im);
+        if (im->gpu_owned) VRED_ONCE("WriteTexels: this GPU-written image cannot accept a region copy");
+        else redo_add_locked(im);
         pthread_mutex_unlock(&g_tmu);
         return;
     }
@@ -2894,8 +3221,8 @@ static int *g_sdirty; static int g_nsd, g_sdcap;
 static uint8_t *g_sdflag;
 static VkDescriptorSetLayout g_dsl; static VkDescriptorPool g_dpool; static VkDescriptorSet g_set;
 static uint32_t g_ntex_slots, g_nsamp_slots, g_nimg_slots;
-typedef struct { samp_par p; VkSampler s; } samp_ent; static samp_ent *g_samp; static int g_nsamp;
-static VkSampler *g_sres; static int g_nsres;   // the sampler of each registered ID, found once per registration (sampler_of searches every distinct sampler)
+typedef struct { samp_par p; VkSampler s[2]; } samp_ent; static samp_ent *g_samp; static int g_nsamp;
+static VkSampler (*g_sres)[2]; static int g_nsres;   // the sampler of each registered ID, found once per registration (sampler_of searches every distinct sampler)
 static VkImageView g_null_view;
 
 // ---------- Texture pool reads (DM_VK_POOL_FB) ----------
@@ -3110,7 +3437,7 @@ void mtl_reg_samp(int id, const samp_par *p) {
     if (id < 0 || id >= 4096 * 4) return;
     pthread_mutex_lock(&g_tmu);
     if (id >= g_nsreg) { int n = g_nsreg ? g_nsreg : 256; while (n <= id) n *= 2; g_sreg = realloc(g_sreg, (size_t)n * sizeof *g_sreg); memset(g_sreg + g_nsreg, 0, (size_t)(n - g_nsreg) * sizeof *g_sreg); g_nsreg = n; }
-    if (id < g_nsres) g_sres[id] = VK_NULL_HANDLE;
+    if (id < g_nsres) g_sres[id][0] = g_sres[id][1] = VK_NULL_HANDLE;
     g_sreg[id] = *p; dirty(&g_sdirty, &g_nsd, &g_sdcap, &g_sdflag, 4096 * 4, id);
     if (!g_sver) g_sver = calloc(4096 * 4, sizeof *g_sver);
     if (g_sver) atomic_fetch_add_explicit(&g_sver[id], 1, memory_order_release);
@@ -3126,10 +3453,18 @@ static VkSamplerAddressMode wrap(int w) {
     default: return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     }
 }
-static VkSampler sampler_of(const samp_par *p) {
-    for (int i = 0; i < g_nsamp; i++) if (!memcmp(&g_samp[i].p, p, sizeof *p)) return g_samp[i].s;
-    if (g_nsamp >= (int)g_nsamp_slots) { VRED_ONCE("more than %u distinct samplers", g_nsamp_slots); return VK_NULL_HANDLE; }
+// Maxwell clamps with max(minLod, min(maxLod, lod)). Vulkan requires an ordered range.
+static void sampler_lod(const samp_par *p, float *lo, float *hi) {
+    *lo = isnan(p->lod_min) ? 0.0f : p->lod_min;
+    *hi = p->lod_max > *lo ? p->lod_max : *lo;
+}
+static VkSampler sampler_of(const samp_par *p, int integer) {
+    int i = 0;
+    for (; i < g_nsamp; i++) if (!memcmp(&g_samp[i].p, p, sizeof *p)) break;
+    if (i < g_nsamp && g_samp[i].s[integer]) return g_samp[i].s[integer];
+    if (i == g_nsamp && g_nsamp >= (int)g_nsamp_slots) { VRED_ONCE("more than %u distinct samplers", g_nsamp_slots); return VK_NULL_HANDLE; }
     int mip = p->minf >= NVN_MIN_FILTER_NEAREST_MIPMAP_NEAREST;
+    float lod_min, lod_max; sampler_lod(p, &lod_min, &lod_max);
     float aniso = p->aniso > 1 ? (p->aniso < V.props.limits.maxSamplerAnisotropy ? p->aniso : V.props.limits.maxSamplerAnisotropy) : 1;
     float bias = p->lod_bias, bl = V.props.limits.maxSamplerLodBias; if (bias > bl) bias = bl; if (bias < -bl) bias = -bl;
     int white = p->border[0] > 0.5f && p->border[3] > 0.5f, opaque = p->border[3] > 0.5f;
@@ -3140,7 +3475,7 @@ static VkSampler sampler_of(const samp_par *p) {
         .addressModeU = wrap(p->ws), .addressModeV = wrap(p->wt), .addressModeW = wrap(p->wr), .mipLodBias = bias,
         .anisotropyEnable = aniso > 1, .maxAnisotropy = aniso, .compareEnable = p->cmp_mode == NVN_COMPARE_MODE_COMPARE_R_TO_TEXTURE,
         .compareOp = p->cmp_func >= 1 && p->cmp_func <= 8 ? (VkCompareOp)(p->cmp_func - 1) : VK_COMPARE_OP_NEVER,
-        .minLod = p->lod_min, .maxLod = mip ? p->lod_max : (p->lod_min < 0.25f ? 0.25f : p->lod_min),
+        .minLod = lod_min, .maxLod = mip ? lod_max : (lod_min < 0.25f ? 0.25f : lod_min),
         .borderColor = white ? VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE : opaque ? VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK : VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK};
     // Reduction: a filtered sample takes the min or max of the texels it covers instead of their weighted average (NVN 1 min, 2 max: Vulkan's own numbers).
     // samplerFilterMinmax guarantees it for the depth formats and R32_SFLOAT among others (Vulkan 1.2, "Required Format Support"), the formats depth pyramids use
@@ -3149,9 +3484,20 @@ static VkSampler sampler_of(const samp_par *p) {
         if (V.minmax) ci.pNext = &red;
         else VRED_ONCE("sampler reduction mode %d not applied: the device has no samplerFilterMinmax", p->reduction);
     } else if (p->reduction) VRED_ONCE("sampler reduction mode %d not applied: not an NVN reduction mode", p->reduction);
+    if (integer) {   // Integer image views cannot use linear filtering. Keep the sampler's addressing and LOD range.
+        ci.magFilter = ci.minFilter = VK_FILTER_NEAREST;
+        ci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+        ci.anisotropyEnable = ci.compareEnable = VK_FALSE;
+        ci.borderColor = white ? VK_BORDER_COLOR_INT_OPAQUE_WHITE : opaque ? VK_BORDER_COLOR_INT_OPAQUE_BLACK : VK_BORDER_COLOR_INT_TRANSPARENT_BLACK;
+        ci.pNext = NULL;
+    }
     VkSampler s = VK_NULL_HANDLE;
     if (vk.vkCreateSampler(V.dev, &ci, NULL, &s)) return VK_NULL_HANDLE;
-    g_samp = realloc(g_samp, (size_t)(g_nsamp + 1) * sizeof *g_samp); g_samp[g_nsamp++] = (samp_ent){*p, s};
+    if (i == g_nsamp) {
+        g_samp = realloc(g_samp, (size_t)(g_nsamp + 1) * sizeof *g_samp);
+        g_samp[g_nsamp++] = (samp_ent){.p = *p};
+    }
+    g_samp[i].s[integer] = s;
     return s;
 }
 static VkComponentSwizzle swz1(int n) { return n >= 0 && n <= 5 ? (VkComponentSwizzle)(n + 1) : VK_COMPONENT_SWIZZLE_IDENTITY; }   // NVN ZERO ONE R G B A = Vulkan's minus 1
@@ -3171,8 +3517,9 @@ void vka_tex_feedback(vka_img *const *ims, const uint32_t *levels, int n) { g_nf
 // The level a sampler lets a draw read, counted from the view's base, or -1: with a mip filter, a minimum and maximum LOD that are the same whole number pin every fetch to
 // that level, whatever LOD the shader asks for (bias and anisotropy too: Vulkan clamps after them)
 static int fb_samp_pin(const samp_par *p) {
-    if (p->minf < NVN_MIN_FILTER_NEAREST_MIPMAP_NEAREST || p->lod_min != p->lod_max || !(p->lod_min >= 0.0f && p->lod_min <= 15.0f) || p->lod_min != (float)(int)p->lod_min) return -1;
-    return (int)p->lod_min;
+    float lo, hi; sampler_lod(p, &lo, &hi);
+    if (p->minf < NVN_MIN_FILTER_NEAREST_MIPMAP_NEAREST || lo != hi || !(lo >= 0.0f && lo <= 15.0f) || lo != (float)(int)lo) return -1;
+    return (int)lo;
 }
 // The levels *l0, *nl (image levels) of a sampled view of a pass's own target, against its attached level att. pin: fb_samp_pin of the draw's sampler, or -1.
 // A pinned level other than att (a view's last one when pin is past it, where the sampler's clamp ends): that level alone, on either side of att. Otherwise, a view
@@ -3197,11 +3544,11 @@ static VkImageView view_of(const treg_ent *e, vka_img *im, int vt_want, int stor
     if (im->vtrack && !storage && l0 < im->vmin) { uint32_t cut = im->vmin - l0; nl = nl > cut ? nl - cut : 1; l0 = im->vmin; }   // a sparse texture: from its wholly mapped levels
     vksoft_view(im->base, &l0, &nl);   // texture levels → the image's (a sparse texture's left-out levels, a soft texture's level 0)
     l0 += im->lvk;   // (a level child: from its parent's level lvk)
-    uint32_t a0 = v && v->set_layers ? v->min_layer : 0, na = v && v->set_layers && v->nlayers ? v->nlayers : im->layers - a0;
+    uint32_t a0, na;
+    vka_tex_view_layers(im->layers, v && v->set_target ? v->target : e->t.d.target, v && v->set_layers, v ? v->min_layer : 0, v ? v->nlayers : 0, &a0, &na);
     if (im->d.target == NVN_TEXTURE_TARGET_3D) { a0 = 0; na = 1; }   // a 3D texture's view range names slices (a render target view's), which a 3D view does not take
     if (l0 >= im->levels || a0 >= im->layers) return VK_NULL_HANDLE;
     if (l0 + nl > im->levels) nl = im->levels - l0;
-    if (a0 + na > im->layers) na = im->layers - a0;
     // the pinned level alone, else the levels below (fb_view_levels; upstream cut to the levels below only)
     if (vt_want >= 0 && !storage) for (int i = 0, pin = -2; i < g_nfb; i++) if (g_fb_im[i] == im) {
         uint32_t ol0 = l0, onl = nl;
@@ -3348,10 +3695,10 @@ static void write_tex(int id, VkCommandBuffer cb, uint64_t fence, VkWriteDescrip
     vka_img *im = hold_view_locked(e->t.serial, fence);
     pthread_mutex_unlock(&g_tmu);
     // (img_storage_upgrade runs without nvn_pool_use: it copies image to image and never reads the storage)
-    if (im && e->img && im->m.z) { pthread_mutex_lock(&g_tmu); img_own(im, cb); pthread_mutex_unlock(&g_tmu); }   // (shaders write it: memory of its own first)
-    if (im && e->img && !(im->usage & VK_IMAGE_USAGE_STORAGE_BIT)) { pthread_mutex_lock(&g_tmu); img_storage_upgrade(im, cb, VK_FORMAT_UNDEFINED); pthread_mutex_unlock(&g_tmu); }
-    if (im && e->img) { VkFormat need = img_view_learn(e, im); if (need) { pthread_mutex_lock(&g_tmu); img_storage_upgrade(im, cb, need); pthread_mutex_unlock(&g_tmu); } }
-    VkImageView view = (im && !treg_dead(id, e)) ? view_of(e, im, -1, 0, VK_FORMAT_UNDEFINED) : VK_NULL_HANDLE;
+    int writable = !e->img || vka_tex_own(im, cb);
+    if (im && e->img && writable && !(im->usage & VK_IMAGE_USAGE_STORAGE_BIT)) { pthread_mutex_lock(&g_tmu); img_storage_upgrade(im, cb, VK_FORMAT_UNDEFINED); pthread_mutex_unlock(&g_tmu); }
+    if (im && e->img && writable) { VkFormat need = img_view_learn(e, im); if (need) { pthread_mutex_lock(&g_tmu); img_storage_upgrade(im, cb, need); pthread_mutex_unlock(&g_tmu); } }
+    VkImageView view = (im && writable && !treg_dead(id, e)) ? view_of(e, im, -1, 0, VK_FORMAT_UNDEFINED) : VK_NULL_HANDLE;
     if (!view) view = g_null_view;
     *serial = view != g_null_view && im ? im->serial : 0;
     pthread_mutex_lock(&g_tmu);
@@ -3359,7 +3706,7 @@ static void write_tex(int id, VkCommandBuffer cb, uint64_t fence, VkWriteDescrip
         if (view == g_null_view) g_pfb_st[id] |= PFB_NULL; else g_pfb_st[id] &= (uint8_t)~PFB_NULL;
         if (want && im) { g_pfb_made++; g_pfb_made_b += im->bytes; if (g_pfb_st[id] & PFB_MADE) g_pfb_again++; g_pfb_st[id] |= PFB_MADE; }   // (again: an ID whose image a read made before, evicted since)
     }
-    if (im && e->img) { pthread_mutex_unlock(&g_tmu); vka_img_written(im); pthread_mutex_lock(&g_tmu); }   // an image registration: shaders write it (vka_tex_id_view)
+    if (im && e->img && writable) { pthread_mutex_unlock(&g_tmu); vka_img_written(im); pthread_mutex_lock(&g_tmu); }   // an image registration: shaders write it (vka_tex_id_view)
     release_view_locked(im);
     *ii = (VkDescriptorImageInfo){VK_NULL_HANDLE, view, VK_IMAGE_LAYOUT_GENERAL};
     *w = (VkWriteDescriptorSet){VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = g_set, .dstBinding = e->img ? 2 : 0, .dstArrayElement = (uint32_t)id, .descriptorCount = 1,
@@ -3434,7 +3781,7 @@ int vka_tex_id_ds_planes(int id) {
     return r;
 }
 typedef struct { int id; uint8_t dim; uint32_t ver, gen; vka_img *im; VkImageView v; uint64_t fence; } vmemo;
-static vmemo g_vm[2048]; static struct { int id; uint32_t ver; VkSampler s; } g_sm[512];
+static vmemo g_vm[2048]; static struct { int id; uint32_t ver; VkSampler s; } g_sm[2][512];
 static inline vmemo *vm_slot(int id, uint8_t dim) { return &g_vm[((unsigned)id * 7u + dim) & 2047]; }
 static inline int vm_hit(const vmemo *m, int id, uint8_t dim) {
     return m->id == id && m->dim == dim && g_tver && m->ver == atomic_load_explicit(&g_tver[id], memory_order_acquire) && m->gen == atomic_load_explicit(&g_tgen, memory_order_acquire) && !in_fb(m->im);
@@ -3483,12 +3830,13 @@ int vka_tex_id_pending_rec(int id, uint8_t dim) {   // 0 at once when the memo h
     if (id > 0 && id < (1 << 20) && VKA_ENV("DM_VK_TEX_MEMO", 1) && vm_hit(vm_slot(id, dim), id, dim)) return 0;
     return vka_tex_id_pending(id);
 }
-VkSampler vka_samp_id_rec(int id) {
-    if (id <= 0 || id >= 4096 * 4 || !g_sver || !VKA_ENV("DM_VK_TEX_MEMO", 1)) return vka_samp_id(id);
+static VkSampler samp_id(int id, int integer);
+VkSampler vka_samp_id_rec(int id, int integer) {
+    if (id <= 0 || id >= 4096 * 4 || !g_sver || !VKA_ENV("DM_VK_TEX_MEMO", 1)) return samp_id(id, integer);
     uint32_t ver = atomic_load_explicit(&g_sver[id], memory_order_acquire);
-    typeof(g_sm[0]) *m = &g_sm[id & 511];
+    typeof(g_sm[0][0]) *m = &g_sm[integer][id & 511];
     if (m->id == id && m->ver == ver && m->s) return m->s;
-    VkSampler sp = vka_samp_id(id);
+    VkSampler sp = samp_id(id, integer);
     m->id = id; m->ver = ver; m->s = sp;
     return sp;
 }
@@ -3589,7 +3937,7 @@ static VkImageView id_view(int id, VkCommandBuffer cb, uint8_t dim, int storage,
         if (!ovr || vf.kind > 2) goto unbound;
     }
     VkFormat need = storage ? img_view_learn_fmt(ovr ? ovr : vf.vk, im) : VK_FORMAT_UNDEFINED;   // (a storage view in a format the image's list lacks: learned, the image remade below)
-    if (storage && im->m.z) { pthread_mutex_lock(&g_tmu); img_own(im, cb); pthread_mutex_unlock(&g_tmu); }   // (a shader image: memory of its own before the draw writes it; vka_tex_id_storage_pending ended the pass)
+    if (storage && !vka_tex_own(im, cb)) goto unbound;
     if (!storage && im->m.size >= big_min()) { pthread_mutex_lock(&g_tmu); im->nsamp++; pthread_mutex_unlock(&g_tmu); }   // (DM_VK_BIGIMG_MB: bound for sampling)
     if (storage && (!(im->usage & VK_IMAGE_USAGE_STORAGE_BIT) || need)) { pthread_mutex_lock(&g_tmu); int ok = img_storage_upgrade(im, cb, need); pthread_mutex_unlock(&g_tmu); if (!ok && !(im->usage & VK_IMAGE_USAGE_STORAGE_BIT)) goto unbound; }
     // Bound as a shader image the shader writes (the binding's DMSH_VK_BF_RW, or a host pass's output): the GPU writes it (nvn_mtl.m mtl_tex_gpu_owned: ShaderWrite usage), so
@@ -3719,8 +4067,10 @@ int vka_tex_id_can_cube(int id) {
         uint32_t w = im ? im->w : e->t.d.width, h = im ? im->h : e->t.d.height;
         uint32_t layers = im ? im->layers : (e->t.d.target == NVN_TEXTURE_TARGET_CUBEMAP ? 6 : e->t.d.target == NVN_TEXTURE_TARGET_CUBEMAP_ARRAY || e->t.d.target == NVN_TEXTURE_TARGET_2D_ARRAY ? e->t.d.depth : 1);
         uint32_t samples = im ? im->samples : e->t.d.samples;
-        uint32_t a0 = e->has_v && e->v.set_layers ? e->v.min_layer : 0;
-        uint32_t na = e->has_v && e->v.set_layers && e->v.nlayers ? e->v.nlayers : (layers > a0 ? layers - a0 : 0);
+        const view_t *v = e->has_v ? &e->v : NULL;
+        int target = v && v->set_target ? v->target : e->t.d.target;
+        uint32_t a0, na;
+        vka_tex_view_layers(layers, target, v && v->set_layers, v ? v->min_layer : 0, v ? v->nlayers : 0, &a0, &na);
         if (im && im->d.target == NVN_TEXTURE_TARGET_3D) na = 1;
         ok = w == h && layers >= 6 && !(layers % 6) && samples <= 1 && na >= 6;
     }
@@ -3757,12 +4107,12 @@ int vka_tex_id_pending(int id) {
     pthread_mutex_unlock(&g_tmu);
     return r;
 }
-VkSampler vka_samp_id(int id) {
+static VkSampler samp_id(int id, int integer) {
     pthread_mutex_lock(&g_tmu);
     VkSampler s = VK_NULL_HANDLE;
     if (id > 0 && id < g_nsreg) {
         if (id >= g_nsres) { int n = g_nsreg; g_sres = realloc(g_sres, (size_t)n * sizeof *g_sres); memset(g_sres + g_nsres, 0, (size_t)(n - g_nsres) * sizeof *g_sres); g_nsres = n; }
-        if (!(s = g_sres[id])) s = g_sres[id] = sampler_of(&g_sreg[id]);
+        if (!(s = g_sres[id][integer])) s = g_sres[id][integer] = sampler_of(&g_sreg[id], integer);
     }
     pthread_mutex_unlock(&g_tmu);
     return s;
@@ -3823,10 +4173,14 @@ void vka_tex_prepare(VkCommandBuffer cb, uint64_t fence) {
         if (any_bc) vka_barrier(cb);
         g_nbc_sync = 0;
     }
-    int n_up = 0;
+    int n_up = 0, redo_pending = 0;
     for (int i = 0; i < g_nredo; i++) {   // CPU writes to textures that already have an image (WriteTexels): from now on they follow their storage
         smap_ent *e = map_get(g_redo[i]); vka_img *im = e ? e->im : NULL;
         if (!im || !im->cpu_dirty) continue;
+        if (!im->gpu_owned && !img_pool_dead(im) && !img_own(im, cb)) {
+            g_redo[redo_pending++] = g_redo[i];
+            continue;
+        }
         im->cpu_dirty = 0;
         if (im->gpu_owned || img_pool_dead(im)) continue;
         tex_t t = {0}; t.serial = im->serial; t.d = im->d; t.L = im->L; t.mem = (uint8_t *)im->mem;
@@ -3836,13 +4190,15 @@ void vka_tex_prepare(VkCommandBuffer cb, uint64_t fence) {
         if (im->track) upload_tracked(im, &t, cb); else upload_fill(im, &t, cb);
         g_reup++; n_up++;
     }
-    g_nredo = 0;
+    g_nredo = redo_pending;
     int any_rw = 0;
     if (n_up && g_nreg_writes) vka_barrier(cb);   // the whole-image uploads above before the region copies below, which may write the same texels
-    for (int i = 0; i < g_nreg_writes; i++) {
+    int completed = 0;
+    for (; completed < g_nreg_writes; completed++) {
+        int i = completed;
         tex_region_write_t *w = &g_reg_writes[i];
         vka_img *im = w->im;
-        if (!im->gpu_owned && !img_pool_dead(im)) {
+        if (!img_pool_dead(im)) {
             vka_span s;
             if (vka_scratch(w->size, copy_scratch_align(&im->f), &s)) {
                 for (int j = 0; j < i; j++) if (reg_write_overlap(&g_reg_writes[j], w)) { vka_barrier(cb); break; }
@@ -3868,12 +4224,19 @@ void vka_tex_prepare(VkCommandBuffer cb, uint64_t fence) {
                 static int n_rw_log;
                 if (n_rw_log++ < 16) VLOG("region write serial %llu: %ux%u at [%d,%d] level %u layer %u (%zu bytes copied to image)",
                                          (unsigned long long)im->serial, w->w, w->h, w->x, w->y, w->level, w->layer, w->size);
-            } else redo_add_locked(im);   // no staging: the storage holds the write, read it again at the next prepare
+            } else {
+                // Keep the remaining region copies in order so overlapping writes reach the
+                // image in the order the game issued them when staging space becomes available.
+                VRED_ONCE("WriteTexels: no staging memory for a region copy, keeping pending writes");
+                break;
+            }
         }
         free(w->data);
         unref_locked(im);
     }
-    g_nreg_writes = 0;
+    g_nreg_writes -= completed;
+    if (completed && g_nreg_writes)
+        memmove(g_reg_writes, g_reg_writes + completed, (size_t)g_nreg_writes * sizeof *g_reg_writes);
     if (any_rw) vka_barrier(cb);
     // GPU writes whose submission is done: the images over them that did not get their bytes are uploaded again (see gw_t above)
     gml_poll();
@@ -3882,7 +4245,7 @@ void vka_tex_prepare(VkCommandBuffer cb, uint64_t fence) {
     if (vka_nan_on()) { for (int i = 0; i < g_ngw; i++) if (g_gw[i].fence && g_gw[i].fence <= vka_done()) kinds[g_gw[i].kind]++;
         if (nprep % 600 == 0) VLOG("NaN scan: GPU writes into guest memory done so far: %llu copies, %llu fills, %llu inline updates, %llu stores / texture → buffer copies (%llu pages from raw global memory logs, %llu logs full, %llu without a log); textures re-uploaded after them %llu", (unsigned long long)kinds[0], (unsigned long long)kinds[1], (unsigned long long)kinds[2], (unsigned long long)kinds[3], (unsigned long long)g_gml_pages, (unsigned long long)g_gml_full, (unsigned long long)g_gml_none, (unsigned long long)g_gw_late); }
     (void)ntake;
-    if (g_ngw) {
+    if (g_ngw) {   // (gw_pending_rebuild below rebuilds the interval set of the pending writes for vka_tex_gw_read; g_tmu held)
         // The images whose content comes from their storage, by start address, searched for each done write (hundreds a frame, thousands of images). The live images with
         // storage are kept sorted by address while none joins or leaves (g_live_gen; an image's storage address never changes): each submission with a done write sorted
         // all of them again (DM_VK_GW_SORT_KEEP, live, default 1; 0: filtered and sorted at each, as before). Which of them take part (from_mem, gpu_owned, vpool, a dead
@@ -3923,6 +4286,7 @@ void vka_tex_prepare(VkCommandBuffer cb, uint64_t fence) {
         #undef GW_TAKES
         g_ngw = k;
     }
+    gw_pending_rebuild();   // the interval set again, for the entries the compaction kept
     // Tracked images whose pages the CPU wrote since their last upload (a write to a protected page moves the dirty clock, so nothing is scanned while it stands still)
     // Sparse pools' textures also when a mapping request came since (the page table's generation moved)
     // Video pictures: the scan below runs when a picture was written into a video pool or a pool came or went since the last one (before 2026-11-10 every live image
@@ -3991,6 +4355,7 @@ void vka_tex_prepare(VkCommandBuffer cb, uint64_t fence) {
             if (img_edges_clean(im)) continue;
             size_t lo, hi;
             if (!nvn_dirty_bounds_since(im->span, im->mem, size, im->stamp, &lo, &hi)) continue;
+            if (!img_own(im, cb)) { g_wbf_wait = 1; im->wbf_waiting = 1; continue; }
             tex_t t = {0}; t.serial = im->serial; t.d = im->d; t.L = im->L; t.mem = (uint8_t *)im->mem;
             if (wbf) { uint64_t k = ++g_wbf_up; if (k <= 4 || !(k & (k - 1))) VLOG("texture serial %llu %ux%u format %#x: the CPU wrote it after its copy-back, its written part uploaded (%llu so far; %llu scans waited for a copy-back; DM_VK_WB_FOLLOW=0 turns this off)",
                                                                          (unsigned long long)im->serial, im->w, im->h, im->d.format, (unsigned long long)k, (unsigned long long)g_wbf_waits); }
@@ -4021,7 +4386,7 @@ void vka_tex_prepare(VkCommandBuffer cb, uint64_t fence) {
     for (int k = 0; k < g_nsd; k++) {
         int id = g_sdirty[k]; g_sdflag[id] = 0;
         if (id >= (int)g_nsamp_slots) { VRED_ONCE("sampler ID %d beyond the table (%u)", id, g_nsamp_slots); continue; }
-        VkSampler s = sampler_of(&g_sreg[id]); if (!s) continue;
+        VkSampler s = sampler_of(&g_sreg[id], 0); if (!s) continue;
         ii[nw] = (VkDescriptorImageInfo){s, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
         w[nw] = (VkWriteDescriptorSet){VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = g_set, .dstBinding = 1, .dstArrayElement = (uint32_t)id, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER, .pImageInfo = &ii[nw]};
         if (++nw == BATCH) { vk.vkUpdateDescriptorSets(V.dev, (uint32_t)nw, w, 0, NULL); nw = 0; }

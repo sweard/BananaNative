@@ -229,6 +229,13 @@
 - **Fix:** Use the bounds-checked C decoder bundled in `libnxpack.so`. The existing Python decoder serves desktop builds, older packers and diagnostic replay of invalid streams.
 - **Found on:** Android host and tool checks.
 
+### Dictionary-compressed NROs
+
+- **Symptom:** Prepare cannot find a registered NRO and stops before rewriting the game's code.
+- **Cause:** A loose `.nro.zs` names a Zstandard dictionary from the RomFS's `Pack/ZsDic.pack.zs`. A decoder without that dictionary cannot read its NRO header.
+- **Fix:** Share the SARC and dictionary readers with the shader split. Decode the loose module with the dictionary named by its frame, check its declared size and use the registered NRR hash to identify it.
+- **Found on:** [Tears of the Kingdom – Nintendo Switch 2 Edition](../../dm/games/0400F2C0115B6001/README.md).
+
 ### The NRO scan fills the disk with temporary copies of a file inside an `.nx`
 
 - **Symptom:** `pack_android.py` of an `.nx` stops at "finding the NROs": `[RED] nro_collect.py exit code 1`, `OSError: [Errno 28] No space left on device` in `nx.py` `fileno`. The drive of `TEMP` (or `DM_TEMP`) fills by tens of GB within a minute.
@@ -462,6 +469,20 @@
 - **Check:** `dm/tools/tests/test_split_targeted.py` (a build without optional keys is taken, renumbered, and equals the full scan; a missing key that is not optional is not taken; the zip probe opens only wanted files). Mario Kart World 1.8.0 (main `d00e4f39…`, a dump without `797e77c2ec4341c5`) on the Mac at J=8: 4 min 8 s before the fix, 3 s after, and the package and the four tables are byte for byte the full scan's. Not yet run on Windows or on the phone.
 - **Found on:** [Mario Kart World](../../dm/games/0400C3F00006E000/README.md#builds).
 
+### A NUP file uses LZ4B codec 2
+
+- **Symptom:** The readers report an unknown codec when a NUP extent uses LZ4B.
+- **Cause:** Codec 2 stores independently compressed or raw LZ4 blocks.
+- **Fix:** Validate the offset table and decode the blocks needed for each read. Native reads copy raw blocks from host scratch so a texture upload that re-protects the guest destination cannot turn the read into an `EFAULT`. Whole-file verification still checks the decoded SHA-256.
+- **Found on:** [Silksong Switch 2](https://github.com/seedds/nxnative/commit/3e15eba34).
+
+### An indexed NUP update appears to have no RomFS
+
+- **Symptom:** An update’s indexed ExeFS is visible and the update’s RomFS is missing.
+- **Cause:** Some containers leave the RomFS index unset and put the directory beside ExeFS under program/<index>.
+- **Fix:** Recover a RomFS index only if a unique program directory contains the indexed ExeFS. Prepare, launcher and direct mounts use the same rule.
+- **Found on:** [Xenoblade Chronicles 3 Switch 2 Edition](https://github.com/seedds/nxnative/commit/14d55c16a).
+
 ### A magic read of a .nup file decompressed all of it
 
 - **Symptom:** players report Prepare "stuck" at "Finding the shaders" with no count, from a `.nup` (The Legend of Zelda: Ocarina of Time update 131072, 186,583 RomFS files). Found by reading the code, not in a log: no player `split.log` of it yet.
@@ -673,3 +694,10 @@ The APK build also runs `nxPackToolsCheck` on the generated `tools.zip` before s
 - **Cause:** the packer chose the base profile before reading the selected update's own NPDM. The program and its add-on content have separate identities.
 - **Fix:** read the selected program before loading its profile. Accept the Switch 2 counterpart when the update provides both code and RomFS. Keep the existing DLC indices and reject unrelated programs or incomplete cross-edition updates. IoStore shader probing opens only the adjacent TOCs, and the Oodle worker discards failed streams and preserves its diagnostics.
 - **Found on:** Red Dead Redemption: Nintendo Switch 2 Edition upstream. The Android selection and upgrade DLC are covered with synthetic fixtures.
+
+### Windows path separators in IoStore and Frostbite
+
+- **Symptom:** A shader split on Windows misses indexed sources or writes labels that differ from the same split on Android or macOS.
+- **Cause:** Unreal stores slash-delimited virtual paths, but IoStore used host path normalization. Frostbite passes slash-delimited install chunks to a host file lookup.
+- **Fix:** Normalize archive labels with POSIX rules and join each Frostbite path component using the host path APIs. Normalize standalone GL and Vulkan source labels to slashes.
+- **Found on:** [nxnative PR #3985](https://github.com/seedds/nxnative/pull/3985).

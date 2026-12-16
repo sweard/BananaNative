@@ -9,9 +9,10 @@ pack as it does for a folder.
 
 Superblock (0x80) at 0, then the TOC (packages, dirs, files, children, string pool; SHA-256 in the superblock), then the
 blob region. A package is `base` (kind 0), `update` (1, one per version) or `addon` (2, own title ID); each has an
-`exefs_dir` and a `romfs_dir` (0xFFFFFFFF = none). Each file is one extent, 16-byte aligned, codec 0 (raw) or 1 (one zstd
-frame for the whole file, content size in the frame header). Equal files may share one extent. An update package holds a
+`exefs_dir` and a `romfs_dir` (0xFFFFFFFF = none). Each file is one extent, 16-byte aligned, codec 0 (raw), 1 (one zstd
+frame for the whole file), or 2 (LZ4B blocks with a seek table). Equal files may share one extent. An update package holds a
 full RomFS (as `updates/<version>/romfs` does in a folder dump): no layering is needed.
+If a base or update omits its RomFS index, the readers can recover `program/<index>/romfs` when exactly one program directory contains the indexed ExeFS.
 
 ## Naming a package: `<file>.nup:<selector>`
 

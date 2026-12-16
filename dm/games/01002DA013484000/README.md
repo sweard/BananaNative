@@ -44,6 +44,7 @@ General host changes first needed here upstream (seedds/nxnative); each applies 
 - **A shader's cache key covers its `dual_want.tsv` row** (`dmsh_build.py` `shader_key`): A shader added to `dual_want.tsv` keeps its cached build.
 - **A pool registered over memory an earlier pool held counts older dirty-page stamps as written** (`nvn_dirty.c` `born`): A pool registered over memory an earlier pool held counts older stamps as written. Seen in a fork for Android that shares `nvn_dirty.c` (Skyloft drawn with the opening's meshes after a new game); not seen on the Mac.
 - **Dual-source blending on Android without the list** (`vka_spvpatch.c` `vka_spv_dual_source`; the Android library builds no `MOD_DUAL` for `dual_want.tsv`): [A SRC1 blend on a pixel shader no profile list named](../../../docs/reference/shaders.md#a-src1-blend-on-a-pixel-shader-no-profile-list-named-android). The six shaders issue #928 found one at a time are why lists are not trusted; not run on a phone with this game.
+- **Controller motion from a DSU server on Android** (`android/motion_dsu.c`): [Android: controller motion from a DSU server](../../../docs/reference/services.md#android-controller-motion-from-a-dsu-server). Checked by the log only: the game takes motion from detached Joy-Cons.
 
 ## Android
 

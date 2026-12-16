@@ -73,9 +73,9 @@ event_wait	off
 render_cond	on
 # The 3D scenes' size follows the operation mode and the Switch 2 graphics scale, not the window (README, Render resolution): the Android launcher's Game resolution
 # sets these instead of DM_WINDOW_SIZE. <choice> <DM_GRAPHICS_SCALE> <operation mode>: handheld scale 0 crops 1920x1080, handheld scale 2 1280x720 (phone rH0 / rH2);
-# Original has no row: the game's own (console, scale 1: 2048x1152). Phone 1440p is that same console scale 1 (2048x1152, the largest size the game draws). A choice with no row
+# Original has no row: the game's own. The Docked choice selects console scale 1, which settled at 2048x1152 in 1.8.0. A choice with no row
 # takes the largest row that fits in it, or the smallest (Phone 540p / 480p: 1280x720; Profile.resolutionEnv)
-graphics_scale	2560x1440	1	console
+graphics_scale	2560x1440	1	console	mode
 graphics_scale	1920x1080	0	handheld
 graphics_scale	1280x720	2	handheld
 

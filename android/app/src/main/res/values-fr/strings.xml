@@ -266,6 +266,10 @@
     <string name="game_for_this_game_only_default">Pour ce jeu seulement. Par défaut, suit les Paramètres.</string>
     <string name="game_frame_generation_lossless_scaling_yo">Génération d\'images (Lossless Scaling, avec votre propre Lossless.dll)</string>
     <string name="game_frame_generation_lsfg">Génération d\'images (LSFG)</string>
+    <string name="game_fg_native">Native FG</string>
+    <string name="game_fg_lsfg">LSFG</string>
+    <string name="game_fg_native_help">Génération d\'images intégrée pour les jeux qui fournissent vecteurs de mouvement et profondeur, avec une grande qualité d\'image. Les jeux non pris en charge utilisent toujours LSFG.</string>
+    <string name="game_fg_native_help_no_lsfg">Génération d\'images intégrée pour les jeux qui fournissent vecteurs de mouvement et profondeur, avec une grande qualité d\'image. Les jeux non pris en charge n\'ont pas de génération d\'images : cette version compilée n\'inclut pas LSFG.</string>
     <string name="game_frames_per_game_frame">Images par image du jeu</string>
     <string name="game_full">" (complet)"</string>
     <string name="game_full_game_speed">Vitesse de jeu complète</string>
@@ -621,6 +625,7 @@
     <string name="game_menu_gpu_driver">Pilote GPU : %1$s</string>
     <string name="game_menu_system_driver">Système</string>
     <string name="game_n_fps">%1$d ips</string>
+    <string name="game_default_n_fps">Par défaut, %1$d ips</string>
     <string name="game_size_percent">Taille %1$d %%</string>
     <string name="game_button_mapping_applies">Mappage des boutons : %1$s, s\'applique au prochain démarrage</string>
     <string name="game_whole_frames">Ce jeu avance par images entières : %1$d ips tourne à %2$d ips, à pleine vitesse de jeu.</string>
@@ -705,6 +710,13 @@
     <string name="game_controller_colon">Manette : %1$s</string>
     <string name="game_switch_button">Switch %1$s</string>
     <string name="game_press_button_for_switch">Appuyez sur le bouton de la manette pour Switch %1$s.</string>
+    <string name="game_mapping_all_controllers">Toutes les manettes (par défaut)</string>
+    <string name="game_mapping_pick_controller">Choisissez la configuration à modifier :</string>
+    <string name="game_mapping_for_controller">Configuration pour %1$s uniquement. Les boutons inchangés suivent la disposition Switch.</string>
+    <string name="game_mapping_presets">Dispositions rapides :</string>
+    <string name="game_preset_switch">Switch (B/A, Y/X)</string>
+    <string name="game_preset_xbox">Xbox (A/B, X/Y)</string>
+    <string name="game_preset_xbox_ab">Xbox A/B</string>
     <string name="prepare_has_this_apps_library">Il a la bibliothèque de shaders de cette app (%1$s) : prêt à jouer.</string>
     <string-array name="arr_theme">
         <item>Suivre le système</item>
@@ -826,6 +838,7 @@
     <string name="game_applies_from_the_next_frame">S\'applique dès l\'image suivante et reste enregistré pour ce jeu (le même réglage que Paramètres du jeu › Upscaler).</string>
     <string name="game_applies_from_the_next_frame_2">S\'applique dès l\'image suivante et reste enregistré pour ce jeu (le même réglage que Paramètres du jeu › Mise à l\'échelle de l\'écran).</string>
     <string name="game_applies_at_the_next_start">S\'applique au prochain démarrage (cette exécution n\'accepte pas de changements en direct : DM_CTL est désactivé).</string>
+    <string name="game_restart_for_fg_stability">Redémarrez le jeu pour obtenir la meilleure stabilité de la génération d\'images.</string>
     <string name="game_applies_at_once_kept_for">S\'applique immédiatement et reste enregistré pour ce jeu (le même réglage que Paramètres du jeu › Avancé).</string>
     <string name="game_shaders_the_game_lacks_are_3">Les shaders qui manquent au jeu sont créés pendant son exécution. L\'interrupteur se trouve dans la page du jeu › Avancé › Shaders pendant le jeu (activé par défaut ; un changement s\'applique au prochain démarrage).</string>
     <string name="game_the_game_runs_on_behind">Le jeu continue derrière ce panneau ; chaque changement s\'applique tout de suite et reste enregistré, sauf ceux marqués pour le prochain démarrage.</string>
@@ -1043,6 +1056,8 @@
     <string name="game_phone_540p_960x540">Téléphone 540p (960x540)</string>
     <string name="game_phone_720p_1280x720">Téléphone 720p (1280x720)</string>
     <string name="game_phone_900p_1600x900">Téléphone 900p (1600x900)</string>
+    <string name="game_scene_window">%1$s · 3D %2$s, image %3$s</string>
+    <string name="game_scene_window_own">%1$s · 3D %2$s, image %3$s (celui du jeu)</string>
     <string name="game_phone_1080p_1920x1080">Téléphone 1080p (1920x1080)</string>
     <string name="game_phone_1440p_2560x1440">Téléphone 1440p (2560x1440)</string>
     <string name="game_original_the_game_s_own">Original (la taille propre du jeu)</string>
@@ -1534,4 +1549,19 @@
     <string name="prepare_survey_running">Lecture des fichiers du jeu…</string>
     <string name="prepare_tool_stalled">L’outil de préparation ne progresse plus.</string>
     <string name="prepare_step_log_detail">Consultez le journal de l’étape pour plus de détails.</string>
+    <string name="game_res_up_to">Jusqu\'à %1$s (dynamique)</string>
+    <string name="game_res_up_to_own">Jusqu\'à %1$s (dynamique, celle du jeu)</string>
+    <string name="game_res_draws_here">%1$s · dessine ici %2$s</string>
+    <string name="render_res_custom_setup">Configuration personnalisée</string>
+    <string name="game_res_not_live">Résolution du jeu : cet hôte ne peut pas la changer en cours de jeu ; elle s\'applique au prochain démarrage</string>
+    <string name="render_res_window_not_live">Résolution : cet hôte ne peut pas changer la fenêtre en cours de jeu ; elle s\'applique au prochain démarrage</string>
+    <string name="render_res_not_live">Résolution : cet hôte ne peut pas la changer en cours de jeu ; elle s\'applique au prochain démarrage</string>
+    <string name="res_preset_note">La fenêtre et l\'image 3D ensemble ; plus bas est plus rapide et plus doux. Dans un jeu en cours, la fenêtre change aussitôt, l\'image 3D au prochain démarrage du jeu.</string>
+    <string name="res_preset_recommended">%1$s (recommandé)</string>
+    <string name="res_preset_game_own">%1$s (celui du jeu)</string>
+    <string name="res_preset_about">environ %1$s</string>
+    <string name="res_preset_window_own">celle du jeu</string>
+    <string name="res_preset_scene_own">la résolution dynamique du jeu</string>
+    <string name="res_preset_scene_floor">dynamique, au moins %1$s</string>
+    <string name="res_preset_detail">fenêtre %1$s · 3D %2$s</string>
 </resources>

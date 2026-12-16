@@ -269,6 +269,10 @@
     <string name="game_for_this_game_only_default">لهذه اللعبة فقط. الافتراضي يتبع الإعدادات.</string>
     <string name="game_frame_generation_lossless_scaling_yo">توليد الإطارات (Lossless Scaling، بملف Lossless.dll الخاص بك)</string>
     <string name="game_frame_generation_lsfg">توليد الإطارات (LSFG)</string>
+    <string name="game_fg_native">Native FG</string>
+    <string name="game_fg_lsfg">LSFG</string>
+    <string name="game_fg_native_help">توليد إطارات مدمج للألعاب التي توفّر متجهات الحركة والعمق، بجودة صورة عالية. الألعاب غير المدعومة تستخدم LSFG كالمعتاد.</string>
+    <string name="game_fg_native_help_no_lsfg">توليد إطارات مدمج للألعاب التي توفّر متجهات الحركة والعمق، بجودة صورة عالية. الألعاب غير المدعومة بلا توليد إطارات: هذا الإصدار لا يتضمن LSFG.</string>
     <string name="game_frames_per_game_frame">إطارات لكل إطار من اللعبة</string>
     <string name="game_full">" (كامل)"</string>
     <string name="game_full_game_speed">سرعة اللعبة الكاملة</string>
@@ -630,6 +634,7 @@
     <string name="game_menu_gpu_driver">برنامج تشغيل GPU: %1$s</string>
     <string name="game_menu_system_driver">النظام</string>
     <string name="game_n_fps">%1$d fps</string>
+    <string name="game_default_n_fps">افتراضي، %1$d fps</string>
     <string name="game_size_percent">الحجم %1$d %%</string>
     <string name="game_button_mapping_applies">تعيين الأزرار: %1$s، يسري عند التشغيل التالي</string>
     <string name="game_whole_frames">تتحرك هذه اللعبة بإطارات كاملة: %1$d fps تعمل بمعدل %2$d fps، بسرعة اللعبة الكاملة.</string>
@@ -717,6 +722,13 @@
     <string name="game_controller_colon">ذراع التحكم: %1$s</string>
     <string name="game_switch_button">Switch %1$s</string>
     <string name="game_press_button_for_switch">اضغط زر ذراع التحكم المقابل لـ Switch %1$s.</string>
+    <string name="game_mapping_all_controllers">جميع وحدات التحكم (الافتراضي)</string>
+    <string name="game_mapping_pick_controller">اختر التعيين الذي تريد تغييره:</string>
+    <string name="game_mapping_for_controller">تعيين لـ %1$s فقط. الأزرار غير المتغيرة تتبع مواقع Switch.</string>
+    <string name="game_mapping_presets">تخطيطات سريعة:</string>
+    <string name="game_preset_switch">Switch (B/A، Y/X)</string>
+    <string name="game_preset_xbox">Xbox (A/B، X/Y)</string>
+    <string name="game_preset_xbox_ab">Xbox A/B</string>
     <string name="prepare_has_this_apps_library">لديها مكتبة مُظلِّلات هذا التطبيق (%1$s): جاهزة للعب.</string>
     <string-array name="arr_theme">
         <item>اتباع النظام</item>
@@ -841,6 +853,7 @@
     <string name="game_applies_from_the_next_frame">يسري من الإطار التالي ويُحفظ لهذه اللعبة (هو نفس إعداد إعدادات اللعبة › مكبّر الدقة).</string>
     <string name="game_applies_from_the_next_frame_2">يسري من الإطار التالي ويُحفظ لهذه اللعبة (هو نفس إعداد إعدادات اللعبة › تحجيم الشاشة).</string>
     <string name="game_applies_at_the_next_start">يسري عند البدء التالي (هذا التشغيل لا يقبل تغييرات مباشرة: DM_CTL متوقف).</string>
+    <string name="game_restart_for_fg_stability">أعد تشغيل اللعبة للحصول على أفضل استقرار لتوليد الإطارات.</string>
     <string name="game_applies_at_once_kept_for">يسري فورًا ويُحفظ لهذه اللعبة (هو نفس إعداد إعدادات اللعبة › متقدم).</string>
     <string name="game_shaders_the_game_lacks_are_3">المُظلِّلات التي تنقص اللعبة تُبنى أثناء تشغيلها. المفتاح في صفحة اللعبة › متقدم › المُظلِّلات أثناء اللعب (مفعّل افتراضيًا؛ ويسري التغيير عند البدء التالي).</string>
     <string name="game_the_game_runs_on_behind">تستمر اللعبة في العمل خلف هذه اللوحة؛ كل تغيير يسري الآن ويُحفظ، عدا ما عُلّم للبدء التالي.</string>
@@ -1064,6 +1077,8 @@
     <string name="game_phone_540p_960x540">الهاتف 540p (960x540)</string>
     <string name="game_phone_720p_1280x720">الهاتف 720p (1280x720)</string>
     <string name="game_phone_900p_1600x900">الهاتف 900p (1600x900)</string>
+    <string name="game_scene_window">%1$s · 3D %2$s، الإطار %3$s</string>
+    <string name="game_scene_window_own">%1$s · 3D %2$s، الإطار %3$s (الخاص باللعبة)</string>
     <string name="game_phone_1080p_1920x1080">الهاتف 1080p (1920x1080)</string>
     <string name="game_phone_1440p_2560x1440">الهاتف 1440p (2560x1440)</string>
     <string name="game_original_the_game_s_own">أصلية (حجم اللعبة نفسه)</string>
@@ -1567,4 +1582,19 @@
     <string name="prepare_survey_running">جارٍ قراءة ملفات اللعبة…</string>
     <string name="prepare_tool_stalled">توقفت أداة التحضير عن إحراز تقدم.</string>
     <string name="prepare_step_log_detail">راجع سجل الخطوة للتفاصيل.</string>
+    <string name="game_res_up_to">حتى %1$s (ديناميكية)</string>
+    <string name="game_res_up_to_own">حتى %1$s (ديناميكية، الخاصة باللعبة)</string>
+    <string name="game_res_draws_here">%1$s · ترسم %2$s هنا</string>
+    <string name="render_res_custom_setup">إعداد مخصص</string>
+    <string name="game_res_not_live">دقة اللعبة: لا يمكن لهذا المضيف تغييرها أثناء التشغيل؛ تسري عند البدء التالي</string>
+    <string name="render_res_window_not_live">الدقة: لا يمكن لهذا المضيف تغيير النافذة أثناء التشغيل؛ تسري عند البدء التالي</string>
+    <string name="render_res_not_live">الدقة: لا يمكن لهذا المضيف تغييرها أثناء التشغيل؛ تسري عند البدء التالي</string>
+    <string name="res_preset_note">النافذة وصورة ثلاثية الأبعاد معًا؛ الأقل أسرع وأنعم. في لعبة قيد التشغيل تتغير النافذة فورًا، وصورة ثلاثية الأبعاد عند بدء اللعبة التالي.</string>
+    <string name="res_preset_recommended">%1$s (موصى به)</string>
+    <string name="res_preset_game_own">%1$s (الخاص باللعبة)</string>
+    <string name="res_preset_about">نحو %1$s</string>
+    <string name="res_preset_window_own">الخاصة باللعبة</string>
+    <string name="res_preset_scene_own">دقة اللعبة الديناميكية الخاصة</string>
+    <string name="res_preset_scene_floor">ديناميكية، على الأقل %1$s</string>
+    <string name="res_preset_detail">النافذة %1$s · ثلاثي الأبعاد %2$s</string>
 </resources>

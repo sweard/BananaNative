@@ -783,14 +783,24 @@ HLE_FORCE("_ZN2nn5audio20AppendAudioOutBufferEPNS0_8AudioOutEPNS0_14AudioOutBuff
     pthread_mutex_unlock(&a->m);
     return ok;      // bool: false when QMAX descriptors are already in flight (pending + unreleased)
 }
-HLE_FORCE("_ZN2nn5audio25GetReleasedAudioOutBufferEPNS0_8AudioOutE", "get a played buffer; NULL if none", gbuf *, h_au_Released, void *g) {
-    aout *a = ao(g); gbuf *b = NULL;
+static gbuf *au_pop_released(aout *a, int signal_guest) {
+    gbuf *b = NULL;
+    void *event = NULL;
     pthread_mutex_lock(&a->m);
     uint32_t rr = atomic_load_explicit(&a->rel_head, memory_order_relaxed);
     uint32_t rw = atomic_load_explicit(&a->rel_tail, memory_order_acquire);
-    if (rr != rw) { b = a->rel[rr & (RELMAX - 1)]; atomic_store_explicit(&a->rel_head, rr + 1, memory_order_release); }
+    if (rr != rw) {
+        b = a->rel[rr & (RELMAX - 1)];
+        atomic_store_explicit(&a->rel_head, rr + 1, memory_order_release);
+        if (signal_guest && rr + 1 != rw) event = a->event;
+    }
     pthread_mutex_unlock(&a->m);
+    // Auto-clear waiters may reclaim only one buffer per wake.
+    if (event) hle_signal_bound_system_event(event);
     return b;
+}
+HLE_FORCE("_ZN2nn5audio25GetReleasedAudioOutBufferEPNS0_8AudioOutE", "get a played buffer; NULL if none", gbuf *, h_au_Released, void *g) {
+    return au_pop_released(ao(g), 1);
 }
 
 // Audio input (a microphone): the host has none. SDL3's Switch audio driver lists the input devices when its audio starts (Absolum); the SDK's versions reach the audin service.
@@ -819,12 +829,13 @@ HLE_FORCE("_ZN2nn5audio22GetAudioInSampleFormatEPKNS0_7AudioInE", "recording sam
 
 // ---------- SDK 21's OutputStream (Xenoblade Chronicles 2's Switch 2 Edition, SDK 21.4.4) ----------
 enum { OS_NONE = 0, OS_STOPPED = 1, OS_STARTED = 2, OS_FLOAT = 5, OS_PCM16 = 2 };
-typedef struct { uint8_t key[64]; pthread_mutex_t m; int ch, fmt, cap, queued, nblk, state;
+typedef struct { int32_t format, channels, rate; } os_format;   // nn::audio::StreamFormat
+typedef struct { uint8_t key[64]; pthread_mutex_t m; os_format fmt; int cap, queued, nblk, state;
                  uint64_t writes, frames, refused, polls, polls_full, purges, purged, starts, stops, last_ns, t0_ns; int peak_queued; } ostream;   // the counters since the last log line (under m)   // key: the AudioOut's object (au_info writes its first 16 bytes)
 typedef struct { gbuf b; int frames; int16_t pcm[]; } oblock;
 static ostream *os_of(const void *g) { ostream *o = objmap_get(g); if (!o) die("OutputStream %p was not opened by the host", g); return o; }
 static void os_reclaim(ostream *o) {   // under o->m: the blocks the output played
-    gbuf *b; while ((b = h_au_Released(o->key))) { oblock *k = (oblock *)b; o->queued -= k->frames; o->nblk--; free(k); }
+    gbuf *b; while ((b = au_pop_released(ao(o->key), 0))) { oblock *k = (oblock *)b; o->queued -= k->frames; o->nblk--; free(k); }
 }
 // One line about a stream's writes every 5 s while the game uses it (under o->m): what the game wrote, what the stream refused, how often it had no room, what a purge dropped. A voice that
 // stops early shows as writes that stop (the game's side) or as refusals and a full queue (the host's); nothing here changes a call's answer
@@ -841,6 +852,17 @@ static void os_log_stats(ostream *o, const char *why) {
 HLE_FORCE("_ZN2nn5audio29GetDefaultVirtualOutputDeviceEPNS0_15AudioDeviceNameE", "connect to auddmg:u; the host has one output: its name", void, h_os_DefaultDev, char *name) {
     memset(name, 0, 0x100); memcpy(name, "AudioVirtualOutput", sizeof "AudioVirtualOutput");
 }
+HLE_FORCE("_ZN2nn5audio24ListVirtualOutputDevicesEPNS0_15AudioDeviceNameEi", "enumerate the host's virtual output device", int, h_os_List, char *names, int n) {
+    if (!names || n <= 0) return 0;
+    h_os_DefaultDev(names);
+    return 1;
+}
+HLE_FORCE("_ZN2nn5audio42IsVirtualOutputDeviceStreamFormatSupportedERKNS0_15AudioDeviceNameERKNS0_12StreamFormatE",
+          "query the formats of the host's virtual output device", Result, h_os_FmtSupported, const char *name, const int32_t *fmt) {
+    if (!name || !fmt || strncmp(name, "AudioVirtualOutput", 0x100)) return RES_FAIL;
+    int f = fmt[0], ch = fmt[1], rate = fmt[2];
+    return (f == OS_FLOAT || f == OS_PCM16) && (ch == 1 || ch == 2 || ch == 6) && rate == RATE ? RES_OK : RES_FAIL;
+}
 HLE_FORCE("_ZN2nn5audio32GetVirtualOutputDevicePropertiesEPNS0_23VirtualDevicePropertiesERKNS0_15AudioDeviceNameE",
           "connect to auddmg:u; the host's virtual output properties", Result, h_os_Props, void *props, const char *dev) {
     if (!props || !dev || memcmp(dev, "AudioVirtualOutput", sizeof("AudioVirtualOutput") - 1)) return RES_FAIL;
@@ -854,12 +876,15 @@ static Result os_open(void *g, void *ev, const int32_t *fmt, int frames, void *l
     if (rate && rate != RATE) { LOG("[RED] OutputStream sample rate %d: not supported (48 kHz only), the open fails", rate); return RES_FAIL; }
     if (ch <= 0 || frames <= 0) return RES_FAIL;
     ostream *o = calloc(1, sizeof *o); if (!o) die("OutputStream calloc");
-    pthread_mutex_init(&o->m, NULL); o->ch = ch; o->fmt = f; o->cap = frames; o->state = OS_STOPPED;
+    pthread_mutex_init(&o->m, NULL); o->fmt = (os_format){f, ch, RATE}; o->cap = frames; o->state = OS_STOPPED;
     uint8_t param[8] = {0}; *(int32_t *)param = RATE; *(uint16_t *)(param + 4) = (uint16_t)ch;
     Result r = au_open_at(o->key, ev, "OutputStream", param, lr);
     if (r) { pthread_mutex_destroy(&o->m); free(o); return r; }
     objmap_put(g, o);
     return RES_OK;
+}
+HLE_FORCE("_ZN2nn5audio21GetOutputStreamFormatEPKNS0_16OutputStreamTypeE", "format reference of the open output stream", const os_format *, h_os_Format, const void *g) {
+    return &os_of(g)->fmt;
 }
 HLE_FORCE("_ZN2nn5audio16OpenOutputStreamEPNS0_16OutputStreamTypeEPNS_2os11SystemEventEPvmRKNS0_15AudioDeviceNameERKNS0_12StreamFormatEiiNS_4util10BitFlagSetILi32ENS0_16OutputStreamFlagEEE",
           "connect to auddmg:u; an AudioOut of the host's", Result, h_os_Open, void *g, void *ev, void *buf, size_t size, const char *dev, const int32_t *fmt, int frames, int threshold, uint32_t flags) {
@@ -875,6 +900,11 @@ HLE_FORCE("_ZN2nn5audio16OpenOutputStreamEPNS0_16OutputStreamTypeEPNS_2os11Syste
 HLE_FORCE("_ZN2nn5audio16OpenOutputStreamEPNS0_16OutputStreamTypeEPvmRKNS0_15AudioDeviceNameERKNS0_12StreamFormatEiNS_4util10BitFlagSetILi32ENS0_16OutputStreamFlagEEE",
           "connect to auddmg:u (no event: the game polls); an AudioOut of the host's", Result, h_os_OpenNoEv, void *g, void *buf, size_t size, const char *dev, const int32_t *fmt, int frames, uint32_t flags) {
     (void)buf; (void)size; (void)dev; (void)flags;
+    return os_open(g, NULL, fmt, frames, __builtin_return_address(0));
+}
+HLE_FORCE("_ZN2nn5audio16OpenOutputStreamEPNS0_16OutputStreamTypeEPvmRKNS0_15AudioDeviceNameERKNS0_12StreamFormatEi",
+          "open a polling output stream without flags", Result, h_os_OpenPoll, void *g, void *buf, size_t size, const char *dev, const int32_t *fmt, int frames) {
+    (void)buf; (void)size; (void)dev;
     return os_open(g, NULL, fmt, frames, __builtin_return_address(0));
 }
 HLE_FORCE_BIG("_ZN2nn5audio17StartOutputStreamEPNS0_16OutputStreamTypeE", "start the stream's output", Result, h_os_Start, void *g) {
@@ -923,16 +953,16 @@ HLE_FORCE("_ZN2nn5audio17WriteOutputStreamEPNS0_16OutputStreamTypeEPKvi", "frame
     if (frames <= 0 || !data) return 0;
     pthread_mutex_lock(&o->m); os_reclaim(o);
     if (o->nblk >= QMAX - 1 || frames > o->cap - o->queued) { o->refused++; os_log_stats(o, NULL); pthread_mutex_unlock(&o->m); return 0; }
-    oblock *k = malloc(sizeof *k + (size_t)frames * o->ch * 2); if (!k) die("OutputStream block malloc");
-    size_t n = (size_t)frames * o->ch;
-    if (o->fmt == OS_FLOAT) {
+    oblock *k = malloc(sizeof *k + (size_t)frames * o->fmt.channels * 2); if (!k) die("OutputStream block malloc");
+    size_t n = (size_t)frames * o->fmt.channels;
+    if (o->fmt.format == OS_FLOAT) {
         const float *in = data;
         for (size_t i = 0; i < n; i++) {
             float v = in[i] * 32767.0f;
             k->pcm[i] = (int16_t)(v > 32767.0f ? 32767 : v < -32768.0f ? -32768 : v);
         }
     } else memcpy(k->pcm, data, n * 2);
-    k->b.ptr = k->pcm; k->b.cap = k->b.size = (uint64_t)frames * o->ch * 2; k->frames = frames;
+    k->b.ptr = k->pcm; k->b.cap = k->b.size = (uint64_t)frames * o->fmt.channels * 2; k->frames = frames;
     if (!h_au_Append(o->key, &k->b)) { o->refused++; pthread_mutex_unlock(&o->m); free(k); return 0; }
     o->queued += frames; o->nblk++;
     o->writes++; o->frames += (uint64_t)frames; if (o->queued > o->peak_queued) o->peak_queued = o->queued;
@@ -961,7 +991,6 @@ HLE_FORCE("_ZN2nn5audio16StartInputStreamEPNS0_15InputStreamTypeE", "input strea
 HLE_FORCE("_ZN2nn5audio15StopInputStreamEPNS0_15InputStreamTypeE", "input stream, never open", void, h_is_Stop, void *g) { (void)g; }
 HLE_FORCE("_ZN2nn5audio15ReadInputStreamEPNS0_15InputStreamTypeEPvi", "input stream, never open: nothing read", int, h_is_Read, void *g, void *buf, int frames) { (void)g; (void)buf; (void)frames; return 0; }
 HLE_FORCE("_ZN2nn5audio30GetInputStreamFilledFrameCountEPKNS0_15InputStreamTypeE", "input stream, never open: nothing captured", int, h_is_Filled, const void *g) { (void)g; return 0; }
-typedef struct { int32_t format, channels, rate; } os_format;   // nn::audio::StreamFormat, 12 bytes: returned in registers
 HLE_FORCE("_ZN2nn5audio20GetInputStreamFormatEPKNS0_15InputStreamTypeE", "input stream, never open: 48 kHz mono PCM16", os_format, h_is_Format, const void *g) { (void)g; return (os_format){OS_PCM16, 1, RATE}; }
 // The rest of the input stream calls. The SDK passes them to the stream's Impl pointer, which is null for a type that never opened (sdk+0x1f7040 reads [Impl+0x340] first: SIGSEGV at address 0x340),
 // and only GetInputStreamState answers a null Impl itself (0, closed; sdk+0x1f6020). The Legend of Zelda: Ocarina of Time asks the state of its two microphone streams, purges them when they are not
@@ -987,7 +1016,7 @@ void dm_pcmout_wait(void *k, int ms) { plat_sem_wait_ns(ao(k)->rel_sem, (int64_t
 void dm_pcmout_start(void *k) { au_start_at(k, NULL); }
 void dm_pcmout_close(void *k) { au_close(k, NULL); free(k); }   // stop, take it out of the registry (frees its AOMAX slot), free it and its key
 int dm_pcmout_append(void *k, void *b) { return (int)h_au_Append(k, b); }
-void *dm_pcmout_released(void *k) { return h_au_Released(k); }
+void *dm_pcmout_released(void *k) { return au_pop_released(ao(k), 0); }
 
 // Front-end lifecycle / audio session interruption: suspend real audio output, with the silent sink taking over real-time consumption meanwhile (pacing unbroken); switch back to the AudioUnit on resume.
 // The front end calls with 1 on going to background / interruption began, and with 0 on returning to foreground / interruption ended (shouldResume).

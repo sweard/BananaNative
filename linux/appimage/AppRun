@@ -142,15 +142,20 @@ prepare() {
     Z --question --ok-label=Download --text="Preparing needs the pack tools of this AppImage's version, once:\n- the source (about 130 MB)\n- Python packages and the .NET 10 runtime (first time only)\nThis takes about 10 minutes. Download them now?" || return
     mkdir -p "$PE"
     ( set -e
-      echo "# Downloading the source..."; rm -rf "$SRC.part"; mkdir -p "$SRC.part"
-      curl -fsSL --retry 3 "$u/archive/$c.tar.gz" | tar -xz -C "$SRC.part" --strip-components=1
+      echo "# Downloading the source..."; rm -rf "$SRC.part" "$SRC.part.tar.gz" "$PE/download.err"; mkdir -p "$SRC.part"
+      curl -fsSL --retry 3 --connect-timeout 30 -o "$SRC.part.tar.gz" "$u/archive/$c.tar.gz" 2>"$PE/download.err"   # (to a file: a failed download is its own error)
+      tar -xzf "$SRC.part.tar.gz" -C "$SRC.part" --strip-components=1; rm -f "$SRC.part.tar.gz" "$PE/download.err"
       echo "# Setting up Python and .NET (several minutes)..."
       NX_PACK_ENV="$PE" "$SRC.part/linux/tools/linux-pack.sh" setup >"$PE/setup.log" 2>&1
       rm -rf "$SRC"; mv "$SRC.part" "$SRC"
       for o in "$PE"/src-*; do [ "$o" = "$SRC" ] || rm -rf "$o"; done
       echo 100 ) | Z --progress --pulsate --auto-close --no-cancel --text="Getting the pack tools..."
-    [ -x "$SRC/linux/tools/linux-pack.sh" ] && [ -x "$PE/venv/bin/python" ] && [ -x "$PE/dotnet/dotnet" ] ||
-      { Z --error --text="Getting the pack tools failed. Details: $PE/setup.log"; return; }
+    if ! { [ -x "$SRC/linux/tools/linux-pack.sh" ] && [ -x "$PE/venv/bin/python" ] && [ -x "$PE/dotnet/dotnet" ]; }; then
+      rm -rf "$SRC.part" "$SRC.part.tar.gz"
+      if [ -s "$PE/download.err" ]; then Z --error --text="Could not download this version's source from $u.\nCheck the internet connection (or whether the site is up) and try again.\n\n$(head -2 "$PE/download.err")"
+      else Z --error --text="Getting the pack tools failed. Details: $PE/setup.log"; fi
+      return
+    fi
   fi
   OUT="$HOME/Games/BananaNative/packs/$i"; LOGF="$PE/prepare-$i.log"; mkdir -p "$(dirname "$OUT")"; rm -rf "$OUT.new" "$LOGF.rc"
   inh=; if command -v kde-inhibit >/dev/null; then inh="kde-inhibit --power --screenSaver"; elif command -v systemd-inhibit >/dev/null; then inh="systemd-inhibit --what=idle:sleep --why=BananaNative"; fi

@@ -119,7 +119,11 @@ int vka_walk(const vka_bstate *s, int st, const dmsh_vk_entry *e, const dmsh_vk_
                 if (tid) { r.what = VKA_R_TBUF; r.tid = tid; }
                 break; }
             case DMSH_VK_KIND_IMG_UBO: {   // the image handle the game keeps in its uniform buffer (Unreal Engine 5 on the Switch 2: c[3]), read at bind time as tex_ubo's
-                int tid = noslot ? 0 : ubo_tex_id(s, (uint32_t)ubo_word(s, st, reg, b->off + ubo_elem(b, k), 4, rd, ctx));
+                int one = b->flags & VKA_IMAGE_UNIFORM_INDEX;
+                uint32_t handle = noslot ? 0 : (uint32_t)ubo_word(s, st, reg, b->off + (one ? 0 : ubo_elem(b, k)), 4, rd, ctx);
+                unsigned index = handle & 0xfffff;
+                if (index >= cnt) index = cnt - 1;
+                int tid = one && k != index ? 0 : ubo_tex_id(s, handle);
                 if (tid) { r.what = VKA_R_IMG; r.tid = tid; }
                 break; }
             case DMSH_VK_KIND_SAMP: case DMSH_VK_KIND_SAMP_TEX: case DMSH_VK_KIND_SAMP_ID: case DMSH_VK_KIND_SAMP_UBO: case DMSH_VK_KIND_SAMP_C2A: {

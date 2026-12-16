@@ -62,6 +62,9 @@ final class Native {
 
     static native void deviceRemoved(int device);
 
+    /** Per-controller button map for a device (null or empty resets to DM_PAD_MAP). */
+    static native void devicePadMap(int device, String spec);
+
     /** A gamepad / D-pad key; true when it is a pad button (the event is consumed). */
     static native boolean key(int device, int keyCode, boolean down);
 
@@ -132,6 +135,9 @@ final class Native {
     static native void frameGenSet(boolean on, int multiplier, int targetRate, int flowPct);
     /** Frame generation's shader set (nxhost_framegen_quality): true quality, false performance; the chain is made again at the next frame. */
     static native void frameGenQuality(boolean quality);
+
+    /** The frame generation engine while the game runs (nxhost_framegen_engine): true Native FG (the host's motion-vector engine), false LSFG; an env DM_FG_ENGINE wins */
+    static native void frameGenEngine(boolean nativeFg);
 
     /** "<state> <reason>": state 0 off, 1 generating, 2 on and not generating, -1 unavailable, -2 not in this host. */
     static native String frameGenStatus();

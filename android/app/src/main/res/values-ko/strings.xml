@@ -264,6 +264,10 @@
     <string name="game_for_this_game_only_default">이 게임에만 적용돼요. 기본값은 설정을 따라요.</string>
     <string name="game_frame_generation_lossless_scaling_yo">프레임 생성(Lossless Scaling, 직접 준비한 Lossless.dll)</string>
     <string name="game_frame_generation_lsfg">프레임 생성(LSFG)</string>
+    <string name="game_fg_native">Native FG</string>
+    <string name="game_fg_lsfg">LSFG</string>
+    <string name="game_fg_native_help">모션 벡터와 깊이를 제공하는 게임을 위한 내장 프레임 생성으로, 높은 화질을 냅니다. 지원하지 않는 게임은 계속 LSFG를 사용합니다.</string>
+    <string name="game_fg_native_help_no_lsfg">모션 벡터와 깊이를 제공하는 게임을 위한 내장 프레임 생성으로, 높은 화질을 냅니다. 지원하지 않는 게임은 프레임 생성을 사용할 수 없습니다. 이 빌드에는 LSFG가 없습니다.</string>
     <string name="game_frames_per_game_frame">게임 프레임당 프레임 수</string>
     <string name="game_full">" (전체)"</string>
     <string name="game_full_game_speed">정상 게임 속도</string>
@@ -615,6 +619,7 @@
     <string name="game_menu_gpu_driver">GPU 드라이버: %1$s</string>
     <string name="game_menu_system_driver">시스템</string>
     <string name="game_n_fps">%1$d fps</string>
+    <string name="game_default_n_fps">기본값, %1$d fps</string>
     <string name="game_size_percent">크기 %1$d %%</string>
     <string name="game_button_mapping_applies">버튼 매핑: %1$s, 다음 실행부터 적용</string>
     <string name="game_whole_frames">이 게임은 정수 프레임 단위로 움직여요: %1$d fps는 정상 게임 속도로 %2$d fps로 실행돼요.</string>
@@ -697,6 +702,13 @@
     <string name="game_controller_colon">컨트롤러: %1$s</string>
     <string name="game_switch_button">Switch %1$s</string>
     <string name="game_press_button_for_switch">Switch %1$s에 해당할 컨트롤러 버튼을 누르세요.</string>
+    <string name="game_mapping_all_controllers">모든 컨트롤러 (기본값)</string>
+    <string name="game_mapping_pick_controller">변경할 매핑 선택:</string>
+    <string name="game_mapping_for_controller">%1$s 전용 매핑입니다. 변경하지 않은 버튼은 Switch 위치를 따릅니다.</string>
+    <string name="game_mapping_presets">빠른 레이아웃:</string>
+    <string name="game_preset_switch">Switch (B/A, Y/X)</string>
+    <string name="game_preset_xbox">Xbox (A/B, X/Y)</string>
+    <string name="game_preset_xbox_ab">Xbox A/B</string>
     <string name="prepare_has_this_apps_library">이 앱의 셰이더 라이브러리(%1$s)가 있어서 바로 플레이할 수 있어요.</string>
     <string-array name="arr_theme">
         <item>시스템 설정 따르기</item>
@@ -816,6 +828,7 @@
     <string name="game_applies_from_the_next_frame">다음 프레임부터 적용되며 이 게임에 유지돼요(게임 설정 › 업스케일러와 같은 설정).</string>
     <string name="game_applies_from_the_next_frame_2">다음 프레임부터 적용되며 이 게임에 유지돼요(게임 설정 › 화면 확대 방식과 같은 설정이에요).</string>
     <string name="game_applies_at_the_next_start">다음 실행부터 적용돼요(이번 실행은 실시간 변경을 받지 않아요: DM_CTL 꺼짐).</string>
+    <string name="game_restart_for_fg_stability">프레임 생성이 가장 안정적으로 동작하도록 게임을 다시 시작하세요.</string>
     <string name="game_applies_at_once_kept_for">바로 적용되며 이 게임에 유지돼요(게임 설정 › 고급과 같은 설정).</string>
     <string name="game_shaders_the_game_lacks_are_3">게임에 없는 셰이더는 실행 중에 빌드돼요. 스위치는 게임 페이지 › 고급 › 플레이 중 셰이더 빌드에 있어요(기본값 켬, 변경은 다음 실행부터 적용).</string>
     <string name="game_the_game_runs_on_behind">게임은 이 패널 뒤에서 계속 실행돼요. 다음 실행부터 적용으로 표시된 항목을 빼면 모든 변경이 바로 적용되고 유지돼요.</string>
@@ -1029,6 +1042,8 @@
     <string name="game_phone_540p_960x540">휴대폰 540p (960x540)</string>
     <string name="game_phone_720p_1280x720">휴대폰 720p (1280x720)</string>
     <string name="game_phone_900p_1600x900">휴대폰 900p (1600x900)</string>
+    <string name="game_scene_window">%1$s · 3D %2$s, 프레임 %3$s</string>
+    <string name="game_scene_window_own">%1$s · 3D %2$s, 프레임 %3$s (게임 기본값)</string>
     <string name="game_phone_1080p_1920x1080">휴대폰 1080p (1920x1080)</string>
     <string name="game_phone_1440p_2560x1440">휴대폰 1440p (2560x1440)</string>
     <string name="game_original_the_game_s_own">원본(게임 자체 크기)</string>
@@ -1512,4 +1527,19 @@
     <string name="prepare_survey_running">게임 파일 읽는 중…</string>
     <string name="prepare_tool_stalled">준비 도구가 더 이상 진행되지 않습니다.</string>
     <string name="prepare_step_log_detail">자세한 내용은 해당 단계의 로그를 확인하세요.</string>
+    <string name="game_res_up_to">최대 %1$s(동적)</string>
+    <string name="game_res_up_to_own">최대 %1$s(동적, 게임 자체)</string>
+    <string name="game_res_draws_here">%1$s · 여기서는 %2$s로 그려요</string>
+    <string name="render_res_custom_setup">사용자 설정</string>
+    <string name="game_res_not_live">게임 해상도: 이 호스트는 실행 중에 바꿀 수 없어요. 다음 실행부터 적용돼요</string>
+    <string name="render_res_window_not_live">해상도: 이 호스트는 실행 중에 창을 바꿀 수 없어요. 다음 실행부터 적용돼요</string>
+    <string name="render_res_not_live">해상도: 이 호스트는 실행 중에 바꿀 수 없어요. 다음 실행부터 적용돼요</string>
+    <string name="res_preset_note">창과 3D 화면을 함께 정해요. 낮을수록 빠르고 부드러워요. 실행 중인 게임에서는 창은 바로 바뀌고, 3D 화면은 다음에 게임을 실행할 때 바뀌어요.</string>
+    <string name="res_preset_recommended">%1$s(추천)</string>
+    <string name="res_preset_game_own">%1$s(게임 자체)</string>
+    <string name="res_preset_about">약 %1$s</string>
+    <string name="res_preset_window_own">게임 자체</string>
+    <string name="res_preset_scene_own">게임 자체 동적 해상도</string>
+    <string name="res_preset_scene_floor">동적, 최소 %1$s</string>
+    <string name="res_preset_detail">창 %1$s · 3D %2$s</string>
 </resources>

@@ -169,7 +169,7 @@ patch_paths = {}
 for path in PATCH_FILES: patch_paths.setdefault(os.path.realpath(path), path)   # repeated roots and symlinks name the same file, not competing build claims
 PATCH_FILES = list(patch_paths.values())
 def load_patches():
-    tables, where = {'CUTS': {}, 'OBS': {}, 'FRAME_STEP': {}, 'STUBS': {}, 'MATCH_CUTS': {}, 'MATCH_FRAME_STEP': {}, 'MATCH_STUBS': {}, 'SDK_MATCH_CUTS': {}, 'CAPABILITIES': {}, 'VARIANT_CUTS': {}}, {}
+    tables, where = {'CUTS': {}, 'OBS': {}, 'FRAME_STEP': {}, 'STUBS': {}, 'MATCH_CUTS': {}, 'MATCH_FRAME_STEP': {}, 'MATCH_STUBS': {}, 'SDK_MATCH_CUTS': {}, 'CAPABILITIES': {}, 'VARIANT_CUTS': {}, 'NATIVE_UE_MALLOC': {}}, {}
     for n, path in enumerate(PATCH_FILES):
         spec = importlib.util.spec_from_file_location(f'patches_{n}', path); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
         for kind, table in tables.items():
@@ -207,7 +207,7 @@ if VARIANT:   # a game variant's cuts on top of the build's own (VARIANT_CUTS); 
         assert not have & {c[0] for c in vc}, f"variant {VARIANT} cuts overlap the build's own CUTS at {sorted(have & {c[0] for c in vc})}"
         cuts += vc; print(f'{NAME}: variant {VARIANT}: {len(vc)} cuts added')
 if BUILD_ID not in PATCHES['CUTS']:
-    from nso_match import resolve
+    from nso_match import resolve, sdk_rule_module
     profile = os.path.basename(os.environ.get('DM_GAME', '').rstrip('/'))
     # the repository profile's build rows (a derived profile replaces them with its own version's): the builds of this module the game was brought up on, and what they had cut
     known, rows, own = [], [], set()
@@ -223,7 +223,7 @@ if BUILD_ID not in PATCHES['CUTS']:
             if bid and bid != BUILD_ID and PATCHES['CUTS'].get(bid): known.append((bid, c[2], len(PATCHES['CUTS'][bid])))
     outcomes, sdk_outcomes = [], []
     cuts += resolve(IMG, TEXT_END, PATCHES['MATCH_CUTS'].get(profile, {}).get(NAME, []), outcomes=outcomes)
-    cuts += resolve(IMG, TEXT_END, PATCHES['SDK_MATCH_CUTS'].get(NAME, []), outcomes=sdk_outcomes, red=False)
+    cuts += resolve(IMG, TEXT_END, PATCHES['SDK_MATCH_CUTS'].get(sdk_rule_module(NAME, IMG), []), outcomes=sdk_outcomes, red=False)
     if BUILD_ID not in own and (known or outcomes or sdk_outcomes):   # a build the game was brought up on lost nothing
         os.makedirs(outdir, exist_ok=True)
         with open(os.path.join(outdir, NAME + '.match.tsv'), 'w', encoding='utf-8', newline='\n') as f:
@@ -282,6 +282,15 @@ MONOLITH_INTERVAL, monolith_why = monolith_fps.find(bytes(IMG), TEXT_END, RO_OFF
 if MONOLITH_INTERVAL is not None: print(f'{NAME}: {monolith_why} (monolith_fps.py)')
 elif monolith_why.startswith('[RED] '): print(f'[RED] {NAME}: {monolith_why[6:]}: the host cannot write it')
 
+# ---- FromSoftware's CSFlipper target frame-time table (main: fps_target.py finds it by its CSFlipper::Execute readers, without a build ID) ----
+# The fixups table names the table and its slot count (FROMSOFT_FLIPPER_TABLE, FROMSOFT_FLIPPER_COUNT); the host writes the frame time of the profile's fps_target there (hle_fpslock.c).
+# Not on a main with a frame step (FRAME_STEP or MATCH_FRAME_STEP: upstream's HAS_FRAME_STEP), whose stubs already pace it
+FROMSOFT_FLIPPER_TABLE, FROMSOFT_FLIPPER_COUNT, fromsoft_flipper_why = (
+    fps_target.fromsoft_flipper_table(bytes(IMG), TEXT_END, RO_OFF, DATA_OFF)
+    if NAME == 'main' and not (BUILD_ID in PATCHES['FRAME_STEP'] or FS_MATCH) else (None, 0, ''))
+if FROMSOFT_FLIPPER_TABLE is not None: print(f'{NAME}: {fromsoft_flipper_why} (fps_target.py)')
+elif fromsoft_flipper_why.startswith('[RED] '): print(f'[RED] {NAME}: {fromsoft_flipper_why[6:]}: the host cannot write it')
+
 # ---- Unreal's fixed frame rate (main: dm/tools/ue_fixed_rate.py finds UEngine::FixedFrameRate and bUseFixedFrameRate by their reflection entries and GEngine where the engine is made, without a build ID) ----
 # The fixups table names GEngine's offset, the property's and the flag's (UE_FIXED_RATE_PTR, UE_FIXED_RATE_FIELD, UE_FIXED_RATE_FLAG); the host writes the profile's fps_target there while the flag is set (hle_fpslock.c)
 import ue_fixed_rate
@@ -300,7 +309,11 @@ if '[RED] ' in unity_why: print(f'[RED] {NAME}: {unity_why}: the host cannot wri
 # Its constructor reserves 37 GB of address space for its pools. Its calls are cut, and observation gate OBS_UE_MALLOC goes on each (below), where x0 holds the object: the host gives
 # the object its own allocator's vtable there (dm/host/hle_uemalloc.c), whose place and slot layout the fixups table names (UE_MALLOC_VT, UE_MALLOC_SLOT)
 import ue_malloc
-UE_CALLS, UE_VT, UE_SLOT, UE_PUBLISH, ue_why = ue_malloc.find_with_publication(bytes(IMG), TEXT_END, RO_OFF, DATA_OFF, len(MOD.image) + bss)
+if TARGET in PATCHES['NATIVE_UE_MALLOC'].get(BUILD_ID, ()):
+    UE_CALLS, UE_VT, UE_SLOT, UE_PUBLISH, ue_why = [], None, None, None, ''
+    print(f'{NAME}: using the original Unreal FMallocBinned3')
+else:
+    UE_CALLS, UE_VT, UE_SLOT, UE_PUBLISH, ue_why = ue_malloc.find_with_publication(bytes(IMG), TEXT_END, RO_OFF, DATA_OFF, len(MOD.image) + bss)
 for _c in UE_CALLS or ():
     cuts.append((_c, bytes(IMG[_c:_c + 4]).hex(), struct.pack('<I', NOP).hex(), f'{ue_why}: the constructor call → nop, gate OBS_UE_MALLOC on it (ue_malloc.py)'))
     struct.pack_into('<I', IMG, _c, NOP)
@@ -2184,10 +2197,14 @@ with open(P('fixups.tsv'), 'w', encoding='utf-8', newline='\n') as f:
     if FPS_TARGET_PTR is not None: f.write(f'# FPS_TARGET_PTR\t{FPS_TARGET_PTR:#x}\n# FPS_TARGET_FIELD\t{FPS_TARGET_FIELD:#x}\n')   # a target frame rate the game steps by (fps_target.py)
     if FPS_TARGET_F32: f.write('# FPS_TARGET_F32\t0x1\n')
     if MONOLITH_INTERVAL is not None: f.write(f'# MONOLITH_INTERVAL\t{MONOLITH_INTERVAL:#x}\n')   # native wait and simulation interval (monolith_fps.py)
+    if FROMSOFT_FLIPPER_TABLE is not None: f.write(f'# FROMSOFT_FLIPPER_TABLE\t{FROMSOFT_FLIPPER_TABLE:#x}\n# FROMSOFT_FLIPPER_COUNT\t{FROMSOFT_FLIPPER_COUNT:#x}\n')   # FromSoftware CSFlipper frame-time table (fps_target.py)
     if NATIVE_FPS_BLOCKED: f.write('# NATIVE_FPS_BLOCKED\t0x1\n')   # a required matched timing correction was not installed
     if UE_FIXED_PTR is not None: f.write(f'# UE_FIXED_RATE_PTR\t{UE_FIXED_PTR:#x}\n# UE_FIXED_RATE_FIELD\t{UE_FIXED_FIELD:#x}\n# UE_FIXED_RATE_FLAG\t{UE_FIXED_FLAG:#x}\n')   # Unreal's GEngine, UEngine::FixedFrameRate and bUseFixedFrameRate (ue_fixed_rate.py)
     if 'target' in UNITY_FPS: f.write(f"# UNITY_TARGET_FPS\t{UNITY_FPS['target']:#x}\n")   # Unity's Application.targetFrameRate (unity_fps.py)
     if 'qs' in UNITY_FPS: f.write(''.join(f'# UNITY_QS_{k}\t{v:#x}\n' for k, v in zip(('PTR', 'IDX', 'ARR', 'SIZE', 'VSYNC'), UNITY_FPS['qs'])))   # its QualitySettings' vSyncCount (unity_fps.py)
+    if 'nvn_single_vblank' in UNITY_FPS:
+        count, period = UNITY_FPS['nvn_single_vblank']
+        f.write(f'# UNITY_NVN_COUNT\t{count:#x}\n# UNITY_NVN_PERIOD\t{period:#x}\n')
     for n, o in UE_CVARS.items(): f.write(f'# UE_CVAR:{n}\t{o:#x}\n')   # Unreal console variables (ue_cvar.py): the TAutoConsoleVariable registered under each name
     if RENDER_SCALE:   # a render-scale stub reads state +0x10, up to this scale (the loader holds DM_RENDER_SCALE to it; dm/games/settings.py offers the setting up to it)
         assert isinstance(RENDER_SCALE, int) and 1 <= RENDER_SCALE <= 9, f'render scale stub: ctx.render_scale is a whole largest scale, 1 to 9: {RENDER_SCALE!r}'

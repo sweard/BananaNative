@@ -29,6 +29,12 @@ Back to the [guides](README.md).
 - **Your dump:** the Switch 2 Edition is program 1 of the game. Prepare needs a dump folder that holds it (`updates/<version>/program/1/`); a `.nup` holds the original program 0 only, so it cannot give you the edition yet. The game's page switches between the two editions; both share one save.
 - Details for contributors: [its game note](../../dm/games/040015100B514001/README.md).
 
+## Super Mario Odyssey - Nintendo Switch 2 Edition (`0400000000010000`)
+
+- The 1.4.1 base dump reached Cap Kingdom on an AYN Thor with the system driver and Turnip. The profile uses the game's own 60 fps target. Opening gameplay on the Thor ran below that target.
+- With **Shaders while playing** enabled by default, the launcher builds missing shaders from the dump during play. Parts of the opening can be missing while the shaders compile. **Build all** targets the full 66,059-shader map. The phone tests covered on-demand startup and gameplay with a 2,824-shader opening library.
+- Details for contributors are in [the game note](../../dm/games/0400000000010000/README.md).
+
 ## Splatoon Raiders (`0400380020056000`)
 
 - **State:** not playable yet. It boots and runs, but at a very low frame rate. It ships so that people can test it and help.

@@ -674,6 +674,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     private Profile.Render startRender;   // the render setting this run started with (settingsEnv), null for a game without a render_cfg row
     Profile.Render startRender() { return startRender; }
+    private boolean fgRestartNote;   // the upscaler was changed in the panel while Native FG ran: the panel says to restart until this run ends
+    boolean fgRestartNote() { return fgRestartNote; }
+    void fgRestartNote(boolean v) { fgRestartNote = v; }
 
     /** The pack folder this run was started with (the intent's), null when it names none */
     private File packDir() {
@@ -699,7 +702,13 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (prof != null) env.addAll(prof.resolutionEnv(Prefs.startWindow(this, id)));   // a Resolution preset's window, else Game resolution's (Prefs.startWindow, ResPresets)
         // Resolution, Upscaling quality and Graphics quality (a render_cfg row: Profile.renderCfg), kept as the setting this run starts with: the loader sizes the render target
         // pool for it, and the in-game panel compares a pick with it (Profile.renderRestartNote)
-        if (prof != null && prof.renderCfg()) { startRender = Prefs.render(this, prof, id); env.addAll(Profile.renderEnv(startRender)); }
+        android.graphics.Rect wb = getWindowManager().getMaximumWindowMetrics().getBounds();
+        if (prof != null && prof.wtQuality()) prof.wtDisplay(wb.width(), wb.height());   // the display-matched Resolution (Profile.wtHeights)
+        if (prof != null && prof.renderCfg()) { startRender = Prefs.render(this, prof, id); env.addAll(prof.wtQuality() ? prof.wtEnv(startRender) : Profile.renderEnv(startRender)); }
+        if (prof != null && prof.windowTable()) {   // the display's 16:9 area for the window table (loader.c window_table_apply)
+            String d = prof.windowDisplay(wb.width(), wb.height());
+            if (d != null) env.add(d);
+        }
         {   // Time of day (the launcher's System › Time of day): the host's DM_TIME, so a game with a day/night cycle can be started at a chosen time
             String tod = Prefs.timeOverride(this);
             if (!tod.isEmpty()) env.add("DM_TIME=" + tod);
@@ -1105,9 +1114,37 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                 }
             }
 
-            // a program pack (a Switch 2 Edition's program 1): each program index's RomFS for the indexed MountRom (hle_fs.c DM_ROMFS_PROGRAM_<i>; 0 is the game's, "conorig")
-            for (Map.Entry<Integer, String> e : pack.romfsProgramPaths(game).entrySet())
-                env.add("DM_ROMFS_PROGRAM_" + e.getKey() + "=" + e.getValue());
+            // Only use sibling packs published by this root pack. An older Prepare can leave extra directories.
+            Pack rootPack = program == 0 ? pack : Pack.read(basePack);
+            Map<Integer, String> programRomfs = rootPack.romfsProgramPaths(game);
+            if (program > 0) {
+                programRomfs.putAll(pack.romfsProgramPaths(game));
+                if (!programRomfs.containsKey(0) && rootPack.titleId.endsWith("00"))
+                    programRomfs.put(0, rootPack.romfsPath(game));
+            }
+            long activeId = Long.parseUnsignedLong(progId, 16);
+            for (int i : rootPack.siblingPrograms(program)) {
+                File siblingDir = i == 0 ? basePack : new File(basePack, "p" + i);
+                if (!new File(siblingDir, "pack.tsv").isFile()) continue;
+                Pack sibling;
+                try { sibling = i == 0 ? rootPack : Pack.read(siblingDir); }
+                catch (IOException ignored) { continue; }
+                if (sibling.program != i || !sibling.titleId.matches("[0-9A-F]{16}")) continue;
+                long siblingId = Long.parseUnsignedLong(sibling.titleId, 16);
+                if ((siblingId & 0x00ffffffffffff00L) != (activeId & 0x00ffffffffffff00L)
+                        || (siblingId & 0xffL) != i) continue;
+                if (!programRomfs.containsKey(i)) {
+                    String path = sibling.romfsPath(game);
+                    if (path != null) programRomfs.put(i, path);
+                }
+                if (programRomfs.get(i) == null) continue;
+                File library = ShaderLibs.hostLibrary(siblingDir, sibling.titleId, BuildConfig.NX_DMSH_VK_CHAIN,
+                        BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT);
+                if (library != null) env.add("DM_VK_SIBLING_SHLIB_" + i + "=" + sibling.titleId + "\t" + library.getPath());
+            }
+            for (Map.Entry<Integer, String> e : programRomfs.entrySet())
+                if (e.getValue() != null)
+                    env.add("DM_ROMFS_PROGRAM_" + e.getKey() + "=" + PickedNup.forHost(this, e.getValue(), nupFds));
             try (java.io.InputStream fin = getAssets().open(GameFonts.ASSET)) {   // the shared-font stand-in (dm/third_party/fonts): the host serves it instead of the phone's own fonts; a DM_FONT_DIR line of the user's comes later and wins
                 File fontDir = new File(getFilesDir(), "fonts");
                 GameFonts.place(fontDir, GameFonts.STANDARD, Streams.readAll(fin));
@@ -1230,7 +1267,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             if (testSave != null) Native.note("[nxlaunch] test app: DM_SAVE from env-" + id + ".txt: " + testSave);
             if (programNote != null) Native.note(programNote);
             if (getIntent().getStringExtra("note") != null) notice(getIntent().getStringExtra("note"));   // why the program before could not run (ProgramSwitch): the host's note
-            Native.note("frame generation: " + (Lsfg.on(this, titleId()) ? "on" : "off") + (Lsfg.own(this, titleId()) ? " (this game's own setting)" : " (Settings' default)") + "; " + Lsfg.note);
+            Native.note("frame generation: " + (Lsfg.on(this, titleId()) ? "on, " + (VelaNpu.fg(this, titleId()) ? VelaNpu.selectedLabel(VelaNpu.fgModel(this, titleId())) : Lsfg.nativeFg(this, titleId()) ? "Native FG" : "LSFG") : "off") + (Lsfg.own(this, titleId()) ? " (this game's own setting)" : " (Settings' default)") + "; " + Lsfg.note);
             if (Prefs.ramSaverLevel(this, id) == 2) Native.note("RAM saver: Strong (DM_VK_RAM_SAVER=2); frame generation " + (Lsfg.on(this, titleId()) ? "on" : "off"));
             Native.note(gpuNote + " (picked in the launcher; a DM_VK_DRIVER line in env.txt wins, the host's [vk] driver line says which ran)");
             Native.note(Recommend.logLine(Prefs.recStates(this, id)));   // each recommended setting with its value and source (yours / recommended / default); env.txt lines come later and win
@@ -1557,7 +1594,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         for (String kv : lines) {
             String k = kv.substring(0, kv.indexOf('=')).trim();
             if (k.equals("DM_SAVE") && allowSave) { testSave = kv.substring(kv.indexOf('=') + 1).trim(); continue; }   // taken as the save folder (locked, recovered) below
-            if (PROTECTED.contains(k)) { refused.add(k + " (" + from + ")"); continue; }
+            if (PROTECTED.contains(k) || k.startsWith("DM_VK_SIBLING_SHLIB_") || k.startsWith("DM_ROMFS_PROGRAM_")) { refused.add(k + " (" + from + ")"); continue; }
             out.add(kv);
         }
         return out;
@@ -2058,6 +2095,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
     private void padConnected(int id) {
         if (!pads.add(id)) return;
+        InputDevice d = InputDevice.getDevice(id);
+        String key = d != null ? PadMap.deviceKey(d.getVendorId(), d.getProductId(), d.getName()) : "";
+        if (!key.isEmpty() && Prefs.hasPadMapForDevice(this, key)) Native.devicePadMap(id, Prefs.padMapForDevice(this, key));
         controls.setGamepad(true);
         if (rumble != null) rumble.route(id);
         if (padMotion != null) padMotion.attach(id);

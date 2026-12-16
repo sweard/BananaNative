@@ -365,7 +365,7 @@ final class GameSettings {
         boolean simple = Prefs.simpleRes(a, id);   // a game with Resolution presets and the tester rows off (Settings › Help): Resolution's choices alone, no Advanced, Upscaler or Dynamic resolution
         if (!rps.isEmpty()) {   // a profile with res_preset rows: one Resolution (window and 3D scene together, ResPresets); Advanced shows the two settings apart
             String rc = Prefs.resolutionChoice(a, id);
-            picture.add(track(recRows, Recommend.RES_PRESET, prepared(new Ui.Setting(a, "🖼️", Tx.s(R.string.common_resolution), v -> presets(a, g, again)), presetValue(a, g, rps, rc, simple)).note(ResPresets.NOTE).chevron(a)));
+            picture.add(track(recRows, Recommend.RES_PRESET, prepared(new Ui.Setting(a, "🖼️", Tx.s(R.string.common_resolution), v -> presets(a, g, again)), presetValue(a, g, rps, rc, simple)).note(ResPresets.note()).chevron(a)));
             if (ResPresets.ADVANCED.equals(rc) && !simple) {
                 if (prof.hasResolution()) picture.add(new Ui.Setting(a, "🪟", Tx.s(R.string.game_window), v -> resolution(a, g, again)).value(windowLabel(a, id)).chevron(a).sub());
                 if (!SceneRes.presets(prof).isEmpty())
@@ -428,8 +428,8 @@ final class GameSettings {
             full.says(Tx.s(R.string.game_normal_speed_when_the_frame), Tx.s(R.string.game_slows_down_with_the_frame));
             speed.add(full);
         }
-        if (BuildConfig.NX_LSFG)   // frame generation: this game's own settings, else Settings' (the in-game panel writes the game's own)
-            speed.add(new Ui.Setting(a, "✨", Tx.s(R.string.settings_frame_generation), v -> frameGen(a, g, again)).value(ownLabel(Lsfg.own(a, id), Lsfg.label(a, id))).chevron(a));
+        // frame generation: this game's own settings, else Settings' (the in-game panel writes the game's own); Native FG only in a build without LSFG
+        speed.add(new Ui.Setting(a, "✨", Tx.s(R.string.settings_frame_generation), v -> frameGen(a, g, again)).value(ownLabel(Lsfg.own(a, id), Lsfg.label(a, id))).chevron(a));
         if (Prefs.drsGame(id) && !simple)   // the host's dynamic resolution slider: testers only for a game with Resolution presets (Quality is the game's own dynamic resolution)
             speed.add(track(recRows, Recommend.DRS, new Ui.Setting(a, "📏", Tx.s(R.string.common_dynamic_resolution), v -> drs(a, g, again)).value(drsValue(Prefs.drs(a, id))).chevron(a)));
         // The ADPF reports against the game's shortest period with any GPU clock floor (DM_VK_ADPF_SPAN_ANY): fixes a game stuck at a low frame rate after a menu on a phone whose
@@ -739,6 +739,7 @@ final class GameSettings {
      */
     private static void renderRows(MainActivity a, Game g, Profile p, Section s, Runnable again) {
         String id = g.titleId;
+        if (p.wtQuality()) { android.graphics.Rect b = a.getWindowManager().getMaximumWindowMetrics().getBounds(); p.wtDisplay(b.width(), b.height()); wtRows(a, g, p, s, again); return; }
         Profile.Render cur = Prefs.render(a, p, id);
         RenderLabels l = new RenderLabels(a);
         String[] outs = p.renderOutputs(), outLabels = new String[outs.length], pctLabels = new String[Profile.RENDER_PCTS.length];
@@ -752,11 +753,35 @@ final class GameSettings {
         s.add(new Ui.Setting(a, "🖼️", l.resTitle, v -> radio(a, l.resTitle + " · " + g.name, outLabels, Arrays.asList(outs).indexOf(cur.out),
                 w -> pick.accept(new Profile.Render(outs[w], cur.pct, cur.quality)))).value(l.out(p, cur.out)).chevron(a));
         int pi = Math.max(0, indexOfPct(cur.pct));
-        s.add(new Ui.Setting(a, "🔍", l.upscaleTitle, v -> radio(a, l.upscaleTitle + " · " + g.name, pctLabels, pi,
+        if (!p.windowTable()) s.add(new Ui.Setting(a, "🔍", l.upscaleTitle, v -> radio(a, l.upscaleTitle + " · " + g.name, pctLabels, pi,
                 w -> pick.accept(new Profile.Render(cur.out, Profile.RENDER_PCTS[w], cur.quality)))).value(pctLabels[pi]).chevron(a));
         s.add(new Ui.Setting(a, "✨", l.gfxTitle, v -> radio(a, l.gfxTitle + " · " + g.name, l.gfx, cur.quality ? 0 : 1,
                 w -> pick.accept(new Profile.Render(cur.out, cur.pct, w == 0)))).value(l.gfx[cur.quality ? 0 : 1]).chevron(a));
         if (id.equals(renderNoteFor)) { s.info = s.info == null ? l.restartNote : l.restartNote + " " + s.info; renderNoteFor = null; }   // first in the line under the card
+    }
+    /**
+     * The three rows of a window_table game with quality rows (Profile.wtQuality): the same forms and strings. Resolution lists the family's heights; Upscaling quality only
+     * the qualities valid for the Resolution (a Resolution pick snaps the quality: Profile.wtNormal), fixed at the handheld family's own with Graphics quality Performance
+     */
+    private static void wtRows(MainActivity a, Game g, Profile p, Section s, Runnable again) {
+        String id = g.titleId;
+        Profile.Render cur = Prefs.render(a, p, id);
+        RenderLabels l = new RenderLabels(a);
+        String[] outs = p.wtOutputs(cur.quality), outLabels = new String[outs.length];
+        for (int i = 0; i < outs.length; i++) outLabels[i] = p.wtOutLabel(outs[i], cur, l.height, l.original, l.heavy);
+        java.util.function.Consumer<Profile.Render> pick = r -> { Prefs.render(a, id, r); again.run(); };   // start-only, and no game runs here: no restart line
+        s.add(new Ui.Setting(a, "🖼️", l.resTitle, v -> radio(a, l.resTitle + " · " + g.name, outLabels, Arrays.asList(outs).indexOf(cur.out),
+                w -> pick.accept(p.wtNormal(outs[w], cur.pct, cur.quality)))).value(p.wtOutLabel(cur.out, cur, l.height, l.original, l.heavy)).chevron(a));
+        int[] pcts = cur.quality ? (cur.out.equals("original") ? new int[] {cur.pct} : p.wtPcts(Integer.parseInt(cur.out.substring(cur.out.indexOf('x') + 1)), true)) : p.wtPcts(0, false);
+        String[] pctLabels = new String[pcts.length]; int pi = 0;
+        for (int i = 0; i < pcts.length; i++) { pctLabels[i] = p.wtPctLabel(pcts[i], cur, l.upscale, l.heavy); if (pcts[i] == cur.pct) pi = i; }
+        String pv = cur.quality ? p.wtPctLabel(cur.pct, cur, l.upscale, l.heavy) : pctLabels.length > 0 ? pctLabels[0] : "";
+        int checked = pi;
+        if (pcts.length > 1) s.add(new Ui.Setting(a, "🔍", l.upscaleTitle, v -> radio(a, l.upscaleTitle + " · " + g.name, pctLabels, checked,
+                w -> pick.accept(new Profile.Render(cur.out, pcts[w], cur.quality)))).value(pv).chevron(a));
+        else s.add(new Ui.Setting(a, "🔍", l.upscaleTitle, null).value(pv));   // one valid quality (Original, a height valid at one ratio, or handheld): shown, fixed
+        s.add(new Ui.Setting(a, "✨", l.gfxTitle, v -> radio(a, l.gfxTitle + " · " + g.name, l.gfx, cur.quality ? 0 : 1,
+                w -> pick.accept(p.wtNormal(cur.out, cur.pct, w == 0)))).value(l.gfx[cur.quality ? 0 : 1]).chevron(a));
     }
     static int indexOfPct(int pct) { for (int i = 0; i < Profile.RENDER_PCTS.length; i++) if (Profile.RENDER_PCTS[i] == pct) return i; return -1; }
     /** "As in Settings: x" while the game has no value of its own, else the value */
@@ -779,14 +804,22 @@ final class GameSettings {
         String w = Prefs.gameWindow(a, id);
         Profile p = Profile.of(id);
         if (p != null && p.modeOf(w) >= 0) return p.modeLabel(p.modeOf(w));   // the two-choice form (Profile.modes): Docked or Handheld
-        String l = Prefs.windowName(w, false);
-        return l;
+        return windowChoiceLabel(p, w);
+    }
+
+    static String windowChoiceLabel(Profile p, String choice) {
+        // by the 3D scene for a game that names it (Profile.sceneWindows, sceneName)
+        String name = p != null && p.sceneWindows() != null ? p.sceneName(p.sceneChoice(choice), false) : Prefs.windowName(choice, false);
+        return p == null ? name : p.windowLabel(choice, name);
     }
 
     static String capLabel(MainActivity a, String id) {
-        String l = Prefs.limited(id) ? Prefs.paceLabel(Prefs.paceCap(a, id)) : MainActivity.capLabel(Prefs.fpsCap(a, id));
-        return l;
+        if (Prefs.limited(id)) return Prefs.paceLabel(Prefs.paceCap(a, id));
+        return capName(id, Prefs.fpsCap(a, id));
     }
+
+    /** A cap's name for this game: fps_own's one choice is Default, <fps> fps */
+    static String capName(String id, int v) { return Prefs.ownRateCap(id, v) ? Tx.s(R.string.game_default_n_fps, Prefs.fpsOwn(id)) : MainActivity.capLabel(v); }
 
     /** Registers a row of a recommended setting: refresh gives it its tag and its "Recommended: …" line */
     private static Ui.Setting track(java.util.Map<String, Ui.Setting> rows, String setting, Ui.Setting s) { rows.put(setting, s); return s; }
@@ -870,7 +903,7 @@ final class GameSettings {
         box.setOrientation(LinearLayout.VERTICAL);
         AlertDialog[] d = new AlertDialog[1];
         boolean simple = Prefs.simpleRes(a, g.titleId);
-        box.addView(Ui.small(a, ResPresets.NOTE + " " + Tx.s(R.string.game_window_note_tail)));
+        box.addView(Ui.small(a, ResPresets.note() + " " + Tx.s(R.string.game_window_note_tail)));
         android.widget.RadioGroup rg = new android.widget.RadioGroup(a);
         for (int k = 0; k <= (simple ? ps.size() - 1 : ps.size()); k++) {   // the tester rows add Advanced after the presets
             android.widget.RadioButton rb = new android.widget.RadioButton(a);
@@ -978,12 +1011,13 @@ final class GameSettings {
             }).setNegativeButton(Tx.s(R.string.common_cancel), null).show();
             return;
         }
-        String[] labels = new String[Prefs.WINDOWS.length + 1];
-        labels[0] = Tx.s(R.string.game_default_value, Prefs.windowName(Prefs.defaultWindow(a, g.titleId), false));
-        { Profile lp = Profile.of(g.titleId); for (int li = 0; li < Prefs.WINDOWS.length; li++) labels[li + 1] = lp != null ? lp.windowLabel(Prefs.WINDOWS[li], Prefs.WINDOW_NAMES[li]) : Prefs.WINDOW_NAMES[li]; }   // a choice the game draws at another size says so (Profile.windowLabel)
-        int checked = Prefs.ownWindow(a, g.titleId) ? 1 + Math.max(0, Arrays.asList(Prefs.WINDOWS).indexOf(Prefs.gameWindow(a, g.titleId))) : 0;
+        String[] ws = Prefs.windows(g.titleId);   // a game named by its 3D scene lists its own (Profile.sceneWindows), a res_levels game its res_choice rows, else every size
+        String[] labels = new String[ws.length + 1];
+        labels[0] = Tx.s(R.string.game_default_value, windowChoiceLabel(mp, Prefs.defaultWindow(a, g.titleId)));
+        for (int i = 0; i < ws.length; i++) labels[i + 1] = windowChoiceLabel(mp, ws[i]);
+        int checked = Prefs.ownWindow(a, g.titleId) ? 1 + Math.max(0, Arrays.asList(ws).indexOf(Prefs.windowValue(g.titleId, Prefs.gameWindow(a, g.titleId)))) : 0;
         new PadFocus.Builder(a).setTitle(windowTitle(g) + " · " + g.name).setSingleChoiceItems(labels, checked, (x, w) -> {
-            Prefs.gameWindow(a, g.titleId, w == 0 ? null : Prefs.WINDOWS[w - 1]);
+            Prefs.gameWindow(a, g.titleId, w == 0 ? null : ws[w - 1]);
             keepAdvanced(a, g);
             x.dismiss();
             done.run();
@@ -1069,21 +1103,27 @@ final class GameSettings {
             }).setNegativeButton(Tx.s(R.string.common_cancel), null).show();
             return;
         }
-        int n = Prefs.FPS_CAPS.length;
-        String[] labels = new String[n + 2];
-        Integer rc = Prefs.recCap(a, g.titleId);
-        labels[0] = firstLabel(rc != null ? MainActivity.capLabel(rc) : null, MainActivity.capLabel(Prefs.fpsCap(a)));
-        labels[1] = MainActivity.capLabel(-1);
-        int checked = 0;
-        boolean own = Prefs.ownFpsCap(a, g.titleId);
-        int cur = Prefs.fpsCap(a, g.titleId);
-        if (own && cur < 0) checked = 1;
-        for (int k = 0; k < n; k++) {
-            labels[k + 2] = MainActivity.capLabel(Prefs.FPS_CAPS[k]);
-            if (own && Prefs.FPS_CAPS[k] == cur) checked = k + 2;
+        // Settings' (or the recommended) cap first, then Default, the game's own and the caps; for a game with fps_own, Default, the game's own and its rate are one choice,
+        // Default, <fps> fps
+        String id = g.titleId;
+        Integer rc = Prefs.recCap(a, id);
+        List<String> labels = new ArrayList<>();
+        List<Integer> vals = new ArrayList<>();   // the cap each choice stores (null: Settings' again)
+        int sv = Prefs.fpsCap(a);   // Settings' cap; fps_own's one choice by its rate here (Default (Settings: 60 fps), not Default twice)
+        labels.add(firstLabel(rc != null ? capName(id, rc) : null, Prefs.ownRateCap(id, sv) ? Tx.s(R.string.game_n_fps, Prefs.fpsOwn(id)) : capName(id, sv)));
+        vals.add(null);
+        boolean merged = Prefs.fpsOwn(id) > 0;
+        if (!merged) { labels.add(MainActivity.capLabel(-1)); vals.add(-1); }
+        for (int v : Prefs.FPS_CAPS) {
+            if (merged && v == Prefs.fpsOwn(id)) continue;   // in Default, <fps> fps
+            labels.add(capName(id, v));
+            vals.add(v);
         }
-        new PadFocus.Builder(a).setTitle(Tx.s(R.string.game_title_for, Tx.s(R.string.common_frame_rate_cap), g.name)).setSingleChoiceItems(labels, checked, (x, w) -> {
-            Prefs.fpsCap(a, g.titleId, w == 0 ? null : w == 1 ? -1 : Prefs.FPS_CAPS[w - 2]);
+        int checked = 0;
+        int cur = Prefs.fpsCap(a, id);
+        if (Prefs.ownFpsCap(a, id)) for (int k = 1; k < vals.size(); k++) if (vals.get(k) == cur || merged && vals.get(k) == 0 && Prefs.ownRateCap(id, cur)) checked = k;
+        new PadFocus.Builder(a).setTitle(Tx.s(R.string.game_title_for, Tx.s(R.string.common_frame_rate_cap), g.name)).setSingleChoiceItems(labels.toArray(new String[0]), checked, (x, w) -> {
+            Prefs.fpsCap(a, id, vals.get(w));
             x.dismiss();
             done.run();
         }).setNegativeButton(Tx.s(R.string.common_cancel), null).show();

@@ -663,7 +663,7 @@ int main(void) {
         CHECK(h_fs_OpenFile(&h, "rom:/data/b", MODE_READ) == RES_PATH_NOT_FOUND, "a directory does not open as a file");
         CHECK(h_fs_OpenFile(&h, "rom:/data/a", MODE_WRITE) == RES_FAIL && h_fs_CreateFile("rom:/data/a", 1) == RES_PATH_EXISTS, "refuses writes; create answers \"exists\"");
         int32_t t = -1; CHECK(h_fs_GetEntryType(&t, "rom:/data/b") == RES_OK && t == ENT_DIR && h_fs_GetEntryType(&t, "rom:/data/c") == RES_OK && t == ENT_FILE, "entry types");
-        DirectoryEntry de[4]; int64_t cnt = 0;
+        DirectoryEntry de[8]; int64_t cnt = 0;
         CHECK(h_fs_OpenDirectory(&h, "rom:/data", DIRMODE_DIR | DIRMODE_FILE) == RES_OK && h_fs_DirCount(&cnt, h) == RES_OK && cnt == 3, "a directory of 3 entries (%lld)", (long long)cnt);
         CHECK(h_fs_ReadDirectory(&cnt, de, h, 4) == RES_OK && cnt == 3 && !strcmp(de[0].name, "a") && de[0].size == 5 && de[1].type == ENT_DIR && !strcmp(de[2].name, "c"), "lists a, b, c"); h_fs_CloseDirectory(h);
         CHECK(h_fs_OpenDirectory(&h, "rom:/", DIRMODE_FILE) == RES_OK && h_fs_ReadDirectory(&cnt, de, h, 4) == RES_OK && cnt == 0, "the file filter hides directories"); h_fs_CloseDirectory(h);
@@ -699,6 +699,17 @@ int main(void) {
         CHECK(seen == 4, "with the right types and sizes"); h_fs_CloseDirectory(h);
         CHECK(read_fs("rom:\\data\\a", got, sizeof got) && !strcmp(got, "mod") && read_fs("rom:\\data\\c", got, sizeof got) && !strcmp(got, "xy"), "backslash paths reach the overlay folder and the image");
         h = 0; cnt = -1; CHECK(h_fs_OpenDirectory(&h, "rom:\\data", DIRMODE_DIR | DIRMODE_FILE) == RES_OK && h_fs_DirCount(&cnt, h) == RES_OK && cnt == 4, "and list the merged directory (%lld)", (long long)cnt); h_fs_CloseDirectory(h);
+        int own_program = DM_GAME_PROGRAM_ID & 0xff, other_program = (own_program + 1) & 0xff;
+        char own_key[48], other_key[48];
+        snprintf(own_key, sizeof own_key, "DM_ROMFS_PROGRAM_%d", own_program);
+        snprintf(other_key, sizeof other_key, "DM_ROMFS_PROGRAM_%d", other_program);
+        setenv(own_key, ip, 1); setenv(other_key, ip, 1);
+        CHECK(h_fs_MountRomIdx("own", own_program, NULL, 0) == RES_OK &&
+              read_fs("own:/data/a", got, sizeof got) && !strcmp(got, "mod"), "indexed current program gets the RomFS overlay under an alias");
+        g_nmnt = 0;
+        CHECK(h_fs_MountRomIdx("rom", other_program, NULL, 0) == RES_OK &&
+              read_fs("rom:/data/a", got, sizeof got) && !strcmp(got, "hello"), "another program's RomFS stays separate even under the rom mount name");
+        unsetenv(own_key); unsetenv(other_key);
         unsetenv("DM_ROMFS_OVERLAY"); g_nmnt = 0;
         snprintf(fn, sizeof fn, "%s/2.img", root); CHECK(!link(ip, fn), "stage a DLC image"); setenv("DM_AOC_DIR", root, 1);
         size_t cache = 0;
@@ -718,6 +729,46 @@ int main(void) {
             CHECK(h_fs_MountAoc("AVC", 2, NULL, 0) == RES_OK && read_fs("AVC:/data/a", got, sizeof got) && !strcmp(got, "hello"), "the same add-on again under a name in use is harmless");
             CHECK(h_fs_MountRom("rom", NULL, 0) == RES_OK, "mount the RomFS"); h_fs_Unmount("rom");
             CHECK(h_fs_IsMounted("rom") && read_fs("rom:/data/c", got, sizeof got) && !strcmp(got, "xy"), "Unmount leaves the RomFS mounted, as every non-releasable mount");
+        }
+        {   // add-on content mod overlays (DM_AOC_OVERLAY_<n>): .img and folder DLC, multi-folder precedence, isolation, and Unmount/remount slot reuse
+            char aov1[1100], aov1d[1200], aov2[1100], aov2d[1200], aoc4[1100], aoc4d[1200], spec[2300];
+            snprintf(aov1, sizeof aov1, "%s/aov1", root); snprintf(aov1d, sizeof aov1d, "%s/data", aov1); mkdir(aov1, 0755); mkdir(aov1d, 0755);
+            snprintf(aov2, sizeof aov2, "%s/aov2", root); snprintf(aov2d, sizeof aov2d, "%s/data", aov2); mkdir(aov2, 0755); mkdir(aov2d, 0755);
+            snprintf(aoc4, sizeof aoc4, "%s/4", root); snprintf(aoc4d, sizeof aoc4d, "%s/data", aoc4); mkdir(aoc4, 0755); mkdir(aoc4d, 0755);
+            snprintf(fn, sizeof fn, "%s/a", aov1d); put(fn, "MOD1");
+            snprintf(fn, sizeof fn, "%s/a", aov2d); put(fn, "MOD2");
+            snprintf(fn, sizeof fn, "%s/only2", aov2d); put(fn, "TWO");
+            snprintf(fn, sizeof fn, "%s/a", aoc4d); put(fn, "BASE4");
+            snprintf(fn, sizeof fn, "%s/base", aoc4d); put(fn, "KEEP4");
+            snprintf(spec, sizeof spec, "%s:%s", aov1, aov2);
+            h_fs_Unmount("AVC");
+            int before_ov = g_nmnt;
+            setenv("DM_AOC_OVERLAY_2", spec, 1);
+            CHECK(h_fs_MountAoc("aoc2", 2, NULL, 0) == RES_OK && g_nmnt == before_ov, "DLC overlay reuses released slot without growing mount table");
+            CHECK(read_fs("aoc2:/data/a", got, sizeof got) && !strcmp(got, "MOD1"), "DLC overlay: first folder wins over second and .img (%s)", got);
+            CHECK(read_fs("aoc2:/data/only2", got, sizeof got) && !strcmp(got, "TWO"), "DLC overlay: second folder adds files");
+            CHECK(read_fs("aoc2:/data/c", got, sizeof got) && !strcmp(got, "xy"), "DLC overlay: falls back to .img base");
+            CHECK(h_fs_OpenFile(&h, "aoc2:/data/a", MODE_WRITE) == RES_FAIL, "DLC overlay files are read-only");
+            int32_t et = -1;
+            CHECK(h_fs_GetEntryType(&et, "aoc2:/data/only2") == RES_OK && et == ENT_FILE, "DLC overlay: GetEntryType sees overlay file");
+            h = 0; cnt = 0;
+            CHECK(h_fs_OpenDirectory(&h, "aoc2:/data", DIRMODE_DIR | DIRMODE_FILE) == RES_OK && h_fs_ReadDirectory(&cnt, de, h, 8) == RES_OK && cnt == 4, "DLC overlay: merged directory lists base + overlay (%lld)", (long long)cnt);
+            h_fs_CloseDirectory(h);
+            CHECK(h_fs_MountAoc("aoc3", 3, NULL, 0) == RES_OK && read_fs("aoc3:/data/a", got, sizeof got) && !strcmp(got, "HELLO"), "DLC overlay: other index without DM_AOC_OVERLAY_3 stays untouched");
+            CHECK(h_fs_GetEntryType(&et, "aoc3:/data/only2") == RES_PATH_NOT_FOUND, "DLC overlay: overlay files do not leak to another index");
+            h_fs_Unmount("aoc3");
+            h_fs_Unmount("aoc2");
+            setenv("DM_AOC_OVERLAY_2", aov2, 1);
+            CHECK(h_fs_MountAoc("aoc2", 2, NULL, 0) == RES_OK && g_nmnt == before_ov && read_fs("aoc2:/data/a", got, sizeof got) && !strcmp(got, "MOD2"), "DLC overlay: remount updates overlay on reused slot");
+            h_fs_Unmount("aoc2");
+            unsetenv("DM_AOC_OVERLAY_2");
+            CHECK(h_fs_MountAoc("aoc2", 2, NULL, 0) == RES_OK && g_nmnt == before_ov && read_fs("aoc2:/data/a", got, sizeof got) && !strcmp(got, "hello"), "DLC overlay: remount after unset clears stale overlay");
+            h_fs_Unmount("aoc2");
+            setenv("DM_AOC_OVERLAY_4", spec, 1);
+            CHECK(h_fs_MountAoc("aoc4", 4, NULL, 0) == RES_OK && read_fs("aoc4:/data/a", got, sizeof got) && !strcmp(got, "MOD1"), "DLC overlay: folder-backed DLC uses first overlay folder");
+            CHECK(read_fs("aoc4:/data/only2", got, sizeof got) && !strcmp(got, "TWO") && read_fs("aoc4:/data/base", got, sizeof got) && !strcmp(got, "KEEP4"), "DLC overlay: folder-backed DLC merges second overlay and base");
+            h_fs_Unmount("aoc4");
+            unsetenv("DM_AOC_OVERLAY_4");
         }
         unsetenv("DM_AOC_DIR"); g_nmnt = 0;
         {   // a file the image marks damaged (IMG_ENT_DAMAGED) still reads, and the mount counts it and the first open names it once
@@ -745,6 +796,7 @@ int main(void) {
     mkdir(save, 0755); snprintf(p, sizeof p, "%s/a", save); put(p, "old");
     setenv("DM_SAVE", save, 1); setenv("DM_TEST_FS_FAIL", "write:5:28", 1);   // the 5th save write fails, errno 28 = ENOSPC
     CHECK(h_fs_MountSave("save", NULL) == RES_OK, "mount the save");
+    CHECK(h_fs_MountSave("save", NULL) == RES_MOUNT_NAME_EXISTS, "a duplicate writable mount cannot acquire the save name");
 
     // Save write count: (1)=1st (2)=2nd (3)=3rd (4)=4th/5th/6th/7th (5)=8th
     printf("① pwrite returns 0\n");

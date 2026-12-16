@@ -336,6 +336,13 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Fix:** Release names and invalidate old writable handles when the last alias closes. Resolve application ID zero to the caller.
 - **Found on:** Upstream nxnative. [`e26d42aec`](https://github.com/seedds/nxnative/commit/e26d42aec) [`40b4cbdb0`](https://github.com/seedds/nxnative/commit/40b4cbdb0)
 
+### A second writable save mount acquires a name already in use
+
+- **Symptom:** Two callers can acquire the same save mount name, so either can unmount the active transaction.
+- **Cause:** Mounting the existing name for the same path returned success.
+- **Fix:** Return ResultMountNameAlreadyExists to a writable save mount that asks for an active name. Distinct names may still share the same transaction.
+- **Found on:** [DOOM Eternal](https://github.com/seedds/nxnative/commit/5c614f26c).
+
 ### Cache storage and other titles' save data
 
 - **Symptom:** each aborted in `sm::Initialize` or read a null applet proxy, one per boot.
@@ -412,6 +419,14 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Symptom:** DLC the player owns is not unlocked.
 - **Fix:** the host reports add-on content from `DM_AOC_DIR`, one numbered folder per DLC index (title ID − base − 0x1000) holding that DLC's RomFS. `build_ipa_from_nsp.py` packs the dump's DLC (`dlc/<DLC title ID>/<n>/romfs`) into one image per index, `build_ipa.sh` copies them to `<App>/aoc/`, and the app sets `DM_AOC_DIR`. `aoc::CountAddOnContent` / `ListAddOnContent` report those indices (`hle_misc.c`), and `fs::MountAddOnContent` mounts the folder read-only (`hle_fs.c`). D2R keeps its fixed `{1}` without `DM_AOC_DIR`; `DM_AOC_OWNED=0` reports none.
 - **Found on:** [Fire Emblem Engage](../../dm/games/0100A6301214E000/README.md): its two DLC packages each hold one empty marker file (`e0`, `h0`), and the content is already in update 2.0.0. `DLCManager.RefreshHasList` marks a content owned when its mount succeeded (probe `main+0x29f3c88`).
+
+### Mod folders for add-on content
+
+- **Symptom:** a loose-file mod for an add-on content (DLC) changes nothing when placed in `DM_ROMFS_OVERLAY`: the game reads that file from a mount created by `nn::fs::MountAddOnContent`, which had no overlay layer.
+- **Cause:** `DM_ROMFS_OVERLAY` attaches only to `MountRom`, while `MountAddOnContent` mounted `DM_AOC_DIR/<index>` (folder or `.img`) with an empty overlay list.
+- **Fix:** `MountAddOnContent` reads `DM_AOC_OVERLAY_<index>=<dir>[:<dir>…]` and passes it into `mount_impl` under the mount and path locks. A remount refreshes the overlay on a reused slot. `OpenFile`, `GetEntryType`, and merged `OpenDirectory` listings search overlay folders in order before the add-on's own folder or `.img`. `DM_ROMFS_OVERLAY` applies to the running program's RomFS.
+- **Check:** `t_fs` covers `MountAddOnContent` with `DM_AOC_OVERLAY_<n>` on both `.img` and folder add-on mounts: multi-folder precedence, overlay-only files, merged directory listings, isolation between indices, and `Unmount` + remount with changed or cleared overlay.
+- **Found on:** PR [#3153](https://github.com/seedds/nxnative/pull/3153) (split from ARH1 archive virtualization).
 
 ### Owned add-on content lists beyond 64 entries
 
@@ -562,6 +577,14 @@ The same fallback maps the sideways face-button positions into upright Joy-Con p
 - **Fix:** `onResume` records that the screen is resumed before it checks the start, and `hostSetup()` (run by `start()` and `attach()`) starts the sensors when it is, unless the game is paused. `nxhost_motion_start` does nothing when they already run.
 - **Found on:** [Splatoon Raiders](../../dm/games/0400380020056000/README.md) on Android, with the phone's own gyroscope. Check with `DM_MOTION_LOG=1` (the log shows the sample once a second).
 - **Open:** a controller's own gyro (a DualSense or Switch Pro on the phone) still has no source on Android; only the phone's sensors reach the game.
+
+### Android: controller motion from a DSU server
+
+- **Symptom:** motion controls follow the phone, or nothing, with a controller whose gyro Android does not expose (Joy-Cons and other pads through an app that relays them as a virtual gamepad); the log has `padmotion: … has no gyroscope through Android`.
+- **Cause:** on Android a controller's motion reached the host only through `InputDevice.getSensorManager()` (`PadMotion.java` → `nxhost_input_motion`); a pad without sensors there left the phone's gyro as player 1's and no motion for the others. Apps that relay such controllers serve their motion over DSU (cemuhook, UDP), which emulators read.
+- **Fix:** `DM_DSU=1` (Settings › Advanced › DSU motion server, or a game's own) starts a DSU client with the phone's sensors (`android/motion_dsu.c`, protocol in `motion_dsu.h`): it asks the server (`DM_DSU_SERVER`, default `127.0.0.1:26760`) for each slot of `DM_DSU_SLOTS` (default slot n → player n + 1; a slot named by its input device instead drives whichever player that device is, looked up for every slot before each batch of samples, so two devices that swap players both keep their motion, each starting fresh on its new player, as players change with the order controllers connect in: on an AYN Thor its built-in controls took player 1 and a Joy-Con pair player 2, so slot 0 by number fed the wrong player; one slot per player, a device name before a number, then the lower slot, so two controllers never share one orientation) every second and hands each sample to `dm_motion_set_hid`, in the Switch frame and on the host clock (the server's spacing, re-anchored on the soonest arrival). Motion a controller gives through Android still comes first, the phone's gyro is the fallback, and stopping the sensors (pause, background) clears the players' DSU motion. `t_motion_dsu` covers the packets, frame, clock, switches and routes; `t_android_dsu` the client against a loopback server.
+- **Found on:** [The Legend of Zelda: Skyward Sword HD](../../dm/games/01002DA013484000/README.md) (1.0.1) on an AYN Thor (Android 13), Joy-Con 2s through Joycon2Android's DSU server (2026-12-10): `six-axis sensor from DSU slot 0` within a second of the start and the mapped samples above. The game itself only takes motion from detached Joy-Cons, which the host does not present (every player is a full-key controller), so the check is the log, not its sword. In play: [Mario Kart 8 Deluxe](../../dm/games/0100152000022000/README.md) 4.0.0's tilt steering on the same Thor (2026-12-11, this client on Peanuts Native 0.2.0), with `DM_DSU_SLOTS` naming Joycon2Android's `Joy-Con Virtual Gamepad <n>` devices: slot 0 fed player 2 while the Thor's own controls held player 1, then player 1 when the game moved the Joy-Cons there. Both a Joy-Con pair and a lone right Joy-Con held sideways (rail up, toward the screen) steer the right way (the server turns a sideways Joy-Con's motion for a Pro Controller, as for Eden).
+- **Note:** the frame conversion is the one yuzu-lineage clients use, acc (x, -z, y) and rotation (pitch, roll, -yaw) from the DS4 frame cemuhook servers send (flat at rest (0, -1, 0)); measured on an AYN Thor with a Joy-Con 2: flat reads acc 0 0 -1, its far end up 0 -1 0, its left side down -1 0 0, and the gyro's sign agrees with each turn. `DM_MOTION_LOG=1` shows player 1's mapped sample once a second.
 
 ### Nintendo controllers' pitch and roll inverted (Android)
 
@@ -886,6 +909,13 @@ The same fallback maps the sideways face-button positions into upright Joy-Con p
 - **Cause:** The loader looked only for sdk and the keyboard used an older fixed offset.
 - **Fix:** Search numbered SDK modules, decode offsets from SDK exports and use a verified offset table when needed.
 - **Found on:** Upstream nxnative. [`7744f7429`](https://github.com/seedds/nxnative/commit/7744f7429) [`6802c2935`](https://github.com/seedds/nxnative/commit/6802c2935)
+
+### Inline keyboard loses the first edit
+
+- **Symptom:** The first typed change disappears, and the input dialog opens without the game’s starting text.
+- **Cause:** The game expects a ChangedString callback with the starting text as Appear becomes visible.
+- **Fix:** Hold SetInputText’s UTF-16 text, echo it on Appear, and use it to seed the prompt. Clear it when the session closes.
+- **Found on:** [GRID Autosport](https://github.com/seedds/nxnative/commit/e32990aea).
 
 ### The inline keyboard as a resident library applet
 
@@ -1710,10 +1740,10 @@ The same fallback maps the sideways face-button positions into upright Joy-Con p
 ### MountRom with the program's own index
 
 - **Symptom:** `[RED] fs::MountRom(romo, program index 1): DM_ROMFS_PROGRAM_1 is unset`, and the game runs on without the files of that mount.
-- **Cause:** the indexed `MountRom` overload took only index 0 as `DM_ROMFS`. A Switch 2 Edition is program 1 of its application and may mount its own RomFS by its own index: this game mounts `rom` plainly and `romo` with index 1.
-- **Fix:** without a `DM_ROMFS_PROGRAM_<n>`, the index that is the program's own (the low byte of the profile's program ID) mounts `DM_ROMFS`, as index 0 does (`hle_fs.c`). Another program's index still fails as a missing target.
+- **Cause:** the indexed `MountRom` overload originally took only index 0 as `DM_ROMFS`. Xenoblade X's Switch 2 Edition runs program 1 and mounts `rom` with index 0 and `romo` with index 1. Its flattened root package contains both programs' archive pairs in one RomFS. The switch to explicit sibling mounts exposed old packs that had only a single RomFS row for that package.
+- **Fix:** the active program's index falls back to `DM_ROMFS` (`hle_fs.c`). The Android packer records `romfs_program 0` for the combined Xenoblade X package. For old root packs the launcher verifies both archive pairs before supplying `DM_ROMFS_PROGRAM_0`. An absent sibling's mount still fails as a missing target.
 - **Check:** `t_fs`: the program's own index mounts `DM_ROMFS`, with a program 1 profile and a program 0 one; another program's index fails as a missing target without its `DM_ROMFS_PROGRAM_<n>` and mounts it when set.
-- **Found on:** Xenoblade Chronicles X: Definitive Edition - Nintendo Switch 2 Edition (`0400453019AA8001`).
+- **Found on:** [Xenoblade Chronicles X: Definitive Edition - Nintendo Switch 2 Edition](../../dm/games/0400453019AA8001/README.md#files-and-shaders).
 
 ### `nn::jit` taken over by the host
 
@@ -1729,6 +1759,13 @@ The same fallback maps the sideways face-button positions into upright Joy-Con p
 - **Fix:** Use the same tier for both Switch 2 queries and allow `DM_DISPLAY_RES` to select the docked limit. A title’s `render_cfg` remains authoritative and Switch 1 enumeration remains 1080p.
 - **Found on:** Android host and tool checks.
 
+### Paired games cannot discover a shared local-wireless session
+
+- **Symptom:** Cross-version local-wireless scans can miss a partner game.
+- **Cause:** The automatic ID was resolved to the program ID even when both games shared a LocalCommunicationId in their control data.
+- **Fix:** Read the first valid NACP local communication ID for automatic Scan and CreateNetwork requests. Use the program ID when the entry is unavailable.
+- **Found on:** [Pokémon Scarlet and Violet](https://github.com/seedds/nxnative/commit/64e919d5e).
+
 ### Local wireless public Scan uses the automatic communication ID
 
 - **Symptom:** an LDN guest can advertise or scan for the sentinel `-1`, or public Scan can miss a room when its BSSID filter bit is set.
@@ -1742,3 +1779,17 @@ The same fallback maps the sideways face-button positions into upright Joy-Con p
 - **Cause:** the error HLE had no upgrade-version overload, and its application error handler logged only the name of the SDK call.
 - **Fix:** register the upgrade-specific applet hook for 2162-0102. For valid version-2 application error arguments, read the code number and combine it with the printable category declared in the active control NACP. Otherwise log the number by itself when the argument layout is known.
 - **Found on:** [Super Mario Bros. Wonder: Nintendo Switch 2 Edition](../../dm/games/040015100B514001/README.md) for the upgrade error upstream. A synthetic formatter fixture checks the category boundaries.
+
+### A host reboot changes the user clock context
+
+- **Symptom:** Daily-event games can see a user clock change after a host restart or reboot.
+- **Cause:** The steady clock used boot-relative uptime with a source ID that remained fixed.
+- **Fix:** Anchor the steady clock on its first use in each process to UTC seconds since 2000, then advance it with elapsed time that includes device suspend. The new source ID makes preexisting snapshots fall back to their network timestamps. The fixed-time mode keeps its previous clock basis.
+- **Found on:** Upstream nxnative's [Tomodachi Life report](https://github.com/seedds/nxnative/commit/89db2fb59).
+
+### NX-format Mii system data on Switch 2
+
+- **Symptom:** A guest faults in CharModel::Initialize after a refused system-data mount for 0400000000000802.
+- **Cause:** A Switch 2 game can request the NX-format MiiModel archive under a Switch 2 system-data ID.
+- **Fix:** Route that ID to the existing Mii stand-in. The Android host generates the files in its own system-data directory.
+- **Found on:** [Mario Kart 8 Deluxe 4.0.1](../../dm/games/0400152000022000/README.md).

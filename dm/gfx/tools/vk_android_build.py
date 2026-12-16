@@ -468,12 +468,23 @@ def ubo_table_specs(m):
 
 
 def ubo_tex_spec(name):
-    """A uniform-buffer texture's name → its vk_android_spv.py ubo_handle_tables spec, or None"""
+    """A uniform-buffer texture's name → its vk_android_spv.py ubo_handle_tables spec, or None."""
     d = NS['decode_ubo_tex'](name)
-    if not d: return None
-    (slot, off), s = d
-    return {'prefix': name.split('_', 1)[0], 'slot': slot, 'off': off,
-            'samp': ('id', s[1]) if s[0] == 'id' else None if s == (slot, off) else (s[0], s[1])}   # the handle's own high 12 bits, a constant, or one word ORed in
+    if d:
+        (slot, off), samp = d
+        return {'prefix': name.split('_', 1)[0], 'slot': slot, 'off': off, 'samp': None if samp == (slot, off) else samp}
+
+    # A game's uniform buffer holds the texture handles, and c[2] supplies one separate sampler to the entire array.
+    # The sampler bank is encoded as (c[2] + 1) in the upper half of the two banks.
+    match = re.fullmatch(r'([a-z]+)_t\w*?_cb(\d+)_([0-9A-F]+)', name)
+    if not match: return None
+    prefix, banks, handle = match[1], int(match[2]), int(match[3], 16)
+    texture_bank = banks & 0xFFFF
+    if handle >> 28 != 1 or banks >> 16 != 3 or not 3 <= texture_bank <= 16: return None
+    sampler_offset = ((handle >> 14) & 0x3FFF) * 4
+    if sampler_offset not in range(abi.C2_SAMP, abi.C2_SAMP + abi.C2_ROW * abi.C2_SEP_SLOTS, abi.C2_ROW): return None
+    return {'prefix': prefix, 'slot': texture_bank - 3, 'off': (handle & 0x3FFF) * 4,
+            'samp': (2 - 3, sampler_offset)}   # the rewrite names a block for bank = slot + 3
 
 
 def pool_textures(stage, binds, res, m):
@@ -757,6 +768,7 @@ def finish(key, w, job, c1):
     refl = {'key': key, 'stage': stage, 'source': f'{name}#{k}', 'pc_paired': pc_of[key], 'c1': c1.hex(), 'local': job.get('local') or [1, 1, 1], 'shared': shared,
             'notes': res['notes'], 'vs_pad': pad, 'mesh': res.get('mesh'), 'ps_prim': prim, 'caps_dropped': dropped, 'caps_added': added, 'precise': n_precise, 'hmma_lds': hmma, 'ubo_tables': ubo_tables, 'drv_reads': drv_reads(binds, m), 'tf': job.get('tf'), **fa,
             'bindings': [{kk: v for kk, v in e.items() if kk not in ('id', 'tbind', 'index')} for e in binds]}
+    if res.get('first_store'): refl['first_store'] = res['first_store']
     if tex_pool: refl['tex_pool'] = tex_pool   # (only then: the records of a shader that fits stay as they were)
     loose = os.environ.get('DMSH_VK_LOOSE') == '1'
     return 'ok', '', (refl, [(variant, len(data), *pack_module(data), data if loose else None) for variant, data in mods])   # compressed here, in parallel
@@ -786,11 +798,17 @@ def entry_parts(key, refl, nmods):
                              -1 if e.get('reg') is None else e['reg'], e.get('off') or 0, KIND_NUM[e['skind']] if e.get('skind') else 0, dim_byte(e.get('dim')),
                              -1 if e.get('sreg') is None else e['sreg'], s, 0, e.get('bytes') or 0)
     c1 = bytes.fromhex(refl['c1'])
+    stores = refl.get('first_store', ())
+    if stores:
+        if refl['stage'] != 'cs' or len(stores) > VK['FIRST_STORE_MAX'] or any(not 0 <= s['reg'] < 16 for s in stores):
+            raise ValueError(f'{key}: invalid first-invocation stores')
+        c1 += b''.join(struct.pack('<HHI', s['reg'], s['word'], s['value']) for s in stores)
     vin_mask = sum(1 << int(l) for l in refl['vin']); vin_types = sum(t << (2 * int(l)) for l, t in refl['vin'].items())
     fout_mask = sum(1 << int(l) for l in refl['fout'] if int(l) < 8); fout_types = sum(t << (2 * int(l)) for l, t in refl['fout'].items() if int(l) < 8)
     lx, ly, lz = (list(refl['local']) + [1, 1, 1])[:3]
     entry = delta.ENTRY.pack(key_int(key), vin_types, STAGE[refl['stage']], nmods, refl['flags'], 0, 0, len(refl['bindings']), fout_types,
                              lx, ly, lz, fout_mask, refl.get('uint_mask', 0), refl['shared'], 0, len(c1), vin_mask)
+    if stores: entry = entry[:60] + struct.pack('<I', len(stores))
     return entry, bytes(binds), c1
 
 
@@ -1135,6 +1153,7 @@ def run_batch(batch, count=True):
         jobs[key], c1s[key] = NS['job_for'](key, name, record, bd)
         if STAGE_OF[key] == 'ds': tess_mode_read(key, record)
         jobs[key].update(ANSWERS)
+        if jobs[key]['stage'] == 'cs': jobs[key]['first_store'] = True
         if STAGE_OF[key] == 'ms': jobs[key]['gl_depth_spec'] = VK['SPEC_GL_DEPTH']
     r = translate([jobs[k] for k in batch], bd, batch[0])
     xerr = {}

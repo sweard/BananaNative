@@ -109,8 +109,26 @@ static void test_seeds(void) {
     (void)seeds;
 }
 
+static void test_tessellation_modes(void) {
+    uint32_t hull[0x78 / 4] = {0}, domain[0x78 / 4] = {0};
+    uint32_t *h = hull + 0x58 / 4, *d = domain + 0x58 / 4;
+    h[0] = 0x0007; h[1] = 0x8e7c; h[2] = 1; h[3] = 0x0900;
+    h[4] = h[5] = h[6] = h[7] = 1;
+    d[0] = 0x0004; d[4] = d[6] = 1;
+    uint16_t decls[2] = {vka_tess_decl((const uint8_t *)hull), vka_tess_decl((const uint8_t *)domain)};
+    CHECK(vka_tess_mode(0, decls[0]) == 0, "NVN1 and older captures keep their built modes");
+    CHECK(vka_tess_mode(decls[1], 0) == VKA_TESS_NV2, "NVN2 defaults");
+    uint8_t capture[4];
+    memcpy(capture, decls, sizeof capture);
+    uint16_t restored[2];
+    memcpy(restored, capture, sizeof restored);
+    unsigned mode = vka_tess_mode(restored[1], restored[0]);
+    CHECK(mode == (VKA_TESS_NV2 | VKA_TESS_CW | 4), "domain triangles and disabled points override hull; spacing and winding come from hull");
+    CHECK(vka_tess_mode_valid(mode) && !vka_tess_mode_valid(VKA_TESS_NV2 | 3), "valid and invalid prewarm tessellation modes");
+}
+
 int main(void) {
-    test_records(); test_file(); test_seeds();
+    test_records(); test_file(); test_seeds(); test_tessellation_modes();
     if (g_fail) { printf("t_android_pwlist: %d failures\n", g_fail); return 1; }
     printf("t_android_pwlist: ok\n");
     return 0;

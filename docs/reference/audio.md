@@ -213,6 +213,13 @@ For a replaced DSP renderer the size query keeps the service's work-buffer contr
 - **Found on:** shared CI's `t_audio_stats` ASan/UBSan fixture, reproduced locally without a sound device or game. This is a general AudioOut mechanism; no gameplay reproduction is claimed.
 - **Check:** the existing blocked-diagnostics cases remain intact. The fixture also renders and individually reclaims 100,000 event-driven PCM buffers, so releases cannot be hidden by bulk notification coalescing. The old notifier naturally strands a release in this case; diagnostics distinguish event delivery, PCM contents and returned-buffer identity without retrying the failed wait.
 
+### AudioOut underruns repeatedly after a transient stall
+
+- **Symptom:** A guest that waits once for each released output buffer stays at one block in flight after a stall.
+- **Cause:** Several releases can share a single auto-clear event signal.
+- **Fix:** Signal the guest again while released buffers remain. The internal PCM and OutputStream drains consume their queues directly. The virtual device also supports discovery, format replies and open without an event or flags.
+- **Found on:** [Grounded AudioOut](https://github.com/seedds/nxnative/commit/32f246a63) and [Silksong Switch 2 OutputStream](https://github.com/seedds/nxnative/commit/19d782eee).
+
 ### Stopping an AudioOut releases its pending buffers
 
 - **Symptom:** FMOD waits for buffer release after stopping an AudioOut, hanging the game during a scene transition.

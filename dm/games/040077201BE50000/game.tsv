@@ -18,6 +18,10 @@ build	v458752	1.3.3	main=9ede03836568bcd34434dfc29bc61e04	subsdk0=11a5672eeabf78
 package	v458752
 shader_versions	v458752
 
+# ---- Display ----
+graphics_scale	1920x1080	1	console
+graphics_scale	1280x720	0	handheld
+
 # ---- Files ----
 modules	main subsdk0 sdk
 romfs_marker	Asset/assets.cat

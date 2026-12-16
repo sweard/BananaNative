@@ -25,15 +25,17 @@ int main(void) {
     CHECK((v = val(r, n, "DM_VK_SUBGROUP_GS")) && !strcmp(v, "0"), "Turnip: one-lane geometry subgroups");
     CHECK((v = val(r, n, "DM_VK_SHUFFLE_LDS")) && !strcmp(v, "1"), "Turnip: shuffles through workgroup memory");
     CHECK((v = val(r, n, "DM_VK_HALF_BCAST")) && !strcmp(v, "1"), "Turnip: half-subgroup shuffles to broadcast+select");
-    CHECK(!val(r, n, "DM_VK_MESH") && !val(r, n, "DM_VK_GS_FILL") && !val(r, n, "DM_VK_HOSTMEM_ARENA") && !val(r, n, "DM_VK_ONE_LANE") && !val(r, n, "DM_VK_OQ_SPLIT_PASS") && !val(r, n, "DM_VK_PREWARM"),
+    CHECK(!val(r, n, "DM_VK_MESH") && !val(r, n, "DM_VK_GS_FILL") && !val(r, n, "DM_VK_HOSTMEM_ARENA") && !val(r, n, "DM_VK_DS_CLEAR_PASS") && !val(r, n, "DM_VK_ONE_LANE") && !val(r, n, "DM_VK_OQ_SPLIT_PASS") && !val(r, n, "DM_VK_PREWARM"),
           "Turnip: no Qualcomm rule");
-    CHECK(n == 7, "Turnip: 7 rules, got %d", n);
+    CHECK((v = val(r, n, "DM_VK_PUSH_DELTA")) && !strcmp(v, "1"), "Turnip: partial descriptor pushes");
+    CHECK(n == 8, "Turnip: 8 rules, got %d", n);
 
     // Qualcomm's driver (512.800 or later), mesh draws through compute, profile with every key
     n = vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_QCOM, .mesh_ext = 1, .memu = 1, .vin_dyn_ext = 1, .prof_one_lane = 2, .prof_prepass_cut = 3, .prof_oq_split = 1}, r, 16);
     CHECK((v = val(r, n, "DM_VK_MESH")) && !strcmp(v, "0"), "Qualcomm: mesh extension off");
     CHECK((v = val(r, n, "DM_VK_GS_FILL")) && !strcmp(v, "1"), "Qualcomm: GS fill");
     CHECK((v = val(r, n, "DM_VK_HOSTMEM_ARENA")) && !strcmp(v, "1"), "Qualcomm: the driver's blocks from the arena");
+    CHECK((v = val(r, n, "DM_VK_DS_CLEAR_PASS")) && !strcmp(v, "1"), "Qualcomm: whole depth / stencil clears in a render pass");
     CHECK((v = val(r, n, "DM_VK_ONE_LANE")) && !strcmp(v, "1"), "Qualcomm: profile's one-lane shaders");
     CHECK((v = val(r, n, "DM_VK_OQ_SPLIT_PASS")) && !strcmp(v, "1"), "Qualcomm: profile's occlusion split pass");
     CHECK(!val(r, n, "DM_VK_MESH_PREPASS_SKIP"), "Qualcomm through compute: the prepass cut does not apply");
@@ -41,9 +43,11 @@ int main(void) {
     // ... with its mesh shaders (DM_VK_MESH=1): the prepass cut is on
     n = vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_QCOM, .mesh_ext = 1, .prof_prepass_cut = 3}, r, 16);
     CHECK((v = val(r, n, "DM_VK_MESH_PREPASS_SKIP")) && !strcmp(v, "1"), "Qualcomm with mesh shaders: prepass cut");
-    // ... a profile without those keys and a device without the mesh extension: only GS fill
+    // ... a profile without those keys and a device without the mesh extension: GS fill, the arena, the depth / stencil clear pass and partial descriptor pushes
     n = vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_QCOM, .memu = 1}, r, 16);
-    CHECK(n == 2 && !strcmp(r[0].key, "DM_VK_GS_FILL") && !strcmp(r[1].key, "DM_VK_HOSTMEM_ARENA"), "Qualcomm, no mesh extension, empty profile: GS fill and the arena only (%d)", n);
+    CHECK(n == 4 && !strcmp(r[0].key, "DM_VK_GS_FILL") && !strcmp(r[1].key, "DM_VK_HOSTMEM_ARENA") && !strcmp(r[2].key, "DM_VK_DS_CLEAR_PASS"),
+          "Qualcomm, no mesh extension, empty profile: GS fill, the arena, the clear pass and partial descriptor pushes only (%d)", n);
+    CHECK((v = val(r, n, "DM_VK_PUSH_DELTA")) && !strcmp(v, "1"), "Qualcomm: partial descriptor pushes");
 
     // Qualcomm before 512.800: prewarm off, vertex input in the pipeline (only where the device has the dynamic state)
     n = vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_QCOM, .qcom_old = 1, .vin_dyn_ext = 1, .memu = 1}, r, 16);

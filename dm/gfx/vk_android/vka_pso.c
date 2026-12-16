@@ -460,11 +460,17 @@ static int pstate_fill(pstate *P, vka_shader *const sh[VKA_NSTAGE], const vka_la
         if (frz) mod = frz;
         // Float textures and images bound to integer texture views (vka_draw.c tex_masks): the module above with them retyped (vka_shader_tex_module); not with the geometry claim
         int rg = vka_shader_tex_range(s);
-        if (rg >= 0 && rg < 5 && (k->tex_u[rg] | k->tex_s[rg])) {
+        unsigned tess_mode = order[i] == 4 ? k->tess_mode : 0;
+        if (rg >= 0 && rg < 5 && ((k->tex_u[rg] | k->tex_s[rg]) || tess_mode)) {
             vka_texmod_key tk = {fs ? (k->fs_variant == VKA_FS_RETYPE ? DMSH_VK_MOD_BASE : k->fs_variant) : DMSH_VK_MOD_BASE, order[i] == 0 ? k->vin_u : 0, order[i] == 0 ? k->vin_s : 0,
-                                 fu, fsm, frz ? gl : -1, k->tex_u[rg], k->tex_s[rg]};
+                                 fu, fsm, frz ? gl : -1, k->tex_u[rg], k->tex_s[rg], tess_mode};
             VkShaderModule t = order[i] == 2 && k->gs_fx ? VK_NULL_HANDLE : vka_shader_tex_module(s, &tk);
+            if (!t && tess_mode && (tk.tex_u | tk.tex_s)) {
+                tk.tex_u = tk.tex_s = 0;
+                t = vka_shader_tex_module(s, &tk);
+            }
             if (t) mod = t;
+            else if (tess_mode) return 0;
             else VRED_ONCE("%016llx: a stage module with its textures retyped was not made: its integer texture views are read as floats", (unsigned long long)s->key);
         }
         // A pixel module that reports its pool reads was given early depth tests where they give the late ones' result; alpha to coverage, or its alpha test on, takes the
@@ -1370,16 +1376,29 @@ static int pw_memu_rec(const pwrec *r) {
     for (int s = 0; s < (r->kind == VKA_PW_CS ? 1 : 5); s++) if (r->key[s] && vka_shader_memu_key(r->key[s])) return 1;
     return 0;
 }
+// A shader key of the record that the library does not have (vka_shader_absent), else 0: a record of an earlier game or shader library version. An older list's
+// instanced variant is not one (dropped quietly below, bad = 2)
+static uint64_t pw_absent_key(const pwrec *r) {
+    int n = r->kind == VKA_PW_CS ? 1 : r->kind == VKA_PW_MESH ? 3 : 5;
+    for (int s = 0; s < n; s++) if (r->key[s] && !(r->kind == VKA_PW_GFX && vka_shader_variant_key(r->key[s])) && vka_shader_absent(r->key[s])) return r->key[s];
+    return 0;
+}
+static _Atomic uint32_t g_pw_stale;   // records dropped by pw_absent_key (their lines: the first 8)
 // Build one record at byte offset off in g_pw_load. order: DM_VK_PREWARM_ORDER active (heavy-compute lane handles compute gating; vkpo_compiling marks compile start).
 static void pw_run_record(size_t off, int order, int me) {
     t_pw = 1;
     pwrec r; memcpy(&r, g_pw_load + off, sizeof r);
     const uint8_t *kb = g_pw_load + off + sizeof r;
-    vka_shader *sh[VKA_NSTAGE]; memset(sh, 0, sizeof sh); int bad = !vka_pw_rec_ok(&r, kb);
+    vka_shader *sh[VKA_NSTAGE]; memset(sh, 0, sizeof sh); int bad = !vka_pw_rec_ok(&r, kb); uint64_t stale;
     if (bad) {}
     else if (!V.memu && pw_memu_rec(&r)) return;   // (mesh draws native here: a run through compute's compute forms and vertex pipelines are not made, the record kept)
-    else if (r.kind == VKA_PW_CS) { sh[5] = vka_shader_by_key(r.key[0]); if (!sh[5] || sh[5]->e->stage != DMSH_VK_STAGE_CS) bad = 1; }
     else if (r.kind == VKA_PW_MESH && V.memu) return;   // (mesh draws through compute: no mesh pipeline, the record kept; their compute forms and vertex pipelines have records of their own)
+    else if ((stale = pw_absent_key(&r)) != 0) {   // never asked of vka_shader_by_key: its [RED] is for a draw that cannot be drawn, and no draw asked
+        bad = 4;
+        if (atomic_fetch_add(&g_pw_stale, 1) < 8) VLOG("prewarm: a record of an earlier run names shader %016llx, which this shader library does not have (a list of an earlier game or "
+                                                        "shader library version): dropped from the list, nothing drawn is affected", (unsigned long long)stale);
+    }
+    else if (r.kind == VKA_PW_CS) { sh[5] = vka_shader_by_key(r.key[0]); if (!sh[5] || sh[5]->e->stage != DMSH_VK_STAGE_CS) bad = 1; }
     else if (r.kind == VKA_PW_MESH) {   // the frame path's stages of a mesh draw (vka_draw.c): task 6, mesh 7, fragment 1
         if (!(sh[7] = vka_shader_by_key(r.key[0])) || !(sh[1] = vka_shader_by_key(r.key[1])) || (r.key[2] && !(sh[6] = vka_shader_by_key(r.key[2])))) bad = 1;
     }

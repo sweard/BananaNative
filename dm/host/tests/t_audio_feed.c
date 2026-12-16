@@ -20,7 +20,9 @@ uint64_t now_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); r
 void *objmap_get(const void *k) { (void)k; return NULL; }
 void objmap_put(const void *k, void *v) { (void)k; (void)v; }
 void *objmap_del(const void *k) { (void)k; return NULL; }
-void hle_signal_system_event(void *g) { (void)g; }
+static int release_signals;
+void hle_signal_system_event(void *g) { (void)g; release_signals++; }
+int hle_signal_bound_system_event(void *g) { hle_signal_system_event(g); return 1; }
 void hle_bind_system_event(void *g, int ac) { (void)g; (void)ac; }
 module_t *module_of(const void *p) { (void)p; return NULL; }
 int dm_guest_as_contains(uintptr_t a) { (void)a; return 0; }
@@ -102,6 +104,17 @@ int main(void) {
     for (int f = NB * BF; f < BURST; f++) assert(out[f * 2] == 0 && out[f * 2 + 1] == 0);
     assert(atomic_load(&A.under_n) >= 1 && atomic_load(&A.under_b) == (BURST - NB * BF) * 12);   // the shortfall in the guest's 6-channel bytes (one underrun per 128-frame pull that found the queue empty)
     assert(atomic_load(&A.rel_tail) == NB);
+    pthread_mutex_init(&A.m, NULL);
+    A.event = &A;
+    assert(au_pop_released(&A, 1) == &blk[0] && release_signals == 1);
+    assert(au_pop_released(&A, 0) == &blk[1] && release_signals == 1);
+    assert(au_pop_released(&A, 1) == &blk[2] && release_signals == 1);
+    pthread_mutex_destroy(&A.m);
+    char names[0x100];
+    const int32_t stereo[] = {OS_FLOAT, 2, RATE};
+    const int32_t wrong_rate[] = {OS_FLOAT, 2, 44100};
+    assert(h_os_List(names, 1) == 1 && !strcmp(names, "AudioVirtualOutput"));
+    assert(h_os_FmtSupported(names, stereo) == RES_OK && h_os_FmtSupported(names, wrong_rate) != RES_OK);
     int bad; unsigned plain = run(0, &bad), fed = run(1, &bad);
     printf("audio feed: burst of %d frames, %d-frame blocks queued x%d: %u underruns without the ring, %u with it (%d wrong samples)\n", BURST, BF, NB, plain, fed, bad);
     fflush(stdout); assert(plain >= 20);   // a callback comes up short each time: the shallow queue, as in the report

@@ -9,7 +9,7 @@
 // UE_FIXED_RATE_PTR / _FIELD / _FLAG: Pikmin 4). It is written only while the object's bUseFixedFrameRate is set (_FLAG), so an engine stepping by the time that passed is left as it is.
 // Nor do Unity's Application.targetFrameRate and QualitySettings.vSyncCount need a row: the rewriter finds them through the engine's internal-call table (dm/tools/unity_fps.py, main's
 // fixups UNITY_*). Monolith's native interval controls both the wait and the simulation's elapsed-time step; monolith_fps.py recognizes reviewed engine implementations and derives its
-// global (MONOLITH_INTERVAL: Xenoblade Chronicles 2 and 3, X DE). These came from upstream nxnative (f5f6d4b5, bd979ced, 62f6a52c, 50aefc12, aa9e0ff7)
+// global (MONOLITH_INTERVAL: Xenoblade Chronicles 2 and 3, X DE). FromSoftware's CSFlipper frame-time table is found by its readers (fps_target.py, FROMSOFT_FLIPPER_TABLE). These came from upstream nxnative (f5f6d4b5, bd979ced, 62f6a52c, 50aefc12, aa9e0ff7)
 #include "hle.h"
 #include <stdatomic.h>
 #include <stdlib.h>
@@ -500,6 +500,54 @@ static void unity_vsync_restore(const char *src) {
     if (cur != uq.orig) { uint32_t *p = (uint32_t *)(uintptr_t)uq.at; dm_guest_write_prepare(p, sizeof *p); __atomic_store_n(p, uq.orig, __ATOMIC_RELAXED); LOG("main: Unity QualitySettings.vSyncCount back to the game's %u (%s)", uq.orig, src); }
     uq.at = 0; uq.nlog = 0;
 }
+// FromSoftware's CSFlipper target frame-time table in main's rodata, found by the rewriter without a build ID (dm/tools/fps_target.py fromsoft_flipper_table; main's fixups
+// FROMSOFT_FLIPPER_TABLE / _COUNT; upstream nxnative). CSFlipper::Execute loads table[mode - 4] (10 floats: 1/30, 1/60, 1/40 x6, 1/120, 1/40 seconds) and spin-waits on
+// nn::os::GetSystemTick until that much time has passed, while the game steps by the real elapsed time (Game.IsVFRMode = 1, clamped to 50 ms a step: upstream's analysis),
+// so a cap of FS_FLIP_MIN_FPS or more keeps it at full speed (15 fps, 66.7 ms a frame, would run it at 3/4 speed; 20 fps, 50 ms, sits exactly on the clamp and is untested:
+// neither is held, holds). Every valid slot gets the cap's frame time (ms_want: MS_MARGIN less at 60, so the host's present pacing sets the pace instead of CSFlipper
+// spinning past a vsync). The table is a constant the game never writes, so what it held at the find is the game's own, put back when the cap goes to 0 (or to one
+// below FS_FLIP_MIN_FPS) while the game runs. It must lie in main's read-only data: from the first 16 KB page past the text (the host maps text read+execute in 16 KB
+// pages) to the start of data
+#define FS_FLIP_MIN_FPS 30
+static struct { uint8_t *base; uint64_t table; uint32_t count, orig[32]; int nlog; } fs_flip;
+static void fs_flip_find(const module_t *m) {
+    uint64_t t = m->fromsoft_flipper_table; uint32_t n = m->fromsoft_flipper_count;
+    if (!t || !n || n > 32 || (t & 3) || t < m->ro_off || t < ((m->text_end + 0x3FFFull) & ~0x3FFFull) || t > m->data_off || m->data_off - t < 4 * (uint64_t)n) {
+        if (t) LOG("[RED] main: FromSoftware CSFlipper frame-time table main+%#llx (%u slots) outside main's rodata: not written", (unsigned long long)t, n);
+        return;
+    }
+    if (!rd((uint64_t)(uintptr_t)(m->base + t), fs_flip.orig, 4 * (size_t)n)) return;
+    fs_flip.base = m->base; fs_flip.table = t; fs_flip.count = n;
+    float f0; memcpy(&f0, &fs_flip.orig[0], sizeof f0);
+    LOG("main: FromSoftware CSFlipper frame-time table at main+%#llx (%u slots, the first %.5f s)", (unsigned long long)t, n, f0);
+}
+static void fs_flip_restore(const char *src);
+static void fs_flip_tick(int target, const char *src) {
+    if (target < FS_FLIP_MIN_FPS) { fs_flip_restore(src); return; }   // a frame at or past the game's largest step (holds offers no such cap): the game's own times, not the last cap's
+    float want = ms_want(target) * 1e-3f; uint32_t want_bits; memcpy(&want_bits, &want, sizeof want_bits);
+    int changed = 0; float first_old = 0;
+    for (uint32_t i = 0; i < fs_flip.count; i++) {
+        uint64_t a = (uint64_t)(uintptr_t)(fs_flip.base + fs_flip.table + 4 * (uint64_t)i); uint32_t cur; float f;
+        if (!rd(a, &cur, sizeof cur)) return;
+        memcpy(&f, &cur, sizeof f);
+        if (cur == want_bits || !(f >= 1.0f / 120 && f <= 0.1f)) continue;   // already set, or not a frame time
+        uint32_t *p = (uint32_t *)(uintptr_t)a; dm_guest_write_prepare(p, sizeof *p); __atomic_store_n(p, want_bits, __ATOMIC_RELAXED);
+        if (!changed) first_old = f;
+        changed++;
+    }
+    if (changed && fs_flip.nlog < 8) { fs_flip.nlog++; LOG("main: FromSoftware CSFlipper frame time (%d slots, e.g. %.5f s) → %.5f s (%d fps; %s)", changed, first_old, want, target, src); }
+}
+static void fs_flip_restore(const char *src) {
+    int changed = 0;
+    for (uint32_t i = 0; i < fs_flip.count; i++) {
+        uint64_t a = (uint64_t)(uintptr_t)(fs_flip.base + fs_flip.table + 4 * (uint64_t)i); uint32_t cur;
+        if (!rd(a, &cur, sizeof cur)) return;
+        if (cur == fs_flip.orig[i]) continue;
+        uint32_t *p = (uint32_t *)(uintptr_t)a; dm_guest_write_prepare(p, sizeof *p); __atomic_store_n(p, fs_flip.orig[i], __ATOMIC_RELAXED); changed++;
+    }
+    if (changed) LOG("main: FromSoftware CSFlipper frame times back to the game's own (%d slots; %s)", changed, src);
+    fs_flip.nlog = 0;
+}
 // The running main's engine limiters, found once: by the first present (dm_fps_lock_tick) or by the graphics layer's present cap, which may ask first (dm_fps_lock_engine, from the acquire)
 #define NROWS (NLOCKS + 8 + NSTEPS + NVMODE)   // target, Monolith, four Unreal rows, Unity targetFrameRate, Frostbite frame regulator, the steps rows, the mode pair rows
 static lock_t ue[4], target_lock, monolith_lock, unity_tfr, fb_reg_lock, steps[NSTEPS > 0 ? NSTEPS : 1], vmodes[NVMODE > 0 ? NVMODE : 1]; static const lock_t *rows[NROWS]; static int nrow, nier, ue_missing; static uint8_t *base; static uint32_t display;
@@ -517,6 +565,7 @@ static void lock_find(void) {
             monolith_lock = (lock_t){ "", "Monolith frame interval", 0, (uint32_t)g_mod[i].monolith_interval, VSYNCS_DEFAULT2_I32, 1, 0 };
             rows[nrow++] = &monolith_lock; base = g_mod[i].base;
         }
+        if (g_mod[i].fromsoft_flipper_table) fs_flip_find(&g_mod[i]);
         if (g_mod[i].unity_target_fps) {   // unless a build row writes the same field
             int dup = 0; for (int r = 0; r < nrow; r++) dup |= !rows[r]->ptr_off && rows[r]->field == (uint32_t)g_mod[i].unity_target_fps;
             unity_tfr = (lock_t){ "", "Unity Application.targetFrameRate", 0, (uint32_t)g_mod[i].unity_target_fps, FPS_I32, 1, 0 };
@@ -557,8 +606,8 @@ static void lock_find(void) {
 // Without one, and without a frame step state page, nothing makes the game follow the cap, so the graphics layer keeps the game's own present interval (hle_nvn.c fps_present_cap):
 // presenting at a cap the game does not step by runs a fixed-step game fast or slow (Tears of the Kingdom 1.4.2 at 2x with DM_FPS_TARGET=60)
 // A floor or a step count does not fix the rate on its own terms: the game still sets its present interval (at or above the floor; the step count, which at a cap below 60 is the cap's)
-static int floor_only(void) { for (int r = 0; r < nrow; r++) if (!follows_game(rows[r]->kind)) return 0; return (nrow > 0 || half_find()) && !nier && !fb.n && !uq.base && !sk.n; }
-int dm_fps_lock_engine(void) { pthread_once(&g_found, lock_find); return (nrow || nier || fb.n || uq.base || sk.n || half_find()) && !floor_only(); }
+static int floor_only(void) { for (int r = 0; r < nrow; r++) if (!follows_game(rows[r]->kind)) return 0; return (nrow > 0 || half_find()) && !nier && !fb.n && !uq.base && !sk.n && !fs_flip.base; }
+int dm_fps_lock_engine(void) { pthread_once(&g_found, lock_find); return (nrow || nier || fb.n || uq.base || sk.n || fs_flip.base || half_find()) && !floor_only(); }
 int dm_fps_lock_floor(void) { pthread_once(&g_found, lock_find); for (int r = 0; r < nrow; r++) if (follows_game(rows[r]->kind)) return 1; return half_find() != NULL; }   // the game picks its interval at or above a floor the host writes, or by the step count it writes
 static int steps_row(void) { pthread_once(&g_found, lock_find); for (int r = 0; r < nrow; r++) if (rows[r]->kind == STEPS_I32) return 1; return 0; }
 static int vmode_row(void) { pthread_once(&g_found, lock_find); for (int r = 0; r < nrow; r++) if (rows[r]->kind == VMODE_I32) return 1; return 0; }
@@ -610,7 +659,7 @@ static int row_holds(const lock_t *L, int t) {
     return !mx || 60 / t <= mx;
 }
 static int holds(int t) {
-    int ok = ((nier || uq.base) && 60 % t == 0 && 60 / t <= 4) || fb.n || half_holds(t) || (sk.n && (t == 20 || t == 30 || t == 60));   // Shin'en's frame skip: whole vsyncs the debt holds
+    int ok = ((nier || uq.base) && 60 % t == 0 && 60 / t <= 4) || fb.n || (fs_flip.base && t >= FS_FLIP_MIN_FPS) || half_holds(t) || (sk.n && (t == 20 || t == 30 || t == 60));   // Shin'en's frame skip: whole vsyncs the debt holds
     for (int r = 0; r < nrow && !ok; r++) ok = row_holds(rows[r], t);
     return ok;
 }
@@ -982,8 +1031,33 @@ static void vmode_tick(const lock_t *L, int r, int target, const char *src) {
     }
 }
 
+// A structurally verified waiter already consumes a new vblank stamp before its elapsed-time check.
+static void unity_native_vblank(void) {
+    if (!g_nmod || !g_mod[0].unity_nvn_count || !g_mod[0].unity_nvn_period) return;
+    const module_t *m = &g_mod[0];
+    uint32_t count, bits;
+    uint64_t a = (uint64_t)(uintptr_t)m->base;
+    if (!rd(a + m->unity_nvn_count, &count, sizeof count) || count != 1 ||
+        !rd(a + m->unity_nvn_period, &bits, sizeof bits)) return;
+    static uint32_t restored;
+    unsigned *period = (unsigned *)(uintptr_t)(a + m->unity_nvn_period);
+    unsigned wanted = 0;
+    if (dm_fps_target()) {
+        if (bits || !restored) return;
+        wanted = restored;
+    } else {
+        float seconds;
+        memcpy(&seconds, &bits, sizeof seconds);
+        if (!(seconds >= 1.0f / 120 && seconds <= 0.1f)) return;
+    }
+    dm_guest_write_prepare(period, sizeof *period);
+    if (__atomic_compare_exchange_n(period, &bits, wanted, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED))
+        restored = wanted ? 0 : bits;
+}
+
 void dm_fps_lock_tick(void) {
     fps_limit_wait();
+    unity_native_vblank();
     atomic_fetch_add_explicit(&g_presents, 1, memory_order_relaxed);   // sead_rate's frame count
     dynamic_resolution_tick();   // separate from the FPS cap
     half_tick();   // before the rows: its module may not be main, and it needs none of them
@@ -992,10 +1066,10 @@ void dm_fps_lock_tick(void) {
     if (state == -1) return;
     if (state == -2) {
         pthread_once(&g_found, lock_find);
-        if (!nrow && !nier && !fb.n && !uq.base && !sk.n && !ue_missing) { state = -1; return; }
+        if (!nrow && !nier && !fb.n && !uq.base && !sk.n && !fs_flip.base && !ue_missing) { state = -1; return; }
         int t = dm_fps_target();
         if (t && ue_missing) LOG("[RED] main: Unreal %s not found by the rewriter (ue_cvar.py NAMES; game profile ue_fps_cvar): the game's own frame limit stays", DM_GAME_UE_FPS_CVAR);
-        if (!nrow && !nier && !fb.n && !uq.base && !sk.n) { state = -1; return; }
+        if (!nrow && !nier && !fb.n && !uq.base && !sk.n && !fs_flip.base) { state = -1; return; }
         state = 0;
     }
     int g = dm_fps_target_gen();
@@ -1003,8 +1077,9 @@ void dm_fps_lock_tick(void) {
         int first = gen < 0, t = dm_fps_target(); gen = g; src = g_target_src;
         if (!t) {
             if (first) { for (int r = 0; r < nrow; r++) LOG("main: %s left as the game sets it (%s)", rows[r]->what, src); if (nier) LOG("main: NieR frame interval left as the game sets it (%s)", src);
-                         if (fb.n) LOG("main: Frostbite simulation rate left as the game sets it (%s)", src); if (uq.base) LOG("main: Unity vSyncCount left as the game sets it (%s)", src); }
-            else if (uq.base) unity_vsync_restore(src);
+                         if (fb.n) LOG("main: Frostbite simulation rate left as the game sets it (%s)", src); if (uq.base) LOG("main: Unity vSyncCount left as the game sets it (%s)", src);
+                         if (fs_flip.base) LOG("main: FromSoftware CSFlipper frame time left as the game sets it (%s)", src); }
+            else { if (uq.base) unity_vsync_restore(src); if (fs_flip.base) fs_flip_restore(src); }
             if (!first) for (int r = 0; r < nrow; r++) {   // back to the game's own: the values the game had before the host wrote them (NieR and Frostbite keep the last cap until the game sets them again)
                 uint64_t obj = row_obj(rows[r]); if (!obj) continue;
                 if (rows[r]->kind == EXTRA_VSYNCS_U8) {   // the two bytes the game had (least 0, most 1 in play)
@@ -1022,7 +1097,7 @@ void dm_fps_lock_tick(void) {
         }
         else for (int r = 0; r < nrow; r++) if (!rate_ok(rows[r]->kind, t) && rows[r]->kind != STEPS_I32) LOG("main: %s cannot hold %d fps (whole vsyncs only): left as the game sets it (%s)", rows[r]->what, t, src);
         target = t; start_cap = first && t;
-        if (!first) for (int r = 0; r < NROWS; r++) nlog[r] = over[r] = 0;
+        if (!first) { for (int r = 0; r < NROWS; r++) nlog[r] = over[r] = 0; fs_flip.nlog = 0; }
     }
     for (int r = 0; r < nrow; r++) if (rows[r]->kind == STEPS_I32) steps_tick(rows[r], r, target, src);   // every frame: the frame limit counts too, without a cap
     if (sk.n) sk_tick(target, src);   // every frame: the frame limit counts too, and with no cap it gives the game its own type back
@@ -1069,6 +1144,7 @@ void dm_fps_lock_tick(void) {
         }
     }
     if (fb.n) fb_tick(target, src);
+    if (fs_flip.base) fs_flip_tick(target, src);   // a frame time: any cap (the game steps by the time that passed)
     if (uq.base && 60 % target == 0 && 60 / target <= 4) unity_vsync_tick(target, src);   // a count of whole vsyncs: 40 and 45 leave it (targetFrameRate, where found, takes them)
     for (int r = 0; r < nrow; r++) {
         const lock_t *L = rows[r]; if (!rate_ok(L->kind, target) || L->kind == STEPS_I32 || L->kind == VMODE_I32) continue;   // step counts: steps_tick; mode pairs: vmode_tick

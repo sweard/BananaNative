@@ -282,6 +282,10 @@
     <string name="game_for_this_game_only_default">For this game only. Default follows Settings.</string>
     <string name="game_frame_generation_lossless_scaling_yo">Frame generation (Lossless Scaling, your own Lossless.dll)</string>
     <string name="game_frame_generation_lsfg">Frame generation (LSFG)</string>
+    <string name="game_fg_native">Native FG</string>
+    <string name="game_fg_lsfg">LSFG</string>
+    <string name="game_fg_native_help">Built-in frame generation for games that provide motion vectors and depth, for high image quality. Games without support still use LSFG.</string>
+    <string name="game_fg_native_help_no_lsfg">Built-in frame generation for games that provide motion vectors and depth, for high image quality. Games without support have no frame generation: this build has no LSFG.</string>
     <string name="game_frames_per_game_frame">Frames per game frame</string>
     <string name="game_full">" (full)"</string>
     <string name="game_full_game_speed">Full game speed</string>
@@ -657,6 +661,7 @@
     <string name="game_menu_gpu_driver">GPU driver: %1$s</string>
     <string name="game_menu_system_driver">System</string>
     <string name="game_n_fps">%1$d fps</string>
+    <string name="game_default_n_fps">Default, %1$d fps</string>
     <string name="game_size_percent">Size %1$d %%</string>
     <string name="game_button_mapping_applies">Button mapping: %1$s, applies at the next start</string>
     <string name="game_whole_frames">This game moves in whole frames: %1$d fps runs at %2$d fps, at full game speed.</string>
@@ -746,6 +751,13 @@
     <string name="game_controller_colon">Controller: %1$s</string>
     <string name="game_switch_button">Switch %1$s</string>
     <string name="game_press_button_for_switch">Press the controller button for Switch %1$s.</string>
+    <string name="game_mapping_all_controllers">All controllers (default)</string>
+    <string name="game_mapping_pick_controller">Choose which mapping to change:</string>
+    <string name="game_mapping_for_controller">Mapping for %1$s only. Unchanged buttons follow Switch positions.</string>
+    <string name="game_mapping_presets">Quick layouts:</string>
+    <string name="game_preset_switch">Switch (B/A, Y/X)</string>
+    <string name="game_preset_xbox">Xbox (A/B, X/Y)</string>
+    <string name="game_preset_xbox_ab">Xbox A/B</string>
     <string name="prepare_has_this_apps_library">It has this app\'s shader library (%1$s): ready to play.</string>
 
     <!-- labels of the pickers (arrays; the English constants in the code stay for tests and logs) -->
@@ -872,6 +884,7 @@
     <string name="game_applies_from_the_next_frame">Applies from the next frame, kept for this game (the same setting as Game settings › Upscaler).</string>
     <string name="game_applies_from_the_next_frame_2">Applies from the next frame, kept for this game (the same setting as Game settings › Screen scaling).</string>
     <string name="game_applies_at_the_next_start">Applies at the next start (this run takes no live changes: DM_CTL is off).</string>
+    <string name="game_restart_for_fg_stability">Restart the game for the best frame generation stability.</string>
     <string name="game_applies_at_once_kept_for">Applies at once, kept for this game (the same setting as Game settings › Advanced).</string>
     <string name="game_shaders_the_game_lacks_are_3">Shaders the game lacks are built as it runs. The switch is under the game page › Advanced › Shaders while playing (on by default; a change applies at the next start).</string>
     <string name="game_the_game_runs_on_behind">The game runs on behind this panel; every change applies now and is kept, except those marked for the next start.</string>
@@ -1097,6 +1110,8 @@
     <string name="game_phone_540p_960x540">Phone 540p (960x540)</string>
     <string name="game_phone_720p_1280x720">Phone 720p (1280x720)</string>
     <string name="game_phone_900p_1600x900">Phone 900p (1600x900)</string>
+    <string name="game_scene_window">%1$s · 3D %2$s, frame %3$s</string>
+    <string name="game_scene_window_own">%1$s · 3D %2$s, frame %3$s (the game\'s own)</string>
     <string name="game_phone_1080p_1920x1080">Phone 1080p (1920x1080)</string>
     <string name="game_phone_1440p_2560x1440">Phone 1440p (2560x1440)</string>
     <string name="game_original_the_game_s_own">Original (the game\'s own size)</string>
@@ -1612,4 +1627,19 @@
     <string name="vela_fg">Vela NPU 2× (%1$s)</string>
     <string name="vela_fg_experimental">Vela NPU 2× (%1$s, experimental)</string>
     <string name="vela_sr">FSR 4 (NPU)</string>
+    <string name="game_res_up_to">Up to %1$s (dynamic)</string>
+    <string name="game_res_up_to_own">Up to %1$s (dynamic, the game\'s own)</string>
+    <string name="game_res_draws_here">%1$s · draws %2$s here</string>
+    <string name="render_res_custom_setup">Custom setup</string>
+    <string name="game_res_not_live">Game resolution: this host cannot change it live; it applies at the next start</string>
+    <string name="render_res_window_not_live">Resolution: this host cannot change the window live; it applies at the next start</string>
+    <string name="render_res_not_live">Resolution: this host cannot change it live; it applies at the next start</string>
+    <string name="res_preset_note">Window and 3D picture together; lower is faster and softer. In a running game the window changes at once, the 3D picture the next time the game starts.</string>
+    <string name="res_preset_recommended">%1$s (recommended)</string>
+    <string name="res_preset_game_own">%1$s (the game\'s own)</string>
+    <string name="res_preset_about">about %1$s</string>
+    <string name="res_preset_window_own">the game\'s own</string>
+    <string name="res_preset_scene_own">the game\'s own dynamic resolution</string>
+    <string name="res_preset_scene_floor">dynamic, at least %1$s</string>
+    <string name="res_preset_detail">window %1$s · 3D %2$s</string>
 </resources>

@@ -194,7 +194,9 @@ static void pend_set(rset_t s, const char *src) {
 
 // The launcher's in-game panel (Native.renderSet): the output height (0 original), the render scale and the graphics quality (1 quality, 0 performance) the player picked; -1
 // keeps one as it is. Values the row does not take are ignored (one [RED] line). Ignored without a render_cfg row
+__attribute__((weak)) int dm_window_table_opmode(void) { return -1; }   // loader.c (window_table): its three settings are start-only
 __attribute__((visibility("default"))) void nxhost_render_set(int outh, int pct, int quality) {
+    if (!dm_render_active() && dm_window_table_opmode() >= 0) { LOG("[res] the in-game panel's render setting (%d, %d, %d): start-only for this game's window_table row; the next start takes it", outh, pct, quality); return; }
     if (!dm_render_active()) { LOG("[RED] [res] the in-game panel's render setting: the profile has no render_cfg row for this main build; ignored"); return; }
     pthread_mutex_lock(&g_rl);
     rset_t s = g_pend;

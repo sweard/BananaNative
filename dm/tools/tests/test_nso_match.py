@@ -85,6 +85,14 @@ class Matching(unittest.TestCase):
         self.original = image({0x100: caller(0x100, 0x500), 0x500: [0xd2800020, RET]})
         self.rule = Image(self.original, 0x2000).recipe(0x108, 'e00317aa', 'e0124091', 'heap')
 
+    def test_sdk_wide_rules_apply_to_nnsdk_in_subsdk(self):
+        from nso_match import sdk_rule_module
+        for marker in (b'NintendoSdk_nnSdk-Generic_20_5_7', b'NintendoSDK_nnSdk-18_3_0'):
+            self.assertEqual(sdk_rule_module('subsdk0', marker), 'sdk')
+            self.assertEqual(sdk_rule_module('main', marker), 'main')
+        self.assertEqual(sdk_rule_module('subsdk1', b'NintendoSDK_movie-20_5_7'), 'subsdk1')
+        self.assertEqual(sdk_rule_module('sdk', b''), 'sdk')
+
     def test_relocated_function_callee_and_data_addresses(self):
         new = image({0x800: caller(0x800, 0x1200, 0x2980), 0x1200: [0xd2800020, RET]})
         before = bytes(new)

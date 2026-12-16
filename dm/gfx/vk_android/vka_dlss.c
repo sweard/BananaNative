@@ -17,11 +17,17 @@
 #include <stddef.h>
 #include "vka.h"
 #include "vka_dlss_fsr.h"
+#include "vka_updepth.h"
 #include "gsr2/vka_gsr2_spv.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
+static const uint32_t vka_gsr2_convert[] =
+#include "gsr2_convert_words.h"
+;
+
+enum { DLSS_F_MV_LOWRES = 1 << 1 };
 enum { P_PREP, P_EASU, P_RCAS, P_GCONV, P_GACT, P_GUP, P_COPY, NPIPE };
 typedef struct { VkImage img; VkDeviceMemory mem; VkImageView view; uint32_t w, h; } wimg;
 // GSR2's tunes: motion -> current weight, motion -> box shrink, history weight scale, 3-pass box tolerance, the motion ramp (lo, hi; hi <= lo = off), history
@@ -128,6 +134,12 @@ static VkImageView src_view(vka_img *im, uint32_t lv, VkImageAspectFlags asp, Vk
     if (im->samples > 1 || !(im->usage & VK_IMAGE_USAGE_SAMPLED_BIT)) return VK_NULL_HANDLE;
     return vka_view(im, fmt ? fmt : im->f.view ? im->f.view : im->f.vk, VK_IMAGE_VIEW_TYPE_2D, asp, lv, 1, 0, 1, NULL);
 }
+static int sampled_rect_fits(const vka_img *im, uint32_t level, int x, int y, int w, int h) {
+    uint32_t width = im->w >> level, height = im->h >> level;
+    return x >= 0 && y >= 0 && w > 0 && h > 0
+        && (uint64_t)x + (uint32_t)w <= (width ? width : 1)
+        && (uint64_t)y + (uint32_t)h <= (height ? height : 1);
+}
 static int blit_dst_ok(vka_img *d) {
     if (D.blit_fmt != d->f.vk) {
         VkFormatProperties fp; vk.vkGetPhysicalDeviceFormatProperties(V.pd, d->f.vk, &fp); D.blit_fmt = d->f.vk; D.blit_ok = (fp.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT) != 0;
@@ -177,9 +189,16 @@ int vka_dlss_run(VkCommandBuffer cb, const p_dlss *o, int mode, vka_img *s, uint
         uint32_t dlv = 0, mlv = 0;
         VkImageView dv = di && (di->aspect & VK_IMAGE_ASPECT_DEPTH_BIT) && vka_img_lv(di, &dlv) ? src_view(di, dlv, VK_IMAGE_ASPECT_DEPTH_BIT, 0) : VK_NULL_HANDLE;
         VkImageView mv = mi && (mi->aspect & VK_IMAGE_ASPECT_COLOR_BIT) && vka_img_lv(mi, &mlv) ? src_view(mi, mlv, VK_IMAGE_ASPECT_COLOR_BIT, 0) : VK_NULL_HANDLE;
-        if (!dv || !mv) { VRED_ONCE("DLSS stand-in: GSR2 without a sampled depth (%s) or motion (%s) image: FSR 1 instead", dv ? "ok" : "none", mv ? "ok" : "none"); mode = 2; }
-        else {
-            if (o->base[DLSS_DEPTH][0] || o->base[DLSS_DEPTH][1] || o->base[DLSS_MOTION][0] || o->base[DLSS_MOTION][1]) VRED_ONCE("DLSS stand-in: depth / motion rectangles away from the origin: read from the origin");
+        int mx = o->base[DLSS_MOTION][0], my = o->base[DLSS_MOTION][1];
+        int zx = o->base[DLSS_DEPTH][0], zy = o->base[DLSS_DEPTH][1];
+        int output_motion = mv && !(o->flags & DLSS_F_MV_LOWRES) && (ow > iw || oh > ih)
+                         && sampled_rect_fits(mi, mlv, mx, my, ow, oh);
+        int motion_w = output_motion ? ow : iw, motion_h = output_motion ? oh : ih;
+        if (!dv || !sampled_rect_fits(di, dlv, zx, zy, iw, ih)
+            || !mv || !sampled_rect_fits(mi, mlv, mx, my, motion_w, motion_h)) {
+            VRED_ONCE("DLSS stand-in: GSR2 without a valid depth or motion rectangle: FSR 1 instead");
+            mode = 2;
+        } else {
             int f = 0, g;
             if (!(g = wimg_get(cb, &D.ycc, iw, ih)) || !(g = wimg_get(cb, &D.mdc, iw, ih))) return 0;
             for (int k = 0; k < 2; k++) {
@@ -206,10 +225,15 @@ int vka_dlss_run(VkCommandBuffer cb, const p_dlss *o, int mode, vka_img *s, uint
                 VLOG("DLSS stand-in: GSR2 3-pass, tune %s (clarity %d; motw %.2f boxmotw %.2f bsmov %.2f hscale %.2f boxtol %.2f ramp %.0f..%.0f hcr %.0f sfcap %.0f vrej %.2f/%.2f/%.2f mvnear %.0f), RCAS %.0f, "
                      "signs: motion %+.0f, jitter x %+.0f y %+.0f; Kfov %.2f, min lerp %.2f, hmin %.2f",
                      T.name, cl, T.motw, T.boxmotw, T.bsmov, T.hscale, T.boxtol3, T.mlo, T.mhi, T.hcr, T.sfcap, T.vrej, T.vlo, T.vk, T.mvnear, sharp * 100, sg, jsx, jsy, kfov, minlerp, hmin); }
-            float mvs[2] = {(o->mv[0] ? o->mv[0] : 1.0f) / (float)iw * sg, (o->mv[1] ? o->mv[1] : 1.0f) / (float)ih * sg};
+            float mvs[2] = {(o->mv[0] ? o->mv[0] : 1.0f) / (float)motion_w * sg,
+                            (o->mv[1] ? o->mv[1] : 1.0f) / (float)motion_h * sg};
             float rst = (o->reset || f) ? 1.0f : 0.0f;
-            struct { float rs[2], rr[2], mvs[2], kfov, reset; int32_t cbase[2]; float vrej, vlo, vk, pad[19]; } pc3 = {{(float)iw, (float)ih}, {1.0f / iw, 1.0f / ih}, {mvs[0], mvs[1]}, kfov, rst, {sx, sy},
-                T.vrej, T.vlo, T.vk, {0}};
+            struct { float rs[2], rr[2], mvs[2], kfov, reset; int32_t cbase[2]; float vrej, vlo, vk; int32_t pad, mvbase[2], mvsize[2], depth_base[2], depth_forward, unused[11]; } pc3 = {
+                {(float)iw, (float)ih}, {1.0f / iw, 1.0f / ih}, {mvs[0], mvs[1]}, kfov, rst, {sx, sy},
+                T.vrej, T.vlo, T.vk, 0, {mx, my}, {motion_w, motion_h}, {zx, zy}, upd_forward(o->flags), {0}};
+            _Static_assert(offsetof(__typeof__(pc3), mvbase) == 56 && offsetof(__typeof__(pc3), mvsize) == 64
+                        && offsetof(__typeof__(pc3), depth_base) == 72 && offsetof(__typeof__(pc3), depth_forward) == 80,
+                           "gsr2_convert.comp rectangle push constants");
             int m = D.m ^ 1;
             { VkImageView in[4] = {dv, cv, mv, dv}; VkSampler sm[4] = {D.ns, D.ns, D.ns, D.ns}; dpass(cb, P_GCONV, in, sm, D.ycc.view, D.mda[m].view, &pc3, iw, ih); }
             { VkImageView in[4] = {D.luma[m ^ 1].view, D.mda[m].view, D.ycc.view, D.mda[m ^ 1].view}; VkSampler sm[4] = {D.ns, D.ns, D.ns, D.ns}; dpass(cb, P_GACT, in, sm, D.mdc.view, D.luma[m].view, &pc3, iw, ih); }

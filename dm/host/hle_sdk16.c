@@ -729,6 +729,17 @@ static int vsync_tick(vsync_event_t *v) {   // 0: the event is gone and this thr
     return 0;
 }
 __attribute__((weak)) int mtl_link_wait_vsync(uint64_t *seen, uint64_t timeout_ns) { (void)seen; (void)timeout_ns; return 0; }   // nvn_mtl.m
+static void vsync_sleep_until(uint64_t deadline) {
+    for (unsigned attempt = 0; attempt < 16; ++attempt) {
+        uint64_t now = now_ns();
+        if (now >= deadline) break;
+        uint64_t left = deadline - now;
+        uint64_t sleep = left < 100000 ? left : left - left / 4;
+        struct timespec delay = {(time_t)(sleep / 1000000000ull), (long)(sleep % 1000000000ull)};
+        nanosleep(&delay, NULL);
+    }
+}
+
 static void *vsync_thread(void *arg) {
     vsync_event_t *v = arg;
     dm_host_helper_qos(PLAT_QOS_USER_INTERACTIVE);   // the game paces frames on this event
@@ -736,9 +747,10 @@ static void *vsync_thread(void *arg) {
     uint64_t period = (uint64_t)(1e9 / hz), next = now_ns() + period, seen = 0;
     for (;;) {
         if (!e && mtl_link_wait_vsync(&seen, 2 * period)) { if (!vsync_tick(v)) break; next = now_ns() + period; continue; }
-        uint64_t t = now_ns(); if (next > t) { struct timespec ts = {(time_t)((next - t) / 1000000000ull), (long)((next - t) % 1000000000ull)}; nanosleep(&ts, NULL); }
+        vsync_sleep_until(next);
         if (!vsync_tick(v)) break;
-        next += period; if (now_ns() > next + 4 * period) next = now_ns() + period;   // do not try to catch up when far behind
+        next += period;
+        uint64_t after = now_ns(); if (after >= next) next = after + period;   // no catch-up vblanks after a stall
     }
     free(v); return NULL;
 }

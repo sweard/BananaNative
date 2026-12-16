@@ -43,7 +43,7 @@
 #        uepak.py finish <work dir> <out dir>                           after the host has run the job: the archives with every shader decoded
 #        uepak.py decode <RomFS> <main NSO> <out dir>                   job and finish in one, without a host (pack_android.py): exit 0 with the archives in <out dir> (or nothing to do), exit 3 when
 #                                                                       the shaders need the game's Oodle (the NSP script's decode_ue_shaders on the Mac)
-import ctypes, json, os, re, struct, sys
+import ctypes, json, os, posixpath, re, struct, sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '../../tools'))
 from romfs import os, open, ArchiveReader, archive_reader, unpack_from
 import io
@@ -206,15 +206,19 @@ class OodleHost:
         try:
             self.p.stdin.write(struct.pack('<QQ', len(comp), n)); self.p.stdin.write(comp); self.p.stdin.flush()
             got = struct.unpack('<Q', self.p.stdout.read(8))[0]
-        except (BrokenPipeError, struct.error): got = None
-        if got != n:
-            self.err.seek(0)
-            raise ValueError(f'the game\'s Oodle in the Mac host failed on a {len(comp)} → {n} byte stream; ---- host output ----\n' + self.err.read().decode(errors='replace')[-3000:])
-        self.n += 1
-        return self.p.stdout.read(n)
+            if got == n:
+                decoded = self.p.stdout.read(n)
+                if len(decoded) == n:
+                    self.n += 1
+                    return decoded
+        except (OSError, struct.error):
+            pass   # Windows UCRT can report EINVAL on a closed pipe
+        self.err.seek(0)
+        raise ValueError(f'the game\'s Oodle in the Mac host failed on a {len(comp)} → {n} byte stream; ---- host output ----\n' + self.err.read().decode(errors='replace')[-3000:])
     def close(self):
         if self.p.poll() is None:
-            self.p.stdin.close()
+            try: self.p.stdin.close()
+            except OSError: pass
             try: self.p.wait(10)
             except Exception: self.p.kill()
 
@@ -555,7 +559,7 @@ class Toc:
             if sib != none: todo.append((sib, at))
             if child != none: todo.append((child, here))
             while f != none: nm, f, chunk = files[f]; out[chunk] = here + strs[nm]
-        return {c: re.sub(r'^(\.\./)+', '', os.path.normpath(mount + v)) for c, v in out.items()}
+        return {c: re.sub(r'^(\.\./)+', '', posixpath.normpath(mount + v)) for c, v in out.items()}
     def ucas(self, part):
         if part not in self.files: self.files[part] = open(self.path[:-5] + ('.ucas' if not part else f'_s{part}.ucas'), 'rb')
         return self.files[part]
@@ -885,6 +889,34 @@ def sage_record(s):
     c = k - 4 - ncode
     if c < 4 or struct.unpack_from('<I', s, c - 4)[0] != ncode or k + nctl > len(s): return None
     return bytes(s[:c - 4]).rstrip(b'\0').rsplit(b'\0', 1)[-1].decode('latin1'), s[k:k + nctl], s[c:c + ncode]
+
+LSLG_RT_FREQUENCY = {b'S3': 6, b'S2': 7, b'S1': 8}
+
+def lslg_rt_records(s):
+    """Read the sequential code areas and control sections in an Unreal LSLG ray shader.
+
+    A hit group can contain two modules. Each RT control section ends with 16 bytes after its metadata.
+    """
+    first = s.find(CTL_NVN2)
+    if first < 8: return None
+    end = first + struct.unpack_from('<I', s, first - 4)[0]
+    if end > len(s): return None
+    controls, pos = [], first
+    while pos < end:
+        if end - pos < 0x68 or s[pos:pos + 8] != CTL_NVN2 or s[pos + 0x56] != 8: return None
+        nmeta, pmeta, ncode = struct.unpack_from('<III', s, pos + 0x5c)
+        limit = pos + pmeta + nmeta + 16
+        if pmeta < 0x68 or not nmeta or not ncode or limit > end: return None
+        controls.append((s[pos:limit], ncode))
+        pos = limit
+    total = sum(n for _, n in controls)
+    pos = first - 4 - total
+    if not controls or pos < 4 or struct.unpack_from('<I', s, pos - 4)[0] != total: return None
+    records = []
+    for ctl, ncode in controls:
+        records.append((ctl, s[pos:pos + ncode]))
+        pos += ncode
+    return records
 
 OODLE_BLOCK = re.compile(b'\x8c[\x06\x0a\x0b\x0c]')   # the first bytes of a stream: Kraken, Mermaid, Selkie, Leviathan
 def shader_map_entries(d, proved=None):

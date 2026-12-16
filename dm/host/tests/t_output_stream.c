@@ -11,6 +11,7 @@ void objmap_put(const void *k, void *v) { for (int i = 0; i < 8; i++) if (!om[i]
 void *objmap_del(const void *k) { for (int i = 0; i < 8; i++) if (om[i].k == k) { om[i].k = 0; return om[i].v; } return NULL; }
 static _Atomic int g_sig;
 void hle_signal_system_event(void *g) { (void)g; atomic_fetch_add_explicit(&g_sig, 1, memory_order_seq_cst); }
+int hle_signal_bound_system_event(void *g) { hle_signal_system_event(g); return 1; }
 void hle_bind_system_event(void *g, int autoclear) { (void)g; (void)autoclear; }
 module_t *module_of(const void *p) { (void)p; return NULL; }
 int dm_guest_as_contains(uintptr_t a) { (void)a; return 0; }
@@ -25,6 +26,12 @@ int main(void) {
     if (h_os_State(stream) != OS_NONE) FAIL("state of a stream never opened");
     int32_t fmt[3] = {OS_FLOAT, 2, 48000};
     if (h_os_Open(stream, ev, NULL, 0, name, fmt, CAP, CAP - FRAMES, 0)) FAIL("open");
+    const os_format *open_format = h_os_Format(stream);
+    if (open_format->format != fmt[0] || open_format->channels != fmt[1] || open_format->rate != RATE) FAIL("open format");
+    uint8_t polling[64] = {0};
+    if (h_os_OpenPoll(polling, NULL, 0, name, fmt, CAP)) FAIL("open polling stream without flags");
+    if (h_os_State(polling) != OS_STOPPED || h_os_Free(polling) != CAP) FAIL("polling stream is not ready");
+    h_os_Close(polling);
     if (h_os_State(stream) != OS_STOPPED || h_os_Free(stream) != CAP) FAIL("after open: state %d, free %d", h_os_State(stream), h_os_Free(stream));
     int32_t bad[3] = {OS_FLOAT, 2, 44100};
     char other[0x350] = {0};

@@ -132,10 +132,25 @@ LANGUAGE_CODES = ('ja', 'en-US', 'en-GB', 'fr', 'fr-CA', 'de', 'it', 'es', 'es-4
 
 # The motion-vector frame generator's per-game rows (Android, dm/gfx/vk_android/vka_fgprof.c; dm/games/README.md, the fg_* keys): one value a row.
 # fg_feature rows name the rules the game turns on (bits of DM_GAME_FG_FEATURES); fg_tune <name> <value> rows set a tuning value (DM_GAME_FG_TUNE_<NAME>), each with its range
-FG_FEATURES = ('uiflow', 'uigate', 'static', 'staticz', 'bothfar', 'dither', 'cut', 'uipick', 'uicons', 'uismall', 'uicap', 'uisplit')
+FG_FEATURES = ('uiflow', 'uigate', 'static', 'staticz', 'bothfar', 'dither', 'cut', 'uipick', 'uicons', 'uismall', 'uicap', 'uisplit', 'stfix', 'bothu', 'onespill')
 FG_TUNE = {'ratio': (0.0, 1.0, False), 'tol': (0.0, 255.0, False), 'edge': (1.0, 4.0, False), 'fill': (0, 6, True), 'soft': (0, 1, True), 'uisr': (1, 12, True),
            'uissupr': (1, 2, True), 'uisinteg': (0, 2, True), 'uispass': (1, 3, True),
            'uisguard': (0, 2, True), 'cut_res': (0.0, 255.0, False), 'cut_corr': (0.0, 1.0, False), 'cut_mv': (0.0, 4.0, False)}   # (low, high, integer); cut_mv: a fraction of the render width
+
+
+def twb_rows(g):
+    """tiled_wb_target <W>x<H> <NVN format> <texture flags> as game_profile.h lines (validated): the one texture signature whose GPU renders are written back by default
+    (vka_tex.c g_twb_tgt, DM_VK_TILED_WB_TARGET); without the row, no lines (nothing matched)"""
+    v = g.values('tiled_wb_target')
+    if not v: return []
+    use = f'{g.id}: tiled_wb_target: one row, <W>x<H> (at most 1280x720) <format> <texture flags> (hex, without LINEAR, SPARSE or LINEAR_RENDER_TARGET): {v}'
+    if len(v) > 1 or len(v[0]) != 3: sys.exit(use)
+    size, fmt, flags = v[0]
+    m = re.fullmatch(r'([1-9]\d{0,3})x([1-9]\d{0,3})', size)
+    if not m or int(m[1]) > 1280 or int(m[2]) > 720: sys.exit(use)
+    if not re.fullmatch(r'0x[0-9a-f]{1,4}', fmt) or int(fmt, 16) == 0 or not re.fullmatch(r'0x[0-9a-f]{1,4}', flags) or int(flags, 16) & 0x70: sys.exit(use)
+    return [f'#define DM_GAME_TWB_TARGET_W {int(m[1])}', f'#define DM_GAME_TWB_TARGET_H {int(m[2])}',
+            f'#define DM_GAME_TWB_TARGET_FORMAT {int(fmt, 16):#x}', f'#define DM_GAME_TWB_TARGET_FLAGS {int(flags, 16):#x}']
 
 
 def fg_rows(g):
@@ -164,9 +179,11 @@ def fg_rows(g):
         feat |= b
     if feat & 3 and not keys['fg_ui_pre']: sys.exit(f'{g.id}: fg_feature uiflow / uigate need the UI layer (fg_ui_pre and fg_ui_layer)')
     if feat & 2 and not feat & 1: sys.exit(f'{g.id}: fg_feature uigate is a rule of uiflow: add fg_feature uiflow')
-    if feat & 8 and not feat & 4: sys.exit(f'{g.id}: fg_feature staticz is a rule of static: add fg_feature static')
+    for i in (3, 12):
+        if feat & (1 << i) and not feat & 4: sys.exit(f'{g.id}: fg_feature {FG_FEATURES[i]} is a rule of static: add fg_feature static')
     for i in (7, 8, 9, 10, 11):
         if feat & (1 << i) and not feat & 2: sys.exit(f'{g.id}: fg_feature {FG_FEATURES[i]} is a rule of uigate: add fg_feature uigate')
+    if feat & (1 << 14) and not feat & (1 << 13): sys.exit(f'{g.id}: fg_feature onespill is a rule of bothu: add fg_feature bothu')
     L = [f'#define DM_GAME_FG_MV {int(mv == "on")}', f'#define DM_GAME_FG_UI_PRE 0x{keys["fg_ui_pre"] or "0"}ull', f'#define DM_GAME_FG_UI_LAYER 0x{keys["fg_ui_layer"] or "0"}ull',
          f'#define DM_GAME_FG_FEATURES {feat:#x}']
     seen = set()
@@ -180,6 +197,67 @@ def fg_rows(g):
         if not ok: sys.exit(f'{g.id}: fg_tune {r[0]} takes {"a whole number" if whole else "a number"} from {lo:g} to {hi:g}{" (0 or 2)" if r[0] == "uisinteg" else ""}: {r[1]!a}')
         L.append(f'#define DM_GAME_FG_TUNE_{r[0].upper()} {v!r}')   # the parsed value as a canonical C literal, never the row's text (08 is no C literal, 010 is octal 8); a double's repr reads back as the same double
     return L
+
+
+# ---- The render factor of a window_table row's r tokens (dm/host/docked_sr.h dsr_factor_pick, window_table.h wtab_factor_crop; Profile.java wtFactor): the same arithmetic
+# in all three, so a candidate game.py admits is one the loader and the launcher take ----
+WT_NUM = [10, 8, 8, 8, 6, 7, 6, 6, 5, 4]; WT_DEN = [12, 10, 11, 12, 10, 12, 11, 12, 11, 12]   # the game's NDSR ratios by docked index (docked_sr.h dsr_num / dsr_den)
+WT_LF = [1.3333333730697632, 1.2666666507720947, 1.1666666269302368, 1.0666667222976685, 1.0]   # the DRS level scales (main+0x14ed08c)
+def _f32(x):
+    import struct
+    return struct.unpack('<f', struct.pack('<f', x))[0]
+def _c4(n): return -(-n // 4) * 4
+def wt_level_sizes(c, f, lv):
+    import math
+    x = (c * f * 0.75 * WT_LF[lv], _f32(_f32(_f32(c * f) * 0.75) * WT_LF[lv]), _f32(c * _f32(_f32(f * 0.75) * WT_LF[lv])))
+    v = [_c4(g(y)) for y in x for g in (math.floor, lambda z: math.floor(z + 0.5), math.ceil)]
+    return min(v), max(v)
+def wt_factor_pick(cw, ch, tw, th, pct, ld):
+    import math
+    k0 = cw * 0.75 * WT_LF[0]; asp = ch / cw; lw, lh = (-(-tw // ld), -(-th // ld)) if ld > 0 else (0, 0)
+    for m in (1.0, 0.5, 0.25):
+        w0 = 4 * (tw * pct // 400)
+        for W in range(w0, w0 - 20, -4):
+            wlo, whi = W - 3 + m, W - m; best = None
+            for H in range(min(4 * (th // 4), _c4(math.ceil(whi * asp + 3))), int(wlo * asp) - 4, -4):
+                lo, hi = max(wlo, (H - 3 + m) / asp), min(whi, (H - m) / asp)
+                if lo <= hi: best = (H, lo, hi); break
+            if not best: continue
+            H, lo, hi = best; f = _f32(((lo + hi) / 2) / k0)
+            if wt_level_sizes(cw, f, 0) != (W, W) or wt_level_sizes(ch, f, 0) != (H, H): continue
+            if all(wt_level_sizes(cw, f, l)[1] <= tw and wt_level_sizes(ch, f, l)[1] <= th and wt_level_sizes(cw, f, l)[0] >= lw and wt_level_sizes(ch, f, l)[0] >= lh for l in range(5)):
+                return f, W, H
+    return None
+def wt_idx_crop(idx, tw, th, top_w, top_h, ld, n=0, d=0):   # window_table.h wtab_idx_crop, console, at the game's ratio (or n / d): the crop or None
+    n, d = (n, d) if n else (WT_NUM[idx], WT_DEN[idx])
+    if (tw * d) % n or (th * d) % n: return None
+    w, h = tw * d // n, th * d // n
+    if w > top_w or h > top_h or w % 2 or h % 2 or w // 3 <= 640 or h // 3 <= 360: return None
+    if -(-w * n // d) != tw or -(-h * n // d) != th: return None
+    if (idx == 7 and (2 * tw != w or 2 * th != h)) or (idx != 7 and (tw >= w or th >= h)): return None
+    for l in range(5):
+        rw, rh = int(w * (1.0 / 3.0) * 0.75 * WT_LF[l] + 0.5), int(h * (1.0 / 3.0) * 0.75 * WT_LF[l] + 0.5)
+        if ld > 0 and (rw < -(-tw // ld) or rh < -(-th // ld) or rw > tw or rh > th): return None
+    return w, h
+def wt_factor_check(g, top_w, top_h, heights, frows, ld, own):   # own: {slot: (idx, num, den)} of the offered q rows
+    """Every r token's candidate at every res height: where its factor would be admitted (a non-top crop with a pick), the same index at the game's 1/3 is a valid row (the refused
+    factor's fallback). Only the candidate a start takes is checked: the first in order whose crop is not the top entry and that has a pick. The display-matched height is
+    not known here; the loader and the launcher admit a candidate only with that fallback (wtab_factor_crop), so no height is listed"""
+    for slot, m in frows:
+        pct = int(m[2]) if m[2] else slot
+        for th in heights:   # the candidates in order, as the launcher walks them: the first with a non-top crop and a pick is the one a start takes
+            tw = th * 16 // 9
+            if slot in own:   # the slot's own row first, unless its crop is the top entry
+                c = wt_idx_crop(own[slot][0], tw, th, top_w, top_h, ld, own[slot][1], own[slot][2])
+                if c and (c[0] < top_w and c[1] < top_h): continue
+            for idx in (int(x) for x in m[1].split(',')):
+                n, d = WT_NUM[idx], WT_DEN[idx]
+                if (tw * d) % n or (th * d) % n: continue
+                w, h = tw * d // n, th * d // n
+                if w >= top_w or h >= top_h or not wt_factor_pick(w, h, tw, th, pct, ld): continue
+                if not wt_idx_crop(idx, tw, th, top_w, top_h, ld):
+                    sys.exit(f'{g.id}: window_table: r{slot}: docked index {idx} at {th}p takes the render factor but is no valid row at the game\'s own factor (no fallback)')
+                break
 
 
 def header(g):
@@ -257,6 +335,8 @@ def header_one(g):
     if mfb not in ('on', 'off'): sys.exit(f"{g.id}: mem_fileback must be on or off: {mfb}")
     pgb = g.get('pool_giveback', 'sync')   # Android: where a finalized pool's placed memory is given back (vka_mem.c mtl_pool_del; DM_VK_GIVEBACK_ASYNC overrides): sync on the game's thread, async on a worker
     if pgb not in ('sync', 'async'): sys.exit(f"{g.id}: pool_giveback must be sync or async: {pgb}")
+    acqw = g.get('acquire_wait', 'sync')   # where nvnWindowAcquireTexture's wait for its slot runs (hle_nvn.c acq_blocking; DM_NVN_ACQ_BLOCKING overrides): sync = the acquire sync's, as on the console (on Android the image comes back after the next present's rendering); acquire = in the acquire, the sync standing for the image's own present (the host before #642)
+    if acqw not in ('sync', 'acquire'): sys.exit(f"{g.id}: acquire_wait must be sync or acquire: {acqw}")
     utp = g.get('ue_texture_pool', '0')   # Unreal's r.Streaming.PoolSize in MB, raised to this on the Mac (hle_uecvar.c; DM_UE_TEXTURE_POOL overrides, and turns it on for iOS): 0 = the game's own pool
     if not utp.isdigit(): sys.exit(f"{g.id}: ue_texture_pool must be megabytes (0 = the game's own pool): {utp}")
     ufc = g.get('ue_fps_cvar', 't.MaxFPS')   # the Unreal console variable the host writes fps_target into (hle_fpslock.c; found by name by the rewriter, ue_cvar.py NAMES): a game's own frame limit its settings apply to t.MaxFPS
@@ -324,11 +404,15 @@ def header_one(g):
     if pcp and not (pcp.isdigit() and int(pcp) <= 100): sys.exit(f'{g.id}: place_coalesce_pct must be a percentage from 0 (joined always) to 100: {pcp}')
     lpp = g.get('low_ram_place_part_mb', '0')   # memory pools of at least this many MiB placed by parts (vka_mem.c part_min; the default elsewhere 1024, DM_VK_PLACE_PART_MB overrides)
     if not lpp.isdigit() or int(lpp) and not 16 <= int(lpp) <= 65536: sys.exit(f'{g.id}: low_ram_place_part_mb must be 0 (not set) or 16 to 65536 MiB: {lpp}')
+    ppm = g.get('place_part_mb', '0')   # Android, any device: memory pools of at least this many MiB placed by parts (vka_mem.c part_min; before low_ram_place_part_mb, DM_VK_PLACE_PART_MB overrides)
+    if not ppm.isdigit() or int(ppm) and not 16 <= int(ppm) <= 65536: sys.exit(f'{g.id}: place_part_mb must be 0 (not set) or 16 to 65536 MiB: {ppm}')
     lic = g.get('low_ram_img_cache_max_mb', '0')   # a ceiling on the texture cache's measured limit, MiB (vka_tex.c img_limit_update; DM_VK_IMG_LIMIT_MB replaces both)
     if not lic.isdigit() or int(lic) and not 512 <= int(lic) <= 65536: sys.exit(f'{g.id}: low_ram_img_cache_max_mb must be 0 (not set) or 512 to 65536 MiB: {lic}')
     lap = g.get('low_ram_app_pool_mb', '0')   # the total GetInfo reports, MiB, below the profile's app_pool, which stays the pool (hle_svc.c reported_total; DM_APP_POOL_MB overrides)
     if not lap.isdigit() or int(lap) and not 1024 <= int(lap) < g.int('app_pool') >> 20:
         sys.exit(f"{g.id}: low_ram_app_pool_mb must be 0 (not set) or 1024 MiB to below the profile's app_pool ({g.int('app_pool') >> 20} MiB): {lap}")
+    lan = g.get('low_ram_addr_noplace', 'off')   # a pool placed by parts not placed whole for the pool's own address, only the parts its uses touch (vka_mem.c mtl_addr_noplace; DM_VK_ADDR_NOPLACE overrides)
+    if lan not in ('on', 'off'): sys.exit(f'{g.id}: low_ram_addr_noplace must be on or off: {lan}')
     vcr = g.get('vconv_range', 'off')   # vertex attributes converted on the CPU only over the vertices each draw reads (nvn_mtl.m vc_draw_range): on / off
     if vcr not in ('on', 'off'): sys.exit(f'{g.id}: vconv_range must be on or off: {vcr}')
     mml = g.get('mem_map_limit', 'on')   # MapPhysicalMemory refused beyond the application pool, as on Horizon (hle_svc.c): on / off
@@ -412,16 +496,36 @@ def header_one(g):
             sys.exit(f"{g.id}: drs_ctl takes <main build ID (32 hex)> <parameter object probe> <pick> <budget load> <preset flag> (offsets): {r}")
         drs.append('{' + q(r[0]) + ', ' + ', '.join(r[1:]) + '}')
     # Game resolution by the Switch 2 graphics scale (the Android launcher, build.gradle resolutionOf; the host reads DM_GRAPHICS_SCALE and DM_OPMODE, nothing is generated):
-    # <the launcher's choice: WxH or original> <scale 0|1|2> <console|handheld>, for a game that sizes its scenes by the scale rather than its window
+    # <the launcher's choice: WxH or original> <scale 0|1|2> <console|handheld> [display label: mode or WxH]
     if g.get('graphics_scale', ''):
         seen = set()
         for r in g.values('graphics_scale'):
-            if len(r) != 3 or not re.fullmatch(r'\d{1,5}x\d{1,5}|original', r[0]) or r[1] not in ('0', '1', '2') or r[2] not in ('console', 'handheld') or r[0] in seen:
-                sys.exit(f'{g.id}: graphics_scale takes <WxH | original> <scale 0|1|2> <console | handheld>, one row per choice: {r}')
+            if (len(r) not in (3, 4) or not re.fullmatch(r'\d{1,5}x\d{1,5}|original', r[0]) or r[1] not in ('0', '1', '2')
+                    or r[2] not in ('console', 'handheld') or r[0] in seen
+                    or (len(r) == 4 and not re.fullmatch(r'mode|[1-9]\d{0,4}x[1-9]\d{0,4}', r[3]))):
+                sys.exit(f'{g.id}: graphics_scale takes <WxH | original> <scale 0|1|2> <console | handheld> [mode | WxH], one row per choice: {r}')
             seen.add(r[0])
         if wfn: sys.exit(f'{g.id}: graphics_scale and window_fn are two levers for one setting: keep one')
     # Dynamic resolution level lists, one row per main build: <main build ID> <size table offset> <levels> <list offset>:<length>... (loader.c levels_apply): for a game
     # with no window getter, DM_WINDOW_SIZE=WxH caps the render size by lowering the lists (Game resolution as with window_fn: build.gradle resolutionOf)
+    # A frame size in main's read-only data, one row per main build: <main build ID> <offset> <the game's own WxH> [<the largest WxH>] (loader.c row_apply): DM_WINDOW_SIZE=WxH
+    # writes a size no larger than the largest there (the game's own without it: the largest a mode of the game uses, whose targets it sizes; Game resolution as with window_fn:
+    # build.gradle resolutionOf)
+    wrow = []
+    for r in g.values('window_row') if g.get('window_row', '') else []:
+        m = re.fullmatch(r'(\d{1,5})x(\d{1,5})', r[2]) if len(r) in (3, 4) else None
+        mx = re.fullmatch(r'(\d{1,5})x(\d{1,5})', r[3]) if m and len(r) == 4 else m
+        if not m or not mx or not re.fullmatch(r'[0-9a-f]{32}', r[0]) or not re.fullmatch(r'0x[0-9a-fA-F]+', r[1]) or not int(m.group(1)) or not int(m.group(2)) \
+                or int(mx.group(1)) < int(m.group(1)) or int(mx.group(2)) < int(m.group(2)):
+            sys.exit(f"{g.id}: window_row takes <main build ID (32 hex)> <offset> <the game's own WxH> [<the largest WxH, no smaller than the game's own>]: {r}")
+        wrow.append('{' + q(r[0]) + f', {r[1]}, {m.group(1)}, {m.group(2)}, {mx.group(1)}, {mx.group(2)}' + '}')
+    # The 3D scene's size as a part of the frame (the Android launcher names Game resolution's choices by it: build.gradle resolutionOf): window_scene <n>, the scene 1/n of the frame
+    if g.get('window_scene', ''):
+        if not wrow or not re.fullmatch(r'[1-4]', g.get('window_scene', '').strip()):
+            sys.exit(f"{g.id}: window_scene takes <n> (1 to 4: the 3D scene is 1/n of the frame on each axis), with window_row rows")
+    if wrow:
+        for k in ('graphics_scale', 'window_fn', 'res_levels'):
+            if g.get(k, ''): sys.exit(f'{g.id}: window_row and {k} are two levers for one setting: keep one')
     rlv = []
     if g.get('res_levels', ''):
         for r in g.values('res_levels'):
@@ -435,6 +539,18 @@ def header_one(g):
             ls += [('0', 0)] * (12 - len(ls))
             rlv.append('{' + q(r[0]) + f', {r[1]}, {n}, {len(r) - 3}, ' + '{' + ', '.join(f'{{{o}, {ln}}}' for o, ln in ls) + '}}')
         if g.get('graphics_scale', ''): sys.exit(f'{g.id}: graphics_scale and res_levels are two levers for one setting: keep one')
+    # The Game resolution choices a res_levels game offers (build.gradle resolutionOf, Profile.windowChoices): <choice> <the largest size it gives, WxH> [<another choice that gives
+    # the same>...], in the launcher's order. A cap only lowers the game's own level lists, so several of the launcher's sizes give one result; each of Prefs.WINDOWS is named once
+    rch = g.values('res_choice') if g.get('res_choice', '') else []
+    if rch:
+        if not rlv: sys.exit(f'{g.id}: res_choice names what a res_levels cap gives: the profile has no res_levels row')
+        wins = ('original', '2560x1440', '1920x1080', '1600x900', '1280x720', '960x540', '848x480')
+        named = [x for r in rch for x in [r[0]] + r[2:]]
+        for r in rch:
+            if len(r) < 2 or r[0] not in wins or not re.fullmatch(r'\d{3,4}x\d{3,4}', r[1]) or not all(x in wins for x in r[2:]):
+                sys.exit(f'{g.id}: res_choice takes <choice> <largest size WxH> [<choice that gives the same>...], each choice one of {", ".join(wins)}: {r}')
+        if sorted(named) != sorted(wins): sys.exit(f'{g.id}: res_choice rows must name each of {", ".join(wins)} once: {named}')
+        if g.get('android_window', '') and g.get('android_window') not in [r[0] for r in rch]: sys.exit(f'{g.id}: android_window must be one of the res_choice choices')
     # Render configurations the host rewrites (hle_render.c; README.md render_cfg): one row per main build, <main build ID> <slot table offset> <slots> <slot stride> <output field>
     # <render field> <the game's own OWxOH/RWxRH per slot, comma-separated> original=<WxH> max_render=<WxH> min=<output height>; with one render_quality row,
     # quality=<boost|normal>:<level> performance=<boost|normal>:<level> (the performance mode and the smallest largest-buffer level of each graphics quality)
@@ -453,7 +569,7 @@ def header_one(g):
             ow, oh = map(int, sz(kv['original']).groups()); mw, mh = map(int, sz(kv['max_render']).groups())
             rows_c = ', '.join('{' + ', '.join(e.groups()) + '}' for e in ents)
             rcf.append('{' + q(r[0]) + f', {r[1]}, {r[2]}, {r[3]}, {r[4]}, {r[5]}, {{{rows_c}}}, {ow}, {oh}, {mw}, {mh}, {kv["min"]}' + '}')
-        for k in ('graphics_scale', 'window_fn', 'res_levels'):
+        for k in ('graphics_scale', 'window_fn', 'res_levels', 'window_row'):
             if g.get(k, ''): sys.exit(f'{g.id}: render_cfg and {k} are two levers for one setting: keep one')
         qr = g.values('render_quality')
         words = dict(w.split('=', 1) for w in ' '.join(qr[0]).split() if '=' in w) if len(qr) == 1 else {}
@@ -462,6 +578,74 @@ def header_one(g):
             sys.exit(f'{g.id}: render_cfg needs one render_quality row: quality=<boost|normal>:<level 0-3> performance=<boost|normal>:<level 0-3>: {qr}')
         rq = [int(m[0][1] == 'boost'), int(m[0][2]), int(m[1][1] == 'boost'), int(m[1][2])]
     elif g.get('render_quality', ''): sys.exit(f'{g.id}: render_quality needs a render_cfg row')
+    # A window-size table the loader rewrites (loader.c window_table_apply, dm/host/window_table.h; README.md window_table): one row per main build, <main build ID> <table offset>
+    # <the game's own WxH per entry, comma-separated (2-8)> top=<entry> quality=<entry>:<WxH> performance=<entry>:<WxH> [dlss=<function offset>:<ratio index>[,<ratio index>]:<padding offset>] default=<on|off>
+    # (the largest window, never written; each family's start entry and its own DLSS output; the DLSS lever: the indices answered with the Resolution, 7 words of padding for
+    # its branch; on without DM_WINDOW_TABLE). Lines only with a row
+    wtl = []
+    if g.get('window_table', ''):
+        szre = r'(\d{1,5})x(\d{1,5})'
+        rows_w = g.values('window_table')
+        if len(rows_w) != 1: sys.exit(f'{g.id}: one window_table row (the main build the table is in): {rows_w}')
+        r = rows_w[0]
+        kv = dict(x.split('=', 1) for x in r[3:] if '=' in x)
+        ents = [re.fullmatch(szre, e) for e in r[2].split(',')] if len(r) >= 3 else []
+        fam = {k: re.fullmatch(r'(\d)' + ':' + szre, kv.get(k, '')) for k in ('quality', 'performance')}
+        dl = re.fullmatch(r'(0x[0-9a-fA-F]+):(\d{1,2})(?:,(\d{1,2}))?:(0x[0-9a-fA-F]+)', kv['dlss']) if 'dlss' in kv else None
+        qre = r'q(\d)'; qkeys = [k for k in kv if re.fullmatch(qre, k)]
+        qrows = [(int(k[1]), re.fullmatch(r'(\d{1,2})/(\d{1,2})(?:@(\d{1,3}))?', kv[k])) for k in qkeys]
+        rkeys = [k for k in kv if re.fullmatch(r'r\d{1,3}', k)]
+        frows = [(int(k[1:]), re.fullmatch(r'(\d(?:,\d){0,3})(?:%(\d{1,3}))?', kv[k])) for k in rkeys]
+        resm = re.fullmatch(r'\d{3,4}(?:,\d{3,4}){0,7}', kv.get('res', '')) if qrows else None
+        keys_ok = sorted(k for k in kv if k not in ('dlss', 'disp', 'res') and k not in qkeys and k not in rkeys) == ['default', 'performance', 'quality', 'top'] and all(x.count('=') == 1 for x in r[3:]) \
+            and len(kv) == sum('=' in x for x in r[3:])   # no key twice
+        if len(r) < 7 or not re.fullmatch(r'[0-9a-f]{32}', r[0]) or not re.fullmatch(r'0x[0-9a-fA-F]+', r[1]) or not keys_ok or not all(ents) or not 2 <= len(ents) <= 8 \
+                or not kv['top'].isdigit() or not all(fam.values()) or kv['default'] not in ('on', 'off') or ('dlss' in kv and not dl) or not all(m for _, m in qrows) \
+                or kv.get('disp', 'off') not in ('on', 'off') or len(qrows) > 8 or (qrows and 'dlss' in kv) or ('disp' in kv and not qrows) or (qrows and not resm) or ('res' in kv and not qrows) \
+                or not all(m for _, m in frows) or len(frows) > 4 or (frows and not qrows):
+            sys.exit(f"{g.id}: window_table takes <main build ID (32 hex)> <table offset> <WxH per entry, comma-separated (2-8)> top=<entry> quality=<entry>:<WxH> performance=<entry>:<WxH>"
+                     f" [dlss=<function offset>:<ratio index>[,<ratio index>]:<padding offset>] or res=<DLSS output heights, ascending, comma-separated (1-8)> with up to 8 q<docked index>=<num>/<den>[@<slot>]"
+                     f" [disp=<on|off>] and up to 4 r<slot>=<docked index>[,<docked index>…(up to 4)][%<render percent>]"
+                     f" default=<on|off>: {r}")
+        n = len(ents); ws = [int(e[1]) for e in ents]; hs = [int(e[2]) for e in ents]
+        top, kq, kp = int(kv['top']), int(fam['quality'][1]), int(fam['performance'][1])
+        if int(r[1], 16) % 4: sys.exit(f'{g.id}: window_table: the table offset must be a multiple of 4: {r[1]}')
+        if not (top < n and kq < n and kp < n) or len({top, kq, kp}) != 3: sys.exit(f'{g.id}: window_table: top, quality and performance must be three different entries of the {n}: {r}')
+        if any(not w or not h or w * 9 != h * 16 or w % 2 or h % 2 for w, h in zip(ws, hs)): sys.exit(f'{g.id}: window_table: every entry is a 16:9 size with even sides: {r[2]}')
+        if any(w > ws[top] or h > hs[top] for w, h in zip(ws, hs)): sys.exit(f'{g.id}: window_table: top must be the largest entry: {r[2]}')
+        own = [(int(fam[k][2]), int(fam[k][3])) for k in ('quality', 'performance')]
+        if any(w * 9 != h * 16 or w % 2 or h % 2 or w > ws[top] for w, h in own): sys.exit(f"{g.id}: window_table: each family's DLSS output is a 16:9 size with even sides, at most the top entry: {r}")
+        if dl and (int(dl[2]) > 31 or int(dl[3] or dl[2]) > 31 or int(dl[4], 16) % 4): sys.exit(f'{g.id}: window_table: the ratio indices are 0..31 and the padding offset a multiple of 4: {kv["dlss"]}')
+        for k in ('graphics_scale', 'window_fn', 'res_levels', 'render_cfg'):
+            if g.get(k, ''): sys.exit(f'{g.id}: window_table and {k} are two levers for one setting: keep one')
+        qv, tv, fv = [], [], []
+        slotted = any(m[3] for _, m in qrows) or bool(frows)   # the slot form (Upscaling quality by slot): every q row names its slot
+        if slotted and not all(m[3] for _, m in qrows): sys.exit(f'{g.id}: window_table: with r tokens or a slot, every q row is q<idx>=<num>/<den>@<slot>: {r}')
+        for i, m in qrows:
+            num, den = int(m[1]), int(m[2])
+            if not 0 < num < den: sys.exit(f'{g.id}: window_table: q{i}: a ratio below 1: {kv["q%d" % i]}')
+            if slotted and not 1 <= int(m[3]) <= 100: sys.exit(f'{g.id}: window_table: q{i}: the slot is a render percent 1 to 100: {kv["q%d" % i]}')
+            qv.append(f'{{{i}, {num}, {den}, {int(m[3])}}}' if slotted else f'{{{i}, {num}, {den}}}')
+        qslots = [int(m[3]) for _, m in qrows if m[3]]
+        if len(set(qslots)) != len(qslots): sys.exit(f'{g.id}: window_table: two q rows with one slot: {qslots}')
+        if len({s for s, _ in frows}) != len(frows): sys.exit(f'{g.id}: window_table: two r tokens with one slot')
+        if qrows:
+            tv = [int(x) for x in kv['res'].split(',')]
+            if any(x % 18 for x in tv) or tv != sorted(set(tv)):
+                sys.exit(f'{g.id}: window_table: res: ascending distinct DLSS output heights of 16:9 sizes with even sides (multiples of 18): {kv["res"]}')
+        for slot, m in frows:   # r<slot>=<idx>[,…][%<pct>]: the render factor (docked_sr.h dsr_factor_pick); wherever a candidate is admitted, its index at the game's 1/3 is valid (wtab_factor_crop)
+            idxs = [int(x) for x in m[1].split(',')]; pct = int(m[2]) if m[2] else slot
+            if not 1 <= slot <= 100 or not 51 <= pct <= 100 or len(set(idxs)) != len(idxs):
+                sys.exit(f'{g.id}: window_table: r{slot}: the slot is 1 to 100, the render percent 51 to 100, the docked indices 0-9 without repeats: {kv["r%d" % slot]}')
+            fv.append(f'{{{slot}, {pct}, {len(idxs)}, {{{", ".join(map(str, idxs + [0] * (4 - len(idxs))))}}}}}')
+        if frows: wt_factor_check(g, ws[top], hs[top], tv, frows, int(g.get('dlss_input_range', '0').split()[0]) if g.get('dlss_input_range', '') else 0,
+                                  {int(m[3]): (i, int(m[1]), int(m[2])) for i, m in qrows if m[3]})
+        pad = lambda v: v + [0] * (8 - n)
+        wtl = ['#define DM_GAME_WINDOW_TABLE {{' + q(r[0]) + f', {r[1]}, {n}, {{{", ".join(map(str, pad(ws)))}}}, {{{", ".join(map(str, pad(hs)))}}}, {top}, {kq}, {kp}, '
+               f'{own[0][0]}, {own[0][1]}, {own[1][0]}, {own[1][1]}, {dl[1] if dl else 0}, {dl[2] if dl else 0}, {(dl[3] or dl[2]) if dl else 0}, {dl[4] if dl else 0}, '
+               f'{int(kv["default"] == "on")}' + (f', {len(qv)}, {{{", ".join(qv)}}}, {len(tv)}, {{{", ".join(map(str, tv))}}}, {int(kv.get("disp") == "on")}' if qv else '')
+               + (f', {len(fv)}, {{{", ".join(fv)}}}' if fv else '') + '}}',
+               '#define DM_GAME_NWINDOW_TABLE 1']
     # A render target pool the loader sizes (loader.c rt_pool_apply, dm/host/rt_pool.h; README.md rt_pool): <build ID> <module> <word offset> <the word there, 8 hex: movz w, lsl #16
     # of the game's own MiB << 4> <the game's own MiB> then 1-4 larger sizes, ascending, each <MiB>=<WxH> (render_cfg's max_render while at least that size is written), and
     # optionally out_h=<lines> (an output that tall or taller takes at least the first larger size). Needs a render_cfg row of the same main build (the setting that picks the
@@ -602,6 +786,7 @@ def header_one(g):
          f'#define DM_GAME_UE_LOD_SCALE {uls_f!r}f',
          f'#define DM_GAME_MEM_FILEBACK {int(mfb == "on")}',
          f'#define DM_GAME_POOL_GIVEBACK_ASYNC {int(pgb == "async")}',
+         f'#define DM_GAME_ACQ_BLOCKING {int(acqw == "acquire")}',
          f'#define DM_GAME_UE_FPS_CVAR {q(ufc)}',
          *([f'#define DM_GAME_UE_SET {{' + ', '.join(f'{{{q(n)}, {q(v)}, {q(e)}, {ref}}}' for n, v, e, ref in ues) + '}'] if ues else []),
          f'#define DM_GAME_PRESENT_SNAP {int(ps == "on")}',
@@ -613,6 +798,7 @@ def header_one(g):
          f'#define DM_GAME_PERF_BOOST {int(pm == "boost")}',
          f'#define DM_GAME_LANGUAGES {q(" ".join(langs))}',
          *([f'#define DM_GAME_DLSS_INPUT_LOWER_DIV {dlo}', f'#define DM_GAME_DLSS_INPUT_UPPER_DIV {dhi}'] if dlr else []),   # without the key no lines (hle_nvn.c: 0 0, the optimal size alone)
+         *twb_rows(g),   # the block-linear write-back target (vka_tex.c), Android; without the row no lines (nothing matched)
          f'#define DM_GAME_TEX_FLUSH_UPLOAD {int(tfu == "on")}',
          f'#define DM_GAME_TEX_COPY_STAGING_BUILD {q(tcm[1] if tcm else "")}',
          f'#define DM_GAME_TEX_COPY_STAGING_PC {tcm[2] if tcm else 0}',
@@ -631,6 +817,8 @@ def header_one(g):
          f'#define DM_GAME_VCONV_RANGE {int(vcr == "on")}',
          f'#define DM_GAME_AV1_DAV1D {int(av1 == "dav1d")}',
          f'#define DM_GAME_PLACE_COALESCE_PCT {int(pcp) if pcp else -1}',
+         *([f'#define DM_GAME_PLACE_PART_MB {int(ppm)}'] if g.get('place_part_mb', '') else []),   # without the key no line (vka_mem.c: 0, not set)
+         *([f'#define DM_GAME_LOW_RAM_ADDR_NOPLACE {int(lan == "on")}'] if g.get('low_ram_addr_noplace', '') else []),   # without the key no line (vka_mem.c, vka_tex.c: off)
          f'#define DM_GAME_LOW_RAM_PLACE_PART_MB {int(lpp)}', f'#define DM_GAME_LOW_RAM_IMG_CACHE_MAX_MB {int(lic)}', f'#define DM_GAME_LOW_RAM_APP_POOL_MB {int(lap)}',
          f'#define DM_GAME_ROMFS_SUBST {q(rsub)}',
          f'#define DM_GAME_TURNIP_ENV {q(tenv)}',
@@ -651,6 +839,8 @@ def header_one(g):
          '#define DM_GAME_RT_POOL {' + (', '.join(rtp) or '{"", "", 0, 0, 0, 0, {0}, {0}, {0}, 0}') + '}', f'#define DM_GAME_NRT_POOL {len(rtp)}',
          '#define DM_GAME_RES_LEVELS {' + (', '.join(rlv) or '{"", 0, 0, 0, {{0, 0}}}') + '}', f'#define DM_GAME_NRES_LEVELS {len(rlv)}',
          *fgl,
+         '#define DM_GAME_WINDOW_ROW {' + (', '.join(wrow) or '{"", 0, 0, 0, 0, 0}') + '}', f'#define DM_GAME_NWINDOW_ROW {len(wrow)}',
+         *wtl,
          *([f'#define DM_GAME_NVN_API_MAJOR {api.split(".")[0]}', f'#define DM_GAME_NVN_API_MINOR {api.split(".")[1]}'] if g.get('device_api', '') else []),   # without the key: by the SDK version (hle_nvn.c nvn_api)
          '']
     return '\n'.join(L)
@@ -686,8 +876,9 @@ def seed_header(g):   # vk_prewarm_seed.h: the seed's bytes and compute keys for
 
 def write_if_changed(out, text):   # written only when it changes: make runs this every time (the profile folder can change under the same GAME), and an unchanged header must not rebuild the host
     out = Path(out); out.parent.mkdir(parents=True, exist_ok=True)
-    if not (out.exists() and out.read_text() == text):
-        tmp = out.with_name(out.name + '.tmp'); tmp.write_text(text); tmp.replace(out)
+    data = text.encode('utf-8')
+    if not (out.exists() and out.read_bytes() == data):
+        tmp = out.with_name(out.name + '.tmp'); tmp.write_bytes(data); tmp.replace(out)
 
 
 if __name__ == '__main__':

@@ -38,6 +38,7 @@ void nxhost_env_changed(void);
 #pragma weak nxhost_vk_selftest
 #pragma weak nxhost_input_device_added
 #pragma weak nxhost_input_device_removed
+#pragma weak nxhost_input_device_map
 #pragma weak nxhost_input_key
 #pragma weak nxhost_input_axes
 #pragma weak nxhost_input_motion
@@ -68,6 +69,7 @@ void nxhost_audio_volume(float gain);
 #pragma weak nxhost_framegen_set
 #pragma weak nxhost_framegen_quality
 #pragma weak nxhost_framegen_status
+#pragma weak nxhost_framegen_engine
 #pragma weak nxhost_picture_place
 #pragma weak nxhost_fps_cap_set
 #pragma weak nxhost_fps_cap_status
@@ -436,6 +438,10 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_deviceAdded(JNIEnv *env,
     char *n = name ? jstr(env, name) : NULL; int p = nxhost_input_device_added(device, n, labelled); free(n); return p;
 }
 JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_deviceRemoved(JNIEnv *env, jclass cls, jint device) { (void)env; (void)cls; if (nxhost_input_device_removed) nxhost_input_device_removed(device); }
+JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_devicePadMap(JNIEnv *env, jclass cls, jint device, jstring spec) {
+    (void)cls; if (!nxhost_input_device_map) return;
+    char *s = spec ? jstr(env, spec) : NULL; nxhost_input_device_map(device, s); free(s);
+}
 JNIEXPORT jboolean JNICALL Java_dev_nxnative_android_Native_key(JNIEnv *env, jclass cls, jint device, jint keycode, jboolean down) {
     (void)env; (void)cls; return nxhost_input_key ? nxhost_input_key(device, keycode, down) : JNI_FALSE;
 }
@@ -545,6 +551,9 @@ JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_frameGenSet(JNIEnv *env,
 }
 JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_frameGenQuality(JNIEnv *env, jclass cls, jboolean quality) {
     (void)env; (void)cls; if (nxhost_framegen_quality) nxhost_framegen_quality(quality);
+}
+JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_frameGenEngine(JNIEnv *env, jclass cls, jboolean nativeFg) {
+    (void)env; (void)cls; if (nxhost_framegen_engine) nxhost_framegen_engine(nativeFg);
 }
 JNIEXPORT jstring JNICALL Java_dev_nxnative_android_Native_frameGenStatus(JNIEnv *env, jclass cls) {
     (void)cls; char buf[300], out[320];

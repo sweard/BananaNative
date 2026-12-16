@@ -87,11 +87,13 @@ HOST_BINDING = [
        'why': "the callback reads sead's PerspectiveProjection fields and nn::ui2d's DrawInfo matrix through five gates at verified addresses in each build",
        'blocked': 'the aspect stores and the projection getter calls could be found by function fingerprint'})
       for build, version in (('d00e4f399e411d0613aa8d26b1c02fef', '1.8.0'), ('f5d2aabbe31e639e38132f8d23aa5e3d', '1.9.0'))],
-    ('', '', '76a489f3bd3642fa5e18bd83d32c98ba', {'what': 'Pokopia camera aspect hooks in main v2.0.1', 'now': 'build',
-     'goal': 'game', 'purpose': 'rendering',
-     'checked': 'main 76a489f3bd3642fa5e18bd83d32c98ba (Fold 7 observation, 2026-11-11)',
-     'why': 'camera layout/offsets are specific to this exact game build',
-     'blocked': 'future game builds require exact offset and original-word validation'}),
+    *[('', '', build, {'what': f'Pokopia camera aspect hooks in main {version}', 'now': 'build',
+       'goal': 'game', 'purpose': 'rendering',
+       'checked': checked,
+       'why': 'camera layout/offsets, the 4:3 fitw branch and its cave, and the T95 return address are specific to each game build (pkp_aspect.c PKP_BUILDS)',
+       'blocked': 'future game builds require exact offset and original-word validation'})
+      for build, version, checked in (('76a489f3bd3642fa5e18bd83d32c98ba', 'v2.0.1', 'main 76a489f3bd3642fa5e18bd83d32c98ba (Fold 7 observation, 2026-11-11)'),
+                                      ('24b7f2793553d9d274609fdd0db4b90f', 'v3.0.0', 'main 24b7f2793553d9d274609fdd0db4b90f (places ported by surrounding code, original words checked, 2026-12-11)'))],
     ('k_locks', 'Unity', '', {'what': "Unity's Application.targetFrameRate at a fixed address", 'now': 'build', 'goal': 'engine', 'purpose': 'frame rate',
      'why': 'an IL2CPP player registers the setter by its icall name, so the field can be found in any Unity game; whether to raise it stays the profile\'s'}),
     ('k_locks', 'RE Engine', '', {'what': "RE Engine's frame limit at a fixed pointer", 'now': 'build', 'goal': 'engine', 'purpose': 'frame rate',
@@ -109,6 +111,9 @@ HOST_BINDING = [
     ('k_locks', 'Grezzo frame governor', '', {'what': "Grezzo's frame governor enable and last-frame-slow bytes at a fixed address (Echoes of Wisdom)", 'now': 'build', 'goal': 'game', 'purpose': 'frame rate',
      'checked': 'main 9f221e1afa65ba54 (1.1.0), where the row was found',
      'why': "the game's own frame governor, rewritten since Link's Awakening (no least and most bytes): the game manager is a static object the frame task's code names, which a function fingerprint could find",
+     'blocked': 'one build on hand'}),
+    ('', '', 'd93b70bcb9347c11c815f29b6f18bda0', {'what': 'Xenoblade Chronicles 3 - Nintendo Switch 2 Edition docked spatial-ratio index and render factor (DM_DOCKED_SR_IDX, DM_DOCKED_RENDER_PCT; the window_table quality rows send them) in main v786432', 'now': 'build', 'goal': 'game', 'purpose': 'rendering',
+     'why': "the game's fixed docked index 7 sits in three movz words and a DRS-level table, and its render factor 1/3 in two words before its store, at addresses of this build (docked_sr.h DSR_ROWS), checked word by word before any write",
      'blocked': 'one build on hand'}),
     ('k_locks', 'Persona 5 Royal', '', {'what': "Persona 5 Royal's present interval at the end of a fixed pointer chain", 'now': 'build', 'goal': 'game', 'purpose': 'frame rate',
      'checked': 'main d4b150b29a931cd3 (1.0.2): the chain is that of a community cheat for this build, its first pointer lies in bss; the code that makes the chain was not found',
@@ -156,10 +161,14 @@ SWITCH_BINDING = [
      'why': "a game with graphics_scale rows whose start is not Phone 1080p keeps that start as its default (Mario Tennis Fever: console scale 1, 2048x1152), so adding the rows changes no player's picture"}),
     ('android_window', '', {'what': "the Android launcher's default Game resolution", 'now': 'game', 'goal': 'host', 'purpose': 'frame rate',
      'why': "a workaround while the game's upscaler is too slow on Adreno with Turnip at 1080p: the faster upscaler makes it unneeded"}),
+    ('res_choice', '', {'what': "the Game resolution choices a res_levels game offers and what each gives", 'now': 'game', 'goal': 'game', 'purpose': 'rendering',
+     'why': "a cap only lowers the game's own level lists, so which of the launcher's sizes give the same result follows from the game's levels and the mode the host reports"}),
     ('mem_fileback', '', {'what': 'shader-code pools not file-backed by default', 'now': 'game', 'goal': 'host', 'purpose': 'frame rate',
      'why': "a game that makes and finalizes shader-code pools all the time reads each back from flash at its placement (DRAGON BALL FighterZ: 10-34 ms frames); a host that kept short-lived pools anonymous by their lifetime would need no key"}),
     ('pool_giveback', '', {'what': "finalized pools given back on a worker thread", 'now': 'game', 'goal': 'host', 'purpose': 'frame rate',
      'why': "what the game's thread should not wait for (DRAGON BALL FighterZ: 8-19 ms per give-back on its render thread); off by default until more games are checked with it"}),
+    ('acquire_wait', '', {'what': "the window acquire waits for its slot itself, its sync standing for the image's own present", 'now': 'game', 'goal': 'host', 'purpose': 'frame rate',
+     'why': "the host's acquire before #642, for a game that waits only on the GPU (Xenoblade Chronicles X: the deferred wait let its thread run a frame ahead, and the next present's fence that closes the race this opened cost it 2-7 fps); a host that bounded such a game's run-ahead without the next present's fence would need no key"}),
     ('mem_map_limit', '', {'what': 'MapPhysicalMemory limited to the application pool', 'now': 'game', 'goal': 'host', 'purpose': 'memory',
      'why': "Horizon's limit, on for every game; `off` only for a profile whose pool is too small (Switch 1 games, not supported)"}),
     ('alloc_big_align', '', {'what': "StandardAllocator blocks of 64 KB and more aligned to 64 KB", 'now': 'game', 'goal': 'host', 'purpose': 'memory',
@@ -177,12 +186,16 @@ SWITCH_BINDING = [
             "would need GPU-write tracking to tell them from copies of what the GPU wrote earlier in the submission, and running each submission's copies as it is submitted would serve every game"}),
     ('place_coalesce_pct', '', {'what': 'contiguous placed segments joined from a smaller share of the memory-map limit (or always)', 'now': 'game', 'goal': 'host', 'purpose': 'frame rate',
      'why': "a join costs a copy on the replay thread (Kirby's stutters) and saves the give-back and placing again of pools a game remakes on the same storage (Orbitals); the host does not yet tell the two apart"}),
+    ('place_part_mb', '', {'what': 'memory pools placed by parts from a smaller size on every device', 'now': 'game', 'goal': 'host', 'purpose': 'memory',
+     'why': "less placed memory for a game that keeps much of its data in pools placed whole; each part placed costs time on the asking thread, so a size for every game once that cost is measured on the other games"}),
     ('low_ram_place_part_mb', '', {'what': 'memory pools placed by parts from a smaller size on a device of 12 GB or less', 'now': 'game', 'goal': 'host', 'purpose': 'memory',
      'why': "less placed memory where RAM is short; a size for every game once the part size's cost is measured on the other games"}),
     ('low_ram_img_cache_max_mb', '', {'what': "a ceiling on the texture cache's limit on a device of 12 GB or less", 'now': 'game', 'goal': 'game', 'purpose': 'memory',
      'why': "the most image memory the game's scenes need, measured on the game; the measured limit still acts below it"}),
     ('low_ram_app_pool_mb', '', {'what': 'a smaller memory total reported to the game on a device of 12 GB or less, the pool unchanged', 'now': 'game', 'goal': 'game', 'purpose': 'memory',
      'why': "the total the game's SDK sizes its cache of freed pages from, measured on the game; the pool and the map limit stay the profile's"}),
+    ('low_ram_addr_noplace', 'on', {'what': "memory pools placed by parts left unplaced for the pool's own address on a device of 12 GB or less", 'now': 'game', 'goal': 'host', 'purpose': 'memory',
+     'why': "texture heaps the game takes the address of hold placed memory only where their buffers and textures lie; the rule for every game once the per-part placement's cost and raw reads into unplaced parts are checked on other games"}),
     ('tex_soft', '', {'what': 'large block-compressed textures kept without their finest level', 'now': 'game', 'goal': 'game', 'purpose': 'memory',
      'why': 'a loss of detail chosen for a game that does not fit a device otherwise'}),
     ('occlusion_split_pass', 'on', {'what': 'split Qualcomm depth passes after counted occlusion queries', 'now': 'game', 'goal': 'host', 'purpose': 'rendering',
@@ -239,10 +252,16 @@ SWITCH_BINDING = [
      'why': "four places in sead / agl's MaintainGpuPercentage controller, at fixed offsets per main build (each checked for its instruction); a fingerprint of the controller could find them in other games on that engine"}),
     ('res_levels', '', {'what': "the dynamic resolution's level lists, lowered at load to fit DM_WINDOW_SIZE (the Android launcher's Game resolution)", 'now': 'build', 'goal': 'engine', 'purpose': 'rendering',
      'why': "KTGL's size table and level lists, at fixed offsets per main build; a fingerprint of the controller that picks the list (oe::GetOperationMode, oe::GetCurrentGraphicsScale, the 34-level table) could find them in other KTGL games"}),
+    ('window_row', '', {'what': "the frame size the game reads from its read-only data, set at load to a size no larger than the largest its modes use (DM_WINDOW_SIZE, the Android launcher's Game resolution)", 'now': 'build', 'goal': 'game', 'purpose': 'rendering',
+     'why': "the game's own size table, at a fixed offset per main build and checked by its value at load; the table's sizes could be searched for in another build of the game", 'blocked': 'one build on hand'}),
+    ('window_scene', '', {'what': "the 3D scene's part of the frame (1/n on each axis): the Android launcher lists Game resolution's choices by the scene's size", 'now': 'game', 'goal': 'game', 'purpose': 'rendering',
+     'why': "the game renders its scene at a fixed part of the frame window_row sets, measured on the game (the upscaler network's input against its output rectangle)"}),
     ('graphics_scale', '', {'what': "the Switch 2 graphics scale and operation mode for each Game resolution choice (DM_GRAPHICS_SCALE, DM_OPMODE; the Android launcher)", 'now': 'game', 'goal': 'game', 'purpose': 'rendering',
      'why': "the game sizes its 3D scenes by the graphics scale, not by its window; which crop each scale gives was measured on the game"}),
     ('render_cfg', '', {'what': "the output and render size written into every render configuration (DM_WINDOW_SIZE, DM_RENDER_PCT; hle_render.c)", 'now': 'build', 'goal': 'engine', 'purpose': 'rendering',
      'why': "the game's table of render configurations, at a fixed offset per main build (the build, the heap and the game's own sizes checked before each write); a fingerprint of the selector that reads it could find it in other builds"}),
+    ('window_table', '', {'what': "the window table entry the game starts with, written with crop = Resolution / the docked ratio of the Upscaling quality (DM_WINDOW_SIZE, DM_DOCKED_SR_IDX, DM_GFX_QUALITY, DM_WINDOW_DISPLAY; loader.c)", 'now': 'build', 'goal': 'engine', 'purpose': 'rendering',
+     'why': "the game's static table of window sizes and the word after its DLSS ratio fetch, at fixed offsets per main build (the build, the table's values and the words checked before any write); a fingerprint of the crop pick that reads the table could find them in other builds"}),
     ('render_quality', '', {'what': "the performance mode and the display's largest buffer each graphics quality answers (DM_GFX_QUALITY)", 'now': 'game', 'goal': 'game', 'purpose': 'rendering',
      'why': "which render configuration family the game picks for each answer was read in the game's selector"}),
     ('rt_pool', '', {'what': "the render target pool sized at load for the starting render setting (at least the first larger size on a device of more than 12 GB), and render_cfg's max_render raised with it (DM_RT_POOL_MB; loader.c)", 'now': 'build', 'goal': 'engine', 'purpose': 'memory',
@@ -441,10 +460,13 @@ def page():
             for i, r in enumerate(rules):
                 if 'calls' in r:   # anchored: its sites on the reviewed builds
                     got = [frame_step_sites(r['stub'], others=r.get('others', ()), found=f) for f in r['reviewed']]
-                    n_fs += (len(got[0][0]) + sum(map(len, got[0][2].values()))) * (i == 0); caps_a = got[0][3]
+                    n_fs += (len(got[0][0]) + sum(map(len, got[0][2].values()))) * (i == 0); caps_a = sorted({cap for variant in got for cap in variant[3]})
                     def _fmt_anchored(g):
                         head = ', '.join(f'`+{off:#x}`' for off, _ in g[0]) + ' in it'
-                        tail = '; '.join(f'{label}: ' + ', '.join(f'`+{off:#x}`' for off, _ in sites) for label, sites in g[2].items() if sites)
+                        tail = '; '.join(
+                            f'{label}' + (' from the anchor' if any(off < 0 for off, _ in sites) else '') + ': '
+                            + ', '.join(f'`{off:+#x}`' for off, _ in sites) for label, sites in g[2].items() if sites
+                        )
                         return f'{head} ({tail})' if tail else head
                     shown = list(dict.fromkeys(_fmt_anchored(g) for g in got))
                     lines.append(f'- **anchored frame step** (`{module}` of builds without FRAME_STEP): {r["name"]}: the one function that calls `{r["calls"]}`, its sites checked in each build\'s code; '

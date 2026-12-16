@@ -30,6 +30,9 @@
 #ifndef DM_GAME_MEM_FILEBACK
 #define DM_GAME_MEM_FILEBACK 1          // (game.tsv mem_fileback)
 #endif
+#ifndef DM_GAME_LOW_RAM_ADDR_NOPLACE
+#define DM_GAME_LOW_RAM_ADDR_NOPLACE 0  // (game.tsv low_ram_addr_noplace)
+#endif
 #ifndef DM_GAME_POOL_GIVEBACK_ASYNC
 #define DM_GAME_POOL_GIVEBACK_ASYNC 0   // (game.tsv pool_giveback)
 #endif
@@ -56,6 +59,9 @@
 #endif
 #ifndef DM_GAME_PLACE_COALESCE_PCT
 #define DM_GAME_PLACE_COALESCE_PCT -1   // (the replay tools: no game profile)
+#endif
+#ifndef DM_GAME_PLACE_PART_MB
+#define DM_GAME_PLACE_PART_MB 0         // (game.tsv place_part_mb; the replay tools: no game profile)
 #endif
 
 static void fb_placed(uintptr_t lo, uintptr_t hi);           // File-backed pools (below): a placement took [lo, hi) from the file
@@ -923,19 +929,20 @@ int vka_mem_chunks(uint64_t *lo, uint64_t *hi, uint64_t *bda, int max) {
 // so a granule no buffer or texture lies in is one the GPU is never sent to. A range given to the GPU across a granule placed earlier and one placed now lies in two
 // segments, and lookups over the whole range would fail there (vka_addr: index buffers, indirect arguments, storage buffers): the segments are joined into one at the
 // replay's next submission (Joining parts, below)
-typedef struct { uintptr_t mem; uint64_t size; seglist segs; int lazy, part; uint64_t id, pbytes; uint32_t nparts, nspan; uint64_t *gmap; } pool_ent;   // gmap: a pool placed by parts, one bit a granule placed (under g_pmu)   // lazy: 1 not (wholly) placed yet, 2 being placed (mtl_pool_need); part: placed by parts (pbytes placed so far, in nparts placements); id: unique (two pools may share a start)
+typedef struct { uintptr_t mem; uint64_t size; seglist segs; int lazy, part; uint64_t id, pbytes; uint32_t nparts, nspan; uint64_t *gmap; int addr_noted; } pool_ent;   // gmap: a pool placed by parts, one bit a granule placed (under g_pmu)   // lazy: 1 not (wholly) placed yet, 2 being placed (mtl_pool_need); part: placed by parts (pbytes placed so far, in nparts placements); id: unique (two pools may share a start)
 static pool_ent *g_pool; static int g_npool, g_poolcap;
 static pthread_mutex_t g_pmu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_lzcv = PTHREAD_COND_INITIALIZER;   // g_lzcv: a placement by mtl_pool_need ended
 static _Atomic int g_nlazy; static uint64_t g_lazy_bytes, g_pool_id;   // pools not (wholly) placed yet and their bytes not placed (g_lazy_bytes, g_pool_id under g_pmu)
 static _Atomic uint64_t g_lzgen = 1;   // bumped when a pool not placed yet comes (mtl_pool_add): mtl_pool_need's per-thread record of ranges with nothing left to place holds while it stands
 static int lazy_on(void) { static int v = -1; if (v < 0) { v = VKA_ENV("DM_VK_PLACE_LAZY", 1) != 0; if (!v) VLOG("DM_VK_PLACE_LAZY=0: every memory pool is placed when it is made"); } return v; }
-// The default is 1024, or the profile's low_ram_place_part_mb on a low-RAM device (vka_lowram.h)
+// The default is the profile's place_part_mb, else its low_ram_place_part_mb on a low-RAM device, else 1024 (vka_lowram.h vklr_part_mb); DM_VK_PLACE_PART_MB replaces it
 static uint64_t part_min(void) {
     static int64_t v = -1;
     if (v < 0) {
-        int lr = vka_low_ram_place_part_mb();
-        v = (int64_t)VKA_ENV("DM_VK_PLACE_PART_MB", lr ? lr : 1024) << 20; if (v < 0) v = 0;
+        int lr = vka_low_ram_place_part_mb(), def = vklr_part_mb(DM_GAME_PLACE_PART_MB, lr);
+        v = (int64_t)VKA_ENV("DM_VK_PLACE_PART_MB", def) << 20; if (v < 0) v = 0;
         if (!v) VLOG("DM_VK_PLACE_PART_MB=0: every memory pool is placed whole");
+        else if (DM_GAME_PLACE_PART_MB > 0 && v == (int64_t)DM_GAME_PLACE_PART_MB << 20) VLOG("memory pools of %d MiB or more are placed by parts (the profile's place_part_mb)", DM_GAME_PLACE_PART_MB);
         else if (lr && v == (int64_t)lr << 20) VLOG("memory pools of %d MiB or more are placed by parts (the profile's low_ram_place_part_mb on a low-RAM device)", lr);
     }
     return (uint64_t)v;
@@ -1059,6 +1066,36 @@ static void join_placed(const pool_ent *p, uintptr_t a, uintptr_t e, const char 
 // themselves, hle_nvn.c), so its ask places the parts and queues no join: Kirby and the Forgotten Land's 1.4 GiB shader-code pool grew one segment to 352 MiB by
 // joins for textures, each join longer than the last (17 to 84 ms of a frame), until one more was past DM_VK_PLACE_JOIN_MB and refused ([RED] … which are not joined).
 // A command that names an address in the range still asks with join (mtl_pool_need), and joins its own range then
+// The pool's own address (nvnMemoryPoolGetBufferAddress) asks for the whole pool. With the address rule (vka_lowram.h vklr_addr_noplace: the profile's low_ram_addr_noplace
+// where the low-RAM keys apply, or DM_VK_ADDR_NOPLACE=1 on any device, =0 never) a pool placed by parts is left as it is for that ask: its buffers, its textures' addresses,
+// linear and buffer textures and the commands that name addresses in it still place the parts they touch (mtl_pool_need, mtl_pool_place), so only granules nothing in the
+// game reaches stay unplaced. A texture heap the game takes the address of then holds placed memory only where it is used. Decided once
+int mtl_addr_noplace(void) {
+    static _Atomic int on = -1;
+    int r = atomic_load(&on);
+    if (r >= 0) return r;
+    int env = VKA_ENV("DM_VK_ADDR_NOPLACE", -1), key = DM_GAME_LOW_RAM_ADDR_NOPLACE;
+    r = vklr_addr_noplace(key, env < 0 && key ? vka_low_ram() : 0, env);
+    int exp = -1;
+    if (atomic_compare_exchange_strong(&on, &exp, r) && r)
+        VLOG("memory pools placed by parts: not placed whole for the pool's own address, only the parts their uses touch (%s)", env >= 0 ? "DM_VK_ADDR_NOPLACE=1" : "the profile's low_ram_addr_noplace on a low-RAM device");
+    return atomic_load(&on);
+}
+// 1 when the pool [addr, addr + size) is a pool placed by parts that is not wholly placed yet (vka_place.h vkp_addr_skip, the rule on): *first = 1 on that pool's first such
+// ask. The pool is the registered one with exactly this start and size (vkp_addr_pick); a pool that overlaps it, starts at the same address with another size, or a
+// range registered twice is not taken for it, and the ask places the pool whole as without the rule
+int mtl_pool_by_parts(const void *addr, uint64_t size, int *first) {
+    int r = 0, f = 0;
+    if (atomic_load_explicit(&g_nlazy, memory_order_relaxed)) {
+        _Static_assert(sizeof(uintptr_t) == 8 && offsetof(pool_ent, mem) == 0 && offsetof(pool_ent, size) == 8, "vkp_addr_pick reads a pool's start and size as two uint64_t");
+        pthread_mutex_lock(&g_pmu);
+        int k = vkp_addr_pick(g_pool, sizeof *g_pool, g_npool, (uint64_t)(uintptr_t)addr, size);
+        if (k >= 0) r = vkp_addr_skip(1, g_pool[k].lazy, g_pool[k].part, &g_pool[k].addr_noted, &f);
+        pthread_mutex_unlock(&g_pmu);
+    }
+    if (first) *first = f;
+    return r;
+}
 static void pool_need(const void *addr, uint64_t len, const char *why, int join);
 void mtl_pool_need(const void *addr, uint64_t len, const char *why) { pool_need(addr, len, why, 1); }
 void mtl_pool_place(const void *addr, uint64_t len, const char *why) { pool_need(addr, len, why, 0); }

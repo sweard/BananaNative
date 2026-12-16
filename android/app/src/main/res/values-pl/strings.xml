@@ -267,6 +267,10 @@
     <string name="game_for_this_game_only_default">Tylko dla tej gry. Domyślnie według Ustawień.</string>
     <string name="game_frame_generation_lossless_scaling_yo">Generowanie klatek (Lossless Scaling, twój własny Lossless.dll)</string>
     <string name="game_frame_generation_lsfg">Generowanie klatek (LSFG)</string>
+    <string name="game_fg_native">Native FG</string>
+    <string name="game_fg_lsfg">LSFG</string>
+    <string name="game_fg_native_help">Wbudowane generowanie klatek dla gier, które dostarczają wektory ruchu i głębię, z wysoką jakością obrazu. Gry bez obsługi nadal używają LSFG.</string>
+    <string name="game_fg_native_help_no_lsfg">Wbudowane generowanie klatek dla gier, które dostarczają wektory ruchu i głębię, z wysoką jakością obrazu. Gry bez obsługi nie mają generowania klatek: ta wersja nie zawiera LSFG.</string>
     <string name="game_frames_per_game_frame">Klatek na klatkę gry</string>
     <string name="game_full">" (pełny)"</string>
     <string name="game_full_game_speed">Pełna prędkość gry</string>
@@ -624,6 +628,7 @@
     <string name="game_menu_gpu_driver">Sterownik GPU: %1$s</string>
     <string name="game_menu_system_driver">Systemowy</string>
     <string name="game_n_fps">%1$d fps</string>
+    <string name="game_default_n_fps">Domyślne, %1$d fps</string>
     <string name="game_size_percent">Rozmiar %1$d %%</string>
     <string name="game_button_mapping_applies">Mapowanie przycisków: %1$s, zadziała od następnego uruchomienia</string>
     <string name="game_whole_frames">Ta gra porusza się w pełnych klatkach: %1$d fps działa jako %2$d fps, z pełną prędkością gry.</string>
@@ -709,6 +714,13 @@
     <string name="game_controller_colon">Kontroler: %1$s</string>
     <string name="game_switch_button">Switch %1$s</string>
     <string name="game_press_button_for_switch">Naciśnij przycisk kontrolera dla Switch %1$s.</string>
+    <string name="game_mapping_all_controllers">Wszystkie kontrolery (domyślne)</string>
+    <string name="game_mapping_pick_controller">Wybierz mapowanie do zmiany:</string>
+    <string name="game_mapping_for_controller">Mapowanie tylko dla %1$s. Niezmienione przyciski zachowują układ Switch.</string>
+    <string name="game_mapping_presets">Szybkie układy:</string>
+    <string name="game_preset_switch">Switch (B/A, Y/X)</string>
+    <string name="game_preset_xbox">Xbox (A/B, X/Y)</string>
+    <string name="game_preset_xbox_ab">Xbox A/B</string>
     <string name="prepare_has_this_apps_library">Ma bibliotekę shaderów tej aplikacji (%1$s): gotowe do gry.</string>
     <string-array name="arr_theme">
         <item>Zgodnie z systemem</item>
@@ -831,6 +843,7 @@
     <string name="game_applies_from_the_next_frame">Działa od następnej klatki, zapamiętane dla tej gry (to samo ustawienie co Ustawienia gry › Skaler).</string>
     <string name="game_applies_from_the_next_frame_2">Działa od następnej klatki, zapamiętane dla tej gry (to samo ustawienie co Ustawienia gry › Skalowanie ekranu).</string>
     <string name="game_applies_at_the_next_start">Zadziała od następnego uruchomienia (to uruchomienie nie przyjmuje zmian na żywo: DM_CTL jest wyłączone).</string>
+    <string name="game_restart_for_fg_stability">Uruchom grę ponownie, aby generowanie klatek działało najstabilniej.</string>
     <string name="game_applies_at_once_kept_for">Działa od razu, zapamiętane dla tej gry (to samo ustawienie co Ustawienia gry › Zaawansowane).</string>
     <string name="game_shaders_the_game_lacks_are_3">Shadery, których grze brakuje, powstają w trakcie działania. Przełącznik jest podczas gry w: strona gry › Zaawansowane › Shadery (domyślnie włączony; zmiana zadziała od następnego uruchomienia).</string>
     <string name="game_the_game_runs_on_behind">Gra działa dalej za tym panelem; każda zmiana działa od razu i jest zapamiętana, poza oznaczonymi jako od następnego uruchomienia.</string>
@@ -1050,6 +1063,8 @@
     <string name="game_phone_540p_960x540">Telefon 540p (960x540)</string>
     <string name="game_phone_720p_1280x720">Telefon 720p (1280x720)</string>
     <string name="game_phone_900p_1600x900">Telefon 900p (1600x900)</string>
+    <string name="game_scene_window">%1$s · 3D %2$s, klatka %3$s</string>
+    <string name="game_scene_window_own">%1$s · 3D %2$s, klatka %3$s (własna gry)</string>
     <string name="game_phone_1080p_1920x1080">Telefon 1080p (1920x1080)</string>
     <string name="game_phone_1440p_2560x1440">Telefon 1440p (2560x1440)</string>
     <string name="game_original_the_game_s_own">Oryginał (własny rozmiar gry)</string>
@@ -1545,4 +1560,19 @@
     <string name="prepare_survey_running">Odczytywanie plików gry…</string>
     <string name="prepare_tool_stalled">Narzędzie przygotowania przestało pracować.</string>
     <string name="prepare_step_log_detail">Szczegóły znajdują się w dzienniku tego etapu.</string>
+    <string name="game_res_up_to">Do %1$s (dynamiczna)</string>
+    <string name="game_res_up_to_own">Do %1$s (dynamiczna, własna gry)</string>
+    <string name="game_res_draws_here">%1$s · tutaj rysuje %2$s</string>
+    <string name="render_res_custom_setup">Własna konfiguracja</string>
+    <string name="game_res_not_live">Rozdzielczość gry: ten host nie może jej zmienić w trakcie gry; zadziała od następnego uruchomienia</string>
+    <string name="render_res_window_not_live">Rozdzielczość: ten host nie może zmienić okna w trakcie gry; zadziała od następnego uruchomienia</string>
+    <string name="render_res_not_live">Rozdzielczość: ten host nie może jej zmienić w trakcie gry; zadziała od następnego uruchomienia</string>
+    <string name="res_preset_note">Okno i obraz 3D razem; niższa jest szybsza i mniej ostra. W uruchomionej grze okno zmienia się od razu, obraz 3D przy następnym uruchomieniu gry.</string>
+    <string name="res_preset_recommended">%1$s (zalecane)</string>
+    <string name="res_preset_game_own">%1$s (własne gry)</string>
+    <string name="res_preset_about">około %1$s</string>
+    <string name="res_preset_window_own">własne gry</string>
+    <string name="res_preset_scene_own">własna rozdzielczość dynamiczna gry</string>
+    <string name="res_preset_scene_floor">dynamiczna, co najmniej %1$s</string>
+    <string name="res_preset_detail">okno %1$s · 3D %2$s</string>
 </resources>

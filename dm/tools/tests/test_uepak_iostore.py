@@ -111,6 +111,20 @@ class IoStore(unittest.TestCase):
         response.close.assert_called_once()
         worker.wait.assert_called_once_with(timeout=2)
 
+    def test_oodle_host_logs_windows_pipe_error_and_short_payload(self):
+        import errno
+        from io import BytesIO
+        from unittest.mock import Mock
+        decoder = uepak.OodleHost.__new__(uepak.OodleHost)
+        decoder.err = BytesIO(b'decoder stopped')
+        decoder.p = Mock(stdin=BytesIO(), stdout=BytesIO(struct.pack('<Q', 10) + b'short'))
+        with self.assertRaisesRegex(ValueError, 'decoder stopped'):
+            decoder(b'data', 10)
+        decoder.p.stdin = Mock()
+        decoder.p.stdin.flush.side_effect = OSError(errno.EINVAL, 'closed pipe')
+        with self.assertRaisesRegex(ValueError, 'decoder stopped'):
+            decoder(b'data', 10)
+
     def test_framed_oodle_minimum_is_checked_before_decode(self):
         import shader_split as split
         stream = b'\x8c\x06' + bytes(8)

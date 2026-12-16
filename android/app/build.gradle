@@ -134,7 +134,34 @@ def renderOf = { String game ->
     def pool = rp.isEmpty() ? '::' : rp[0][5] + ':' + rp[0].drop(6).findAll { it ==~ /\d+=\d+x\d+/ }.join('/') + ':' + (rp[0].find { it.startsWith('out_h=') }?.substring(6) ?: '0')
     "render:${kv['min'] ?: '720'}:${kv['original'] ?: ''}:${kv['max_render'] ?: ''}:${pool}"
 }
-def resolutionOf = { String game -> !renderOf(game).isEmpty() ? renderOf(game) : !tsvRows(game, 'window_fn').isEmpty() || !tsvRows(game, 'res_levels').isEmpty() ? 'window' : tsvRows(game, 'graphics_scale').with { rs -> rs.isEmpty() ? '' : 'scale:' + rs.collect { c -> "${c[1].trim()}=${c[2].trim()}/${c[3].trim()}" }.join(',') } }
+// A window_table game (dm/games/README.md window_table): the same three rows, "render:<min>:<the Quality family's own DLSS output>:<the top entry>:::0:wt" (Profile.windowTable)
+def windowTableOf = { String game ->
+    def wt = tsvRows(game, 'window_table'); if (wt.isEmpty()) return ''
+    def c = wt[0].collect { it.trim() }
+    def kv = c.drop(4).findAll { it.contains('=') }.collectEntries { def p = it.split('=', 2); [(p[0]): p[1]] }
+    def sizes = c[3].split(','), top = sizes[kv['top'] as int], orig = kv['quality'].split(':', 2)[1]
+    if (!kv.containsKey('res')) return "render:720:${orig}:${top}:::0:wt"
+    // with quality rows (Resolution primary): ":<res heights, '/'>:<idx=num/den[@slot], ','>:<the handheld family's own DLSS output>:<its crop entry>:<d with disp=on>:<the DLSS range's
+    // lower div>", then with render-factor tokens ":<slot=idx,…[%pct], ';'>" (Profile.wtFrs, wtPick)
+    def qs = c.drop(4).findAll { it ==~ /q\d=\d+\/\d+(@\d+)?/ }.collect { it.substring(1) }.join(',')
+    def rs = c.drop(4).findAll { it ==~ /r\d+=\d(,\d)*(%\d+)?/ }.collect { it.substring(1) }.join(';')
+    def perf = kv['performance'].split(':', 2), dr = tsvRows(game, 'dlss_input_range')
+    "render:720:${orig}:${top}:::0:wt:${kv['res'].replace(',', '/')}:${qs}:${perf[1]}:${sizes[perf[0] as int]}:${kv['disp'] == 'on' ? 'd' : ''}:${dr.isEmpty() ? '0' : dr[0][1].trim()}${rs ? ":${rs}" : ''}"
+}
+def graphicsScaleOf = { String game ->
+    def rows = tsvRows(game, 'graphics_scale')
+    if (rows.isEmpty()) return ''
+    def scales = rows.collect { c -> "${c[1].trim()}=${c[2].trim()}/${c[3].trim()}" }.join(',')
+    def labels = rows.findAll { c -> c.size() > 4 }.collect { c -> "${c[1].trim()}=${c[4].trim()}" }.join(',')
+    'scale:' + scales + (labels.isEmpty() ? '' : ';' + labels)
+}
+// A res_levels game with res_choice rows gets "window;<choice>=<largest size>|<same choice>|…,…" (Profile.windowChoices: the choices it offers, in that order, and what each gives)
+def windowChoicesOf = { String game -> tsvRows(game, 'res_choice').collect { c -> c.collect { it.trim() }.findAll { !it.isEmpty() } }.findAll { it.size() >= 3 }
+    .collect { c -> "${c[1]}=${c.drop(2).join('|')}" }.join(',') }
+// A window_row game with window_scene: "window:<n>:<the game's own WxH>:<the largest WxH>" (the launcher lists its choices by the 3D scene: Profile.sceneWindows)
+def windowSceneOf = { String game -> def s = tsvRows(game, 'window_scene'); def w = tsvRows(game, 'window_row')
+    s.isEmpty() || w.isEmpty() || s[0].size() < 2 || w[0].size() < 4 ? '' : "window:${s[0][1].trim()}:${w[0][3].trim()}:${(w[0].size() > 4 ? w[0][4] : w[0][3]).trim()}" }
+def resolutionOf = { String game -> !renderOf(game).isEmpty() ? renderOf(game) : !windowTableOf(game).isEmpty() ? windowTableOf(game) : !windowSceneOf(game).isEmpty() ? windowSceneOf(game) : !tsvRows(game, 'window_fn').isEmpty() || !tsvRows(game, 'res_levels').isEmpty() || !tsvRows(game, 'window_row').isEmpty() ? 'window' + (windowChoicesOf(game).isEmpty() ? '' : ';' + windowChoicesOf(game)) : graphicsScaleOf(game) }
 // The RomFS checks (game.tsv romfs_check rows, as "<path>|<line>|<expected or main>", ';' between them: Profile.romfsChecks, RomfsCheck.java)
 def romfsChecksOf = { String game -> tsvRows(game, 'romfs_check').findAll { it.size() >= 4 }.collect { c -> [c[1].trim(), c[2].trim(), c[3].trim().replaceAll(/[\\"]/, ' ')].join('|') }.join(';') }
 // The profile's GPU timestamp mode (game.tsv gpu_timestamps: segment or submission, the host's default when it has no row): Game settings › GPU timing names it as "Game default"
@@ -155,6 +182,8 @@ def fpsLimitOf = { String game -> tsvRows(game, 'fps_limit').with { rs -> rs.isE
 def dlssOf = { String game -> tsvRows(game, 'dlss_standin').isEmpty() ? '' : '1' }
 // Whether the profile's frame limit only paces the presents (game.tsv fps_limit_present 1): the launcher says so beside the cap (Prefs.presentOnly)
 def presentOnlyOf = { String game -> tsvRows(game, 'fps_limit_present').isEmpty() ? '' : '1' }
+// The rate the game's own frame rate runs at in play (game.tsv fps_own <fps>, for a game without fps_target): the launcher offers its own rate as one choice, Default, <fps> fps (Prefs.fpsOwn)
+def fpsOwnOf = { String game -> def r = tsvRows(game, 'fps_own'); r.isEmpty() || r[0].size() < 2 || !(r[0][1].trim() ==~ /[0-9]+/) ? '' : r[0][1].trim() }
 // Whether the game's framework runs a whole number of fixed steps a frame that the host can hold (game.tsv fps_steps rows): "1", or empty. The launcher then offers
 // Hold 60 fps (Prefs.steps, Prefs.hold60: DM_FPS_HOLD60), one step a frame, where the game's own mode drops to two steps (30 fps) after a frame its work overran
 // or a host frame step (fps_target with the rewriter's FRAME_STEP stubs in the profile's patches.py: Ocarina of Time), which Hold 60 fps keeps at one vsync, late time paid back
@@ -267,7 +296,7 @@ def velaFgOf = { String game ->
         throw new GradleException("$game: vela_fg takes one row with 0 or 1")
     rows[0][1]
 }
-def nxProfiles = nxGames.collect { g -> [g, nameOf(g).replaceAll(/[\t\n\\"]/, ' '), shaderTotalOf(g), shaderInputsOf(g), buildsOf(g), reqsOf(g), statusOf(g), deltaOf(g), stampOf(g), resolutionOf(g), romfsChecksOf(g), gpuTsOf(g), windowOf(g), decoupleOf(g), drsOf(g), fpsLimitOf(g), dlssOf(g), presentOnlyOf(g), stepsOf(g), tsvRows(g, 'mesh_vegetation_cut').isEmpty() ? '' : '1', optionsOf(g), sceneOf(g), presetsOf(g), skipLayersOf(g), recommendOf(g), variantsOf(g), presetFromOf(g), linkPlayOf(g), aspectsOf(g), timeOfDayOf(g), cheatsOf(g), modsOf(g), variantModsOf(g), velaFgOf(g)].join('\\t') }
+def nxProfiles = nxGames.collect { g -> [g, nameOf(g).replaceAll(/[\t\n\\"]/, ' '), shaderTotalOf(g), shaderInputsOf(g), buildsOf(g), reqsOf(g), statusOf(g), deltaOf(g), stampOf(g), resolutionOf(g), romfsChecksOf(g), gpuTsOf(g), windowOf(g), decoupleOf(g), drsOf(g), fpsLimitOf(g), dlssOf(g), presentOnlyOf(g), stepsOf(g), tsvRows(g, 'mesh_vegetation_cut').isEmpty() ? '' : '1', optionsOf(g), sceneOf(g), presetsOf(g), skipLayersOf(g), recommendOf(g), variantsOf(g), presetFromOf(g), linkPlayOf(g), aspectsOf(g), timeOfDayOf(g), cheatsOf(g), modsOf(g), variantModsOf(g), fpsOwnOf(g), velaFgOf(g)].join('\\t') }
 def lockOf = { String key -> def f = new File(repo, 'dm/gfx/tools/dmsh_chain.lock'); f.isFile() ? (f.readLines().find { it.startsWith(key + '\t') }?.split('\t')?.getAt(1) ?: 'unknown') : 'unknown' }
 
 android {

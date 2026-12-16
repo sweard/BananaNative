@@ -264,6 +264,10 @@
     <string name="game_for_this_game_only_default">仅针对此游戏。默认跟随设置。</string>
     <string name="game_frame_generation_lossless_scaling_yo">插帧（Lossless Scaling，使用你自己的 Lossless.dll）</string>
     <string name="game_frame_generation_lsfg">插帧（LSFG）</string>
+    <string name="game_fg_native">Native FG</string>
+    <string name="game_fg_lsfg">LSFG</string>
+    <string name="game_fg_native_help">内置插帧，适用于提供运动矢量和深度的游戏，画质高。不支持的游戏仍使用 LSFG。</string>
+    <string name="game_fg_native_help_no_lsfg">内置插帧，适用于提供运动矢量和深度的游戏，画质高。不支持的游戏没有插帧：此版本不包含 LSFG。</string>
     <string name="game_frames_per_game_frame">每个游戏帧生成的帧数</string>
     <string name="game_full">（完整）</string>
     <string name="game_full_game_speed">完整游戏速度</string>
@@ -615,6 +619,7 @@
     <string name="game_menu_gpu_driver">GPU 驱动：%1$s</string>
     <string name="game_menu_system_driver">系统</string>
     <string name="game_n_fps">%1$d fps</string>
+    <string name="game_default_n_fps">默认，%1$d fps</string>
     <string name="game_size_percent">大小 %1$d %%</string>
     <string name="game_button_mapping_applies">按键映射：%1$s，下次启动生效</string>
     <string name="game_whole_frames">此游戏以整帧运行：%1$d fps 将以 %2$d fps 运行，保持完整游戏速度。</string>
@@ -697,6 +702,13 @@
     <string name="game_controller_colon">手柄：%1$s</string>
     <string name="game_switch_button">Switch %1$s</string>
     <string name="game_press_button_for_switch">请按下对应 Switch %1$s 的手柄按键。</string>
+    <string name="game_mapping_all_controllers">所有控制器（默认）</string>
+    <string name="game_mapping_pick_controller">选择要更改的按键映射：</string>
+    <string name="game_mapping_for_controller">仅适用于 %1$s。未更改的按键保持 Switch 位置。</string>
+    <string name="game_mapping_presets">快捷布局：</string>
+    <string name="game_preset_switch">Switch (B/A, Y/X)</string>
+    <string name="game_preset_xbox">Xbox (A/B, X/Y)</string>
+    <string name="game_preset_xbox_ab">Xbox A/B</string>
     <string name="prepare_has_this_apps_library">已有此应用的着色器库（%1$s）：可以游玩。</string>
     <string-array name="arr_theme">
         <item>跟随系统</item>
@@ -816,6 +828,7 @@
     <string name="game_applies_from_the_next_frame">从下一帧起生效，并为此游戏保留（与游戏设置 › 放大器相同的设置）。</string>
     <string name="game_applies_from_the_next_frame_2">从下一帧起生效，并为此游戏保留（与游戏设置 › 屏幕缩放相同的设置）。</string>
     <string name="game_applies_at_the_next_start">下次启动时生效（本次运行不接受实时更改：DM_CTL 已关闭）。</string>
+    <string name="game_restart_for_fg_stability">重启游戏可获得最佳的插帧稳定性。</string>
     <string name="game_applies_at_once_kept_for">立即生效，并为此游戏保留（与游戏设置 › 高级相同的设置）。</string>
     <string name="game_shaders_the_game_lacks_are_3">游戏缺少的着色器会在运行时生成。开关位于游戏页面 › 高级 › 游玩时生成着色器（默认开启；更改在下次启动时生效）。</string>
     <string name="game_the_game_runs_on_behind">游戏仍在此面板后面运行；所有更改立即生效并保留，标注为下次启动的除外。</string>
@@ -1029,6 +1042,8 @@
     <string name="game_phone_540p_960x540">手机 540p (960x540)</string>
     <string name="game_phone_720p_1280x720">手机 720p (1280x720)</string>
     <string name="game_phone_900p_1600x900">手机 900p (1600x900)</string>
+    <string name="game_scene_window">%1$s · 3D %2$s，画面 %3$s</string>
+    <string name="game_scene_window_own">%1$s · 3D %2$s，画面 %3$s（游戏自己的）</string>
     <string name="game_phone_1080p_1920x1080">手机 1080p (1920x1080)</string>
     <string name="game_phone_1440p_2560x1440">手机 1440p (2560x1440)</string>
     <string name="game_original_the_game_s_own">原始（游戏自己的大小）</string>
@@ -1517,4 +1532,19 @@
     <string name="vela_fg">Vela NPU 2× 插帧（%1$s）</string>
     <string name="vela_fg_experimental">Vela NPU 2× 插帧（%1$s，待验证）</string>
     <string name="vela_sr">FSR 4 超分（NPU）</string>
+    <string name="game_res_up_to">最高 %1$s（动态）</string>
+    <string name="game_res_up_to_own">最高 %1$s（动态，游戏自带）</string>
+    <string name="game_res_draws_here">%1$s · 此处绘制 %2$s</string>
+    <string name="render_res_custom_setup">自定义设置</string>
+    <string name="game_res_not_live">游戏分辨率：此宿主无法在运行中更改；下次启动时生效</string>
+    <string name="render_res_window_not_live">分辨率：此宿主无法在运行中更改窗口；下次启动时生效</string>
+    <string name="render_res_not_live">分辨率：此宿主无法在运行中更改；下次启动时生效</string>
+    <string name="res_preset_note">窗口和 3D 画面一起设置；越低越快、越柔和。游戏运行中窗口立即改变，3D 画面在下次启动游戏时改变。</string>
+    <string name="res_preset_recommended">%1$s（推荐）</string>
+    <string name="res_preset_game_own">%1$s（游戏自带）</string>
+    <string name="res_preset_about">约 %1$s</string>
+    <string name="res_preset_window_own">游戏自带</string>
+    <string name="res_preset_scene_own">游戏自带的动态分辨率</string>
+    <string name="res_preset_scene_floor">动态，至少 %1$s</string>
+    <string name="res_preset_detail">窗口 %1$s · 3D %2$s</string>
 </resources>

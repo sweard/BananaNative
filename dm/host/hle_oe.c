@@ -7,10 +7,17 @@
 // The operation mode is runtime state (the front end can change it: iOS overheat downgrade switches to handheld): the single source is here, taken once from DM_OPMODE at startup, the environment variable is not read again afterwards
 #include <stdatomic.h>
 #include <unistd.h>
+// A game whose main build matched its window_table row, with the table on (loader.c), takes it from the Graphics quality instead (DM_GFX_QUALITY: quality console,
+// performance handheld) unless DM_OPMODE is set
 static _Atomic int g_opmode = -1;
+__attribute__((weak)) int dm_window_table_opmode(void) { return -1; }   // loader.c; the weak default is for builds without it (the unit tests that include this file)
 int dm_opmode(void) {
     int m = g_opmode;
-    if (m < 0) { const char *e = getenv("DM_OPMODE"); int v = e ? atoi(e) : DM_GAME_OPMODE; int exp = -1; atomic_compare_exchange_strong(&g_opmode, &exp, v); m = g_opmode; }
+    if (m < 0) {
+        const char *e = getenv("DM_OPMODE"); int wt = e ? -1 : dm_window_table_opmode(), v = e ? atoi(e) : wt >= 0 ? wt : DM_GAME_OPMODE;
+        int exp = -1; atomic_compare_exchange_strong(&g_opmode, &exp, v); m = g_opmode;
+        if (wt >= 0) LOG("oe: operation mode %d (%s, the Graphics quality: DM_GFX_QUALITY)", v, v ? "console" : "handheld");
+    }
     return m;
 }
 // ---------- System notification queue (AppletMessage): front end state changes → fetched by the game every frame with TryPopNotificationMessage ----------
@@ -333,11 +340,20 @@ static void oe_state_set(int m, int scale, int64_t size) {
 // gives (Original without a row); a size of 0x0 is the game's own. nxhost_graphics_mode_set keeps the size (a launcher built before the size)
 // hle_render.c: a render setting changed while the game runs; the game reads it in GetPerformanceMode, which notification 31 asks for
 void dm_oe_perfmode_notify(void) { if (g_ntf_perfmode) mq_push(MSG_PERFMODE); }
+// A window_table game (loader.c) sizes its window at load from Resolution / Upscaling quality / Graphics quality: a live scale or mode change would leave the written entry,
+// so both calls are start-only there (one line, nothing changed), only when main's build matched the row and the table is on
+static int gfx_live_refused(int scale, int m) {
+    if (dm_window_table_opmode() < 0) return 0;
+    LOG("[res] the in-game panel's graphics scale %d / operation mode %d: start-only for this game's window_table row; nothing changed", scale, m);
+    return 1;
+}
 __attribute__((visibility("default"))) void nxhost_graphics_mode_set(int scale, int m) {
+    if (gfx_live_refused(scale, m)) return;
     LOG("main: Game resolution from the launcher's in-game panel: graphics scale %d, operation mode %d (-1: the game's own)", scale, m);
     oe_state_set(m < 0 ? DM_GAME_OPMODE : m, scale < 0 ? 3 : scale, -1);
 }
 __attribute__((visibility("default"))) void nxhost_graphics_set(int scale, int m, int w, int h) {
+    if (gfx_live_refused(scale, m)) return;
     LOG("main: Game resolution from the launcher's in-game panel: graphics scale %d, operation mode %d (-1: the game's own), graphics size %dx%d", scale, m, w, h);
     oe_state_set(m < 0 ? DM_GAME_OPMODE : m, scale < 0 ? 3 : scale, w > 0 && h > 0 ? (int64_t)w << 16 | h : 0);
 }

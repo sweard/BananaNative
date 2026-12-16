@@ -18,6 +18,9 @@ set(SHIM ${ROOT}/linux/shim)
 set(AND ${ROOT}/android/host)
 set(GEN ${CMAKE_CURRENT_BINARY_DIR}/gen)
 
+find_program(NX_GLSLC glslc NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+include(${GFX}/vk_android/gsr2/convert_shader.cmake)
+
 set(ASM_IN ${HOST}/entry.S ${GFX}/nvn/nvn_entry.S ${GFX}/nvn/nvn_thunks.S)
 set(ASM_OUT)
 foreach(s ${ASM_IN})
@@ -73,7 +76,7 @@ add_custom_target(nxhost_seed COMMAND ${Python3_EXECUTABLE} ${ROOT}/dm/games/gam
 
 # tls_slot.c first: its variable must be the first of the executable's thread-local block (linux/host/tls_slot.c)
 add_executable(nxhost ${CMAKE_CURRENT_SOURCE_DIR}/tls_slot.c ${CMAKE_CURRENT_SOURCE_DIR}/main_linux.c ${CMAKE_CURRENT_SOURCE_DIR}/front_sdl.c ${HOST_C} ${GFX_C} ${SHIM_C} ${ASM_OUT} ${GAME_H} ${SEED_H})
-add_dependencies(nxhost nxhost_seed)
+add_dependencies(nxhost nxhost_seed nx_gsr2_convert)
 set_target_properties(nxhost PROPERTIES OUTPUT_NAME nxhost_${GAME})
 target_include_directories(nxhost BEFORE PRIVATE ${SHIM}/include)
 # SDL3 (window, gamepads, audio): headers and library of the target system copied into linux/sysroot, else SDL3 built from source (linux/build.sh)
@@ -82,7 +85,7 @@ target_include_directories(nxhost PRIVATE ${NX_SYSROOT}/include)
 target_link_directories(nxhost PRIVATE ${NX_SYSROOT}/lib)
 # run time: a libSDL3.so.0 in lib/ next to the binary wins, else the system one
 set_target_properties(nxhost PROPERTIES BUILD_WITH_INSTALL_RPATH ON INSTALL_RPATH "\$ORIGIN/lib")
-target_include_directories(nxhost PRIVATE ${GEN}/${GAME} ${GFX}/nvn/include ${TP}/vulkan-headers/include ${TP}/libvpx ${TP}/libvpx/config ${TP}/dav1d/include ${TP}/stb_vorbis ${HOST} ${NX_COOP_VENDOR_DIR})
+target_include_directories(nxhost PRIVATE ${GEN} ${GEN}/${GAME} ${GFX}/nvn/include ${TP}/vulkan-headers/include ${TP}/libvpx ${TP}/libvpx/config ${TP}/dav1d/include ${TP}/stb_vorbis ${HOST} ${NX_COOP_VENDOR_DIR})
 target_compile_definitions(nxhost PRIVATE _GNU_SOURCE __ANDROID__=1 __ANDROID_API__=33 NX_LINUX=1 main=nx_host_main DM_NUP_ZSTD NX_COOP_VENDOR=${NX_COOP_VENDOR} $<$<BOOL:${NX_LSFG}>:NX_LSFG>)
 target_compile_options(nxhost PRIVATE -O1 -g -Wall -Wno-unused-function -Wno-format -Wno-builtin-macro-redefined -fvisibility=hidden -include ${SHIM}/include/nx_linux_compat.h)
 file(GLOB VKA_C ${GFX}/vk_android/*.c)

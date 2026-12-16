@@ -722,6 +722,13 @@ Games read this count as a position in their own command memory and size their h
 
 ## NVN entry points
 
+### Comparing texture views
+
+- **Symptom:** scene loads repeatedly log `[RED] NVN unimplemented function called: nvnTextureViewCompare`.
+- **Cause:** the generic unimplemented handler returns false for every pair of views, including identical views.
+- **Fix:** compare the initialized view state, including the flags that distinguish an explicit property from one inherited from the texture. Ignore the reserved bytes.
+- **Found on:** [Kirby Air Riders](../../dm/games/040077201BE50000/README.md#found-on-this-game).
+
 ### Sampler builder queries leave renderer state unread
 
 - **Symptom:** `[RED] NVN unimplemented function called: nvnSamplerBuilderGetLodBias`, `nvnSamplerBuilderGetCompare`, `nvnSamplerBuilderGetBorderColor`, `nvnSamplerBuilderGetMaxAnisotropy` or `nvnSamplerBuilderGetReductionFilter` during renderer setup.
@@ -843,6 +850,14 @@ Games read this count as a position in their own command memory and size their h
 - **Fix:** the texture, buffer and event builders return the pool and offset `SetStorage` stored (the pool getters return its address, as `nvnTextureGetMemoryPool` does; the [buffer and texture query declarations are now corrected](#builder-queries-return-pointers-and-retained-state); the event queries still use `NVN_NOPROTO`), and the texture builder's raw storage class is the texture's (1): it only names the page kind a virtual pool maps (`NVNmappingRequest.storageClass`), which the host's virtual pools do not distinguish.
 - **Found on:** [EA SPORTS FC 27](../../dm/games/0100C49025D3E000/README.md) (SDK 22, Frostbite's NVN renderer NRO).
 
+### Texture storage classes (`GetStorageClass`)
+
+- **Symptom:** out-of-memory error (`9`) inside the game's texture allocator, leaving `GXTexture+0x40` NULL and crashing at `main+0x18cb844` on boot (before the title screen) or at `main+0x2a23818` when loading the 3D world; with one class per compressible format and sample count on NVN2, a glowing neon-yellow Great Deku Tree mustache in Ocarina of Time on Qualcomm's driver (Turnip unaffected).
+- **Cause:** `nvnTextureBuilderGetStorageClass` and `nvnTextureGetStorageClass` both returned `0`. FromSoftware's NVN allocator (`main+0x2eec11c`) routes textures by storage class: `0x100` (`NVN_STORAGE_CLASS_BUFFER`) goes to its 2,176 MB main pool, the non-compressible 2D probe class (`256×256 RGBA8`) goes to its 512 MB fallback pool, and any other class allocates a dedicated `NVN_MEMORY_POOL_FLAGS_COMPRESSIBLE` pool. Returning `0` for every texture dumped all compressible render targets, depth buffers, and streamed textures into the 512 MB pool (exhausting it on boot); separating NVN2 non-compressible block-linear from `0x100` still left the 2,176 MB pool unused and exhausted the 512 MB pool on world load. On Tegra Ampere (NVN2), pitch-linear and non-compressible block-linear share the unified generic storage class (`0x100`), whereas Maxwell (NVN1) separates pitch-linear (`0x100`) from non-compressible block-linear (`0x1FE`). Compressible textures on Maxwell take one class per depth/stencil format, color bytes-per-block and sample count; Turing/Ampere compress through unified generic kinds, so NVN2 has one compressible depth/stencil class (`0x120`) and one compressible color class (`0x140`). Emitting Maxwell's 41 compressible classes on NVN2 made Ocarina of Time's `agl::utl::DynamicTextureAllocator` (`main+0xc2cc00`, which probes 94 formats in 4 groups) create 41 aliased 305 MiB `MapVirtual` pools, one per class, and misrender on Qualcomm's driver; with the NVN2 classes it makes 3 and draws the bark brown. ELDEN RING tests only `0x100` and its probe class, so it behaves the same with either.
+- **Fix:** `nvn_tex_storage_class` (`dm/gfx/nvn/nvn_tex.c`) returns `0x100` for buffer/linear textures. For NVN1 (`dm_sdk_ounce()` not set) it returns `0x1FE` for non-compressible block-linear textures and Maxwell's per-format classes for `NVN_TEXTURE_FLAGS_COMPRESSIBLE` (keyed by depth/stencil format or color bytes-per-block and sample count); for NVN2, `0x100` for non-compressible block-linear, `0x120` for compressible depth/stencil and `0x140` for compressible color. Both `nvnTextureBuilderGetStorageClass` and `nvnTextureGetStorageClass` call it.
+- **Check:** `t_tex_layout.c` (storage classes): buffer and linear textures (with and without `COMPRESSIBLE`) on NVN1 and NVN2; on NVN1 `0x1FE` and one compressible class per color bytes-per-block, depth/stencil format and sample count; on NVN2 `0x100`, and `0x140` for every compressible color format (4/8/16 bytes, sRGB, 0-8 samples) and `0x120` for every compressible depth/stencil one.
+- **Found on:** ELDEN RING Tarnished Edition (`0400F5802371E000`, 1.0.1, SDK 19.3.9, NVN2); [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md) (`0400486024DEC000`, NVN2): the Great Deku Tree's mustache.
+
 ### `Map` of a pool without CPU access returns NULL
 
 - **Symptom:** `[nvn-mtl] FATAL buffer copy address is in no memory pool src=0x70d08a8b00 dst=0 n=0x29a00` as a match loads: a recorded `CopyBufferToBuffer` whose destination is 0.
@@ -936,3 +951,10 @@ Games read this count as a position in their own command memory and size their h
 - **Cause:** the Vulkan replay leaves primitive restart disabled on list topologies. Passing the NVN list unchanged treats the marker and incomplete runs as ordinary indices.
 - **Fix:** for direct triangle lists, compact complete triangles into a scratch index buffer and reset the grouping at each NVN restart index. Keep the draw's base vertex, base instance and instance count.
 - **Found on:** NVN restart-separated triangle lists, covered by a synthetic index stream with consecutive markers and incomplete runs. Upstream PR #2665 documents the Metal case.
+
+### A refused descriptor pool overwrites another pool
+
+- **Symptom:** An invalid registration or a pool without a host range can reuse another pool's descriptors.
+- **Cause:** Initialization used to succeed after range allocation failed. Registration added the guest ID without checking the pool size.
+- **Fix:** Give refused pools zero slots, validate all four registration entry points, and bound the allocator by the host table sizes. A base-zero texture pool can use all 2^20 slots.
+- **Found on:** Upstream nxnative's [Pokémon FireRed report](https://github.com/seedds/nxnative/commit/3af95f598), where a game ignored the unsuccessful pool initialization.

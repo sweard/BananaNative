@@ -12,7 +12,7 @@
 #include <string.h>
 #include <stdio.h>
 
-enum { OpExtInst = 12, OpName = 5, OpMemberName = 6, OpEntryPoint = 15, OpTypeInt = 21, OpTypeFloat = 22, OpTypeVector = 23, OpTypePointer = 32, OpFunction = 54,
+enum { OpExtInstImport = 11, OpExtInst = 12, OpName = 5, OpMemberName = 6, OpEntryPoint = 15, OpTypeInt = 21, OpTypeFloat = 22, OpTypeVector = 23, OpTypePointer = 32, OpFunction = 54,
        OpVariable = 59, OpLoad = 61, OpAccessChain = 65, OpInBoundsAccessChain = 66, OpDecorate = 71, OpMemberDecorate = 72, OpBitcast = 124,
        OpDecorateId = 332, OpDecorateString = 5632, OpMemberDecorateString = 5633 };
 enum { DecLocation = 30, SCInput = 1 };
@@ -250,6 +250,35 @@ enum { OpUndef = 1, OpExecutionMode = 16, OpTypeRuntimeArray = 29, OpTypeStruct 
 enum { SCUniform = 2, SCPrivate = 6, SCImage = 11, SCStorageBuffer = 12, SCPhysicalStorageBuffer = 5349, DecBufferBlock = 3, DecArrayStride = 6, DecOffset = 35,
        DecBinding = 33, DecDescriptorSet = 34, BIPrimitiveId = 7 };
 static int sc_mem(uint32_t sc) { return sc == SCUniform || sc == SCImage || sc == SCStorageBuffer || sc == SCPhysicalStorageBuffer; }
+
+// A single GLCompute entry point whose only block immediately returns.
+int vka_spv_compute_empty(const uint32_t *w, size_t nw) {
+    enum { OpNop = 0, OpLine = 8, OpNoLine = 317, ModelCompute = 5 };
+    if (nw < 5 || w[0] != 0x07230203) return 0;
+    uint32_t entry = 0;
+    unsigned body = 0;
+    for (size_t i = 5; i < nw;) {
+        uint32_t len = w[i] >> 16, op = w[i] & 0xffff;
+        if (!len || len > nw - i) return 0;
+        if (op == OpEntryPoint) {
+            if (entry || body || len < 4 || w[i + 1] != ModelCompute || !w[i + 2] || w[i + 2] >= w[3]) return 0;
+            entry = w[i + 2];
+        } else if (op == OpFunction) {
+            if (body || !entry || len != 5 || w[i + 2] != entry) return 0;
+            body = 1;
+        } else if ((op == OpLine && len == 4) || ((op == OpNoLine || op == OpNop) && len == 1)) {
+            // Debug locations and padding do not execute.
+        } else if (body) {
+            if (body == 1 && op == OpLabel && len == 2) body++;
+            else if (body == 2 && op == OpReturn && len == 1) body++;
+            else if (body == 3 && op == OpFunctionEnd && len == 1) body++;
+            else return 0;
+        }
+        i += len;
+    }
+    return body == 4;
+}
+
 static int is_term(uint32_t op) { return op == OpBranch || op == OpBranchConditional || op == OpSwitch || op == OpKill || op == OpReturn || op == OpReturnValue || op == OpUnreachable || op == OpTerminateInvocation; }
 static int is_annot(uint32_t op) { return op == OpDecorate || op == OpMemberDecorate || op == OpDecorationGroup || op == OpGroupDecorate || op == OpGroupMemberDecorate || op == OpDecorateId || op == OpDecorateString || op == OpMemberDecorateString; }
 // One pass of the rewrite, run twice: the first records in rec where each split block of the input ends, the second gives that to the phis (last) that name such a block
@@ -2058,4 +2087,128 @@ uint32_t vka_half_bcast_size(const vka_half_bcast_in *in, const char **why) {
     if (!sg) { *why = "the compute subgroup size varies and this form's pipeline does not require one"; return 0; }
     if (sg != 32 && sg != 64 && sg != 128) { *why = "the compute subgroup size is not 32, 64 or 128"; return 0; }
     return sg;
+}
+
+// Prove that every access uses the same uniform handle before the replay resolves the image on the CPU.
+// The translator represents a pointer into this block as (address + offset - align_down(address)) >> 2.
+enum { UI_ADD = 128, UI_SUB = 130, UI_SHR = 194, UI_AND = 199, UI_UMIN = 38 };
+static const uint32_t *ui_def(const uint32_t *const *defs, uint32_t bound, uint32_t id, unsigned op, unsigned len) {
+    for (unsigned i = 0; id < bound && defs[id] && i < 16; i++) {
+        const uint32_t *x = defs[id]; unsigned code = x[0] & 0xffff, words = x[0] >> 16;
+        if (code == op && words == len) return x;
+        if ((code != OpBitcast && code != OpCopyObject) || words != 4) break;
+        id = x[3];
+    }
+    return NULL;
+}
+static int ui_constant(const uint32_t *const *defs, uint32_t n, uint32_t id, uint32_t value) {
+    const uint32_t *c = ui_def(defs, n, id, OpConstant, 4);
+    return c && c[3] == value;
+}
+static int ui_driver_address(const uint32_t *const *defs, uint32_t n, uint32_t id, unsigned driver, unsigned row) {
+    const uint32_t *ld = ui_def(defs, n, id, OpLoad, 4);
+    const uint32_t *ac = ld ? ui_def(defs, n, ld[3], OpAccessChain, 7) : NULL;
+    return ac && ac[3] == driver && ui_constant(defs, n, ac[4], 0)
+           && ui_constant(defs, n, ac[5], row) && ui_constant(defs, n, ac[6], 0);
+}
+static int ui_offset(const uint32_t *const *defs, uint32_t n, uint32_t id, unsigned glsl,
+                     unsigned drv, unsigned buf, unsigned row, unsigned align, unsigned count, unsigned *offset) {
+    const uint32_t *min = ui_def(defs, n, id, OpExtInst, 7);
+    if (!min || min[3] != glsl || min[4] != UI_UMIN || !ui_constant(defs, n, min[6], count - 1)) return 0;
+    const uint32_t *mask = ui_def(defs, n, min[5], UI_AND, 5);
+    if (!mask || !ui_constant(defs, n, mask[4], 0xfffff)) return 0;
+    const uint32_t *ld = ui_def(defs, n, mask[3], OpLoad, 4);
+    const uint32_t *ac = ld ? ui_def(defs, n, ld[3], OpAccessChain, 6) : NULL;
+    if (!ac || ac[3] != buf || !ui_constant(defs, n, ac[4], 0)) return 0;
+    const uint32_t *shr = ui_def(defs, n, ac[5], UI_SHR, 5);
+    if (!shr || !ui_constant(defs, n, shr[4], 2)) return 0;
+    const uint32_t *sub = ui_def(defs, n, shr[3], UI_SUB, 5);
+    if (!sub) return 0;
+    const uint32_t *base = ui_def(defs, n, sub[4], UI_AND, 5);
+    if (!base || !ui_constant(defs, n, base[4], 0u - align) || !ui_driver_address(defs, n, base[3], drv, row)) return 0;
+    uint32_t addr = sub[3], delta = 0;
+    for (unsigned i = 0; i < 4; i++) {
+        const uint32_t *add = ui_def(defs, n, addr, UI_ADD, 5);
+        if (!add) break;
+        const uint32_t *c = ui_def(defs, n, add[4], OpConstant, 4);
+        if (!c) return 0;
+        delta += c[3]; addr = add[3];
+    }
+    if (!ui_driver_address(defs, n, addr, drv, row) || delta > UINT16_MAX - 3 || (delta & 3)) return 0;
+    *offset = delta; return 1;
+}
+int vka_spv_uniform_image(uint32_t *w, size_t nw, unsigned image_binding, unsigned driver_binding,
+                          unsigned buffer_binding, unsigned driver_row, unsigned align, unsigned count, int scalar, unsigned *offset) {
+    if (nw < 5 || w[0] != 0x07230203 || w[3] > nw || !align || (align & (align - 1)) || count < 2) return 0;
+    uint32_t n = w[3], image = 0, drv = 0, buf = 0, glsl = 0, seen = 0, ptr = 0;
+    const uint32_t **defs = calloc(n, sizeof *defs + 1);
+    if (!defs) return 0;
+    uint8_t *draw_set = (uint8_t *)(defs + n);
+    int match = 0;
+    for (size_t i = 5; i < nw;) {
+        const uint32_t *x = w + i; unsigned op = x[0] & 0xffff, len = x[0] >> 16;
+        if (!len || len > nw - i) goto done;
+        if (op == OpDecorate && len == 4 && x[2] == DecDescriptorSet && x[1] < n && x[3] == 0) draw_set[x[1]] = 1;
+        else if (op == OpExtInstImport && len == 6 && !memcmp(x + 2, "GLSL.std.450", 13)) glsl = x[1];
+        else if (len >= 4 && x[2] < n && (op == OpLoad || op == OpAccessChain || op == OpExtInst || op == OpBitcast ||
+                 op == OpCopyObject || op == OpConstant || op == UI_ADD || op == UI_SUB || op == UI_SHR || op == UI_AND))
+            defs[x[2]] = x;
+        i += len;
+    }
+    for (size_t i = 5; glsl && i < nw; i += w[i] >> 16) {
+        const uint32_t *x = w + i;
+        if ((x[0] & 0xffff) != OpDecorate || x[0] >> 16 != 4 || x[2] != DecBinding || x[1] >= n || !draw_set[x[1]]) continue;
+        if (x[3] == image_binding) image = x[1];
+        if (x[3] == driver_binding) drv = x[1];
+        if (x[3] == buffer_binding) buf = x[1];
+    }
+    if (!image || !drv || !buf) goto done;
+    for (size_t i = 5; i < nw; i += w[i] >> 16) {
+        const uint32_t *x = w + i; unsigned op = x[0] & 0xffff, len = x[0] >> 16;
+        if ((op == OpAccessChain || op == OpInBoundsAccessChain) && len >= 4 && x[3] == image) {
+            unsigned off;
+            if (op != OpAccessChain || len != 5 || !ui_offset(defs, n, x[4], glsl, drv, buf, driver_row, align, count, &off) ||
+                (seen && off != *offset)) goto done;
+            if (ptr && x[1] != ptr) goto done;
+            ptr = x[1]; seen++; *offset = off;
+            if (x[2] >= n) goto done;
+            if (scalar) draw_set[x[2]] = 2;
+        }
+    }
+    if (!seen) goto done;
+    if (scalar) {
+        // Only lower a variable whose element pointers are used by loads directly.
+        int ptr_declared = 0, variable_seen = 0, in_functions = 0;
+        for (size_t i = 5; i < nw; i += w[i] >> 16) {
+            const uint32_t *x = w + i; unsigned op = x[0] & 0xffff, len = x[0] >> 16;
+            if (op == OpTypePointer && len == 4 && x[1] == ptr && x[2] == 0) ptr_declared = 1;
+            if (op == OpVariable && len >= 4 && x[2] == image) {
+                if (len != 4 || !ptr_declared || x[3] != 0) goto done;
+                variable_seen = 1;
+            }
+            if ((op == OpName || op == OpDecorate || op == OpDecorateId) && len >= 2 && x[1] < n && draw_set[x[1]] == 2) goto done;
+            if (op == OpFunction) in_functions = 1;
+            if (!in_functions) continue;
+            int direct_access = op == OpAccessChain && len == 5 && x[3] == image;
+            for (unsigned j = 1; j < len; j++) {
+                if (x[j] == image && !(direct_access && j == 3)) goto done;
+                if (x[j] >= n || draw_set[x[j]] != 2) continue;
+                if (!(direct_access && j == 2) && !(op == OpLoad && len == 4 && j == 3)) goto done;
+            }
+        }
+        if (!variable_seen) goto done;
+    }
+    for (size_t i = 5; i < nw;) {
+        uint32_t *x = w + i; unsigned op = x[0] & 0xffff, len = x[0] >> 16;
+        if (op == OpAccessChain && len == 5 && x[3] == image) {
+            if (scalar) for (unsigned j = 0; j < len; j++) x[j] = 1u << 16;  // OpNop
+        } else if (scalar && op == OpVariable && len == 4 && x[2] == image) x[1] = ptr;
+        else if (scalar && op == OpLoad && len == 4) {
+            if (x[3] < n && draw_set[x[3]] == 2) x[3] = image;
+        }
+        i += len;
+    }
+    match = 1;
+done:
+    free(defs); return match;
 }

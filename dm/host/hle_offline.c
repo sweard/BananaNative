@@ -48,7 +48,9 @@ static void ldn_resolve_id(void *intent) {
     uint64_t id;
     memcpy(&id, intent, sizeof id);
     if (id == UINT64_MAX) {
-        id = DM_GAME_PROGRAM_ID;
+        // Paired titles can share LocalCommunicationId[0] in control.nacp.
+        if (dm_control_read(0x30b0, &id, sizeof id) || !id || id == UINT64_MAX)
+            id = DM_GAME_PROGRAM_ID;
         memcpy(intent, &id, sizeof id);
     }
 }

@@ -4,6 +4,13 @@ Guest threads, their synchronization and how the host schedules them. Each entry
 
 ## Thread creation and cores
 
+### A worker inherits its creator's floating-point status
+
+- **Symptom:** objects stop falling in upstream Immortals Fenyx Rising when Havok workers run with flush-to-zero disabled.
+- **Cause:** Horizon copies FPCR and FPSR at `CreateThread`. A host pthread's initial floating-point state cannot represent the creator's guest state at that call.
+- **Fix:** save both values from the SVC gate frame and restore them before the worker enters guest code.
+- **Found on:** [Immortals Fenyx Rising upstream](https://github.com/seedds/nxnative/commit/b9be94f7b).
+
 ### Concurrent first use of scheduler settings
 
 - **Symptom:** TSan reports races when guest threads first yield, sleep briefly, or enter rewritten spin waits together; a concurrent caller could also see `DM_YIELD_BACKOFF`'s default cap before its configured cap and start threshold were parsed.
@@ -344,3 +351,10 @@ The yield back-off (`DM_YIELD_BACKOFF`) and the rewriter's spin waits (`patch_ns
 - **Cause:** the compiler spills the loaded register to its stack between the exclusive load and store. An intervening store in the same reservation granule clears the reservation on affected CPUs.
 - **Fix:** rewrite that four-instruction loop to an acquire-release swap, the original spill, a zero status and a no-op. Leave a candidate alone if another direct branch can enter its interior. On Android the loader verifies LSE support when the rewriter emits a swap.
 - **Found on:** [Pokémon Legends: Arceus](../../dm/games/01001F5010DFA000/README.md), upstream on iOS. The Android rewriter fixtures cover the observed instructions.
+
+### A touch aborts the game on some MediaTek devices
+
+- **Symptom:** Touching the screen aborts the game in `CheckJNI::NewStringUTF` from MediaTek's `boostfwk`.
+- **Cause:** Linux keeps at most 15 bytes of a thread name. Truncating a guest name at that limit can split a UTF-8 character. The vendor touch booster reads the thread's name from procfs and passes it to JNI.
+- **Fix:** Use printable ASCII for Android thread names, replacing runs of other bytes with an underscore. The guest thread table still retains the full name for diagnostics, and ASCII prefixes used for thread placement are preserved.
+- **Found on:** [Super Mario Odyssey](../../dm/games/0100000000010000/README.md) on an Anbernic RG557, reported in [Peanuts Native #2745](https://github.com/igawa6/peanuts-native/issues/2745).

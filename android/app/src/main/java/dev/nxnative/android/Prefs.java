@@ -134,6 +134,10 @@ final class Prefs {
         int i = java.util.Arrays.asList(WINDOWS).indexOf(v);
         return i < 0 ? v : (shortName ? WINDOW_SHORT : WINDOW_NAMES)[i];
     }
+    /** A game's Game resolution choices: its own when its profile names them by the 3D scene (Profile.sceneWindows) or has res_choice rows (Profile.windowChoices), else WINDOWS */
+    static String[] windows(String titleId) { Profile p = Profile.of(titleId); if (p == null) return WINDOWS; String[] s = p.sceneWindows(); return s != null ? s : p.windowChoices(WINDOWS); }
+    /** A stored or default choice as the game's list holds it (Profile.sceneChoice, Profile.windowChoice), for the dialogs' checked row */
+    static String windowValue(String titleId, String v) { Profile p = Profile.of(titleId); return p == null ? v : p.sceneWindows() != null ? p.sceneChoice(v) : p.windowChoice(v); }
     static String window(Context c) { return of(c).getString("window", WINDOW_DEFAULT); }
     static void window(Context c, String v) { of(c).edit().putString("window", v).commit(); }
 
@@ -199,6 +203,18 @@ final class Prefs {
     static boolean ownPadMap(Context c, String titleId) { return of(c).contains(gameKey("pad_map", titleId)); }
     /** null: back to Default (follows Settings) */
     static void padMap(Context c, String titleId, String spec) { put(c, gameKey("pad_map", titleId), spec); }
+    /** Per-controller button map (PadMap.deviceKey): empty/unset falls back to game/global Button mapping */
+    static String padMapForDevice(Context c, String devKey) {
+        return devKey == null || devKey.isEmpty() ? "" : of(c).getString("pad_map_dev_" + devKey, "");
+    }
+    static boolean hasPadMapForDevice(Context c, String devKey) {
+        return devKey != null && !devKey.isEmpty() && of(c).contains("pad_map_dev_" + devKey);
+    }
+    static void padMapForDevice(Context c, String devKey, String spec) {
+        if (devKey == null || devKey.isEmpty()) return;
+        if (spec == null || spec.isEmpty()) of(c).edit().remove("pad_map_dev_" + devKey).commit();
+        else of(c).edit().putString("pad_map_dev_" + devKey, spec).commit();
+    }
 
     /** Game settings › Display (per game): false = Fit (keep aspect, letterboxed; the default), true = Stretch to screen (DM_VK_STRETCH=1: the picture fills the display) */
     /** Settings › Screen rotation: false = Landscape (the default: the game window is locked to landscape on a phone), true = Automatic (no orientation request, the window follows the display, portrait too) */
@@ -299,7 +315,7 @@ final class Prefs {
     static Integer recCap(Context c, String titleId) { return Recommend.cap(rec(c, titleId, Recommend.FPS_CAP), limited(titleId)); }
     /** Game settings › Reset to defaults: every choice of the game's own back to the main screen's default (Extra environment's lines stay) */
     static final String[] GAME_SETTINGS = {"window", "render_pct", "gfx_quality", "fps_cap", "gpu_driver", "gpu_ts", "pause_return", "ndsr_choice2", "ndsr_sharp", "drs2", "ram_saver", "ram_saver_strong", "decouple", "hold60", "vk_adpf_span_any", "full_vegetation", "gsr2_clarity", "dlss_sharp", "dlss_mode", "scene_res", "res_preset", "aspect", "cheats", "screen_scale",
-            "stretch", "picture_size", "motion_pct", "layer_label", "overlay", "lsfg", "lsfg_mult", "lsfg_target", "lsfg_flow", "lsfg_quality", "custom_card"};
+            "stretch", "picture_size", "motion_pct", "layer_label", "overlay", "lsfg", "lsfg_mult", "lsfg_target", "lsfg_flow", "vela_fg", "vela_fg_model", "vela_mlfi_preset", "vela_rife_preset", "lsfg_quality", "lsfg_engine", "custom_card"};
     static void resetGame(Context c, String titleId) {
         SharedPreferences.Editor e = of(c).edit();
         for (String k : GAME_SETTINGS) e.remove(gameKey(k, titleId));
@@ -454,6 +470,11 @@ final class Prefs {
     static boolean drsGame(String titleId) { Profile p = Profile.of(titleId); return p != null && p.drs; }
     /** A game whose DLSS runs on the host's GSR2 stand-in (game.tsv dlss_standin): its Upscaler row in Game settings and the in-game panel offers the stand-in's modes, with Motion clarity and Temporal sharpness (GameUpscaler, DlssTune) */
     /** Whether this game's frame limit only paces the presents (game.tsv fps_limit_present): the cap screens add PRESENT_ONLY_NOTE() */
+    /** The rate the game's own frame rate runs at in play (game.tsv fps_own), 0 when the profile does not say. Such a game's own rate, Default (a game without fps_target) and that
+     *  rate's cap are one choice, Default, <fps> fps: the cap of 60 gives back the frame rate the game asked for (fps_vmode), so the three run the same */
+    static int fpsOwn(String titleId) { Profile p = Profile.of(titleId); return p != null ? p.fpsOwn : 0; }
+    /** Whether a cap is fps_own's one choice (Default, the game's own or its rate) */
+    static boolean ownRateCap(String titleId, int v) { int o = fpsOwn(titleId); return o > 0 && (v <= 0 || v == o); }
     static boolean presentOnly(String titleId) { Profile p = Profile.of(titleId); return p != null && p.presentOnly; }
     static String PRESENT_ONLY_NOTE() { return Tx.s(R.string.game_present_only_note); }
     static boolean dlssGame(String titleId) { Profile p = Profile.of(titleId); return p != null && p.dlss; }
@@ -529,7 +550,15 @@ final class Prefs {
      * Profile.renderSetting (the lazy migration of an older Game resolution value); a pick writes all three
      */
     static Profile.Render render(Context c, Profile p, String titleId) {
-        return p.renderSetting(gameWindow(c, titleId), of(c).getInt(gameKey("render_pct", titleId), -1), of(c).getInt(gameKey("gfx_quality", titleId), -1));
+        if (p.wtQuality()) p.wtDevice(!p.dlss || GameUpscaler.dlssMode(c, titleId) == DlssTune.MODE_FSR3);   // Native and Quality: FSR 3.1 only (every device)
+        if (p.wtQuality() && !of(c).getBoolean(gameKey("render_wt", titleId), false)) {   // once: an older Game resolution value is not carried over (Profile.wtReset)
+            boolean unset = !ownWindow(c, titleId) && !of(c).contains(gameKey("render_pct", titleId));   // nothing of the game's own (a fresh install): the default, 1080p Performance
+            render(c, titleId, unset ? p.wtDefault() : p.wtReset());
+            of(c).edit().putBoolean(gameKey("render_wt", titleId), true).commit();
+        }
+        // quality rows: a Resolution not stored for the game is unset (Profile.wtDefault), not the main screen's window or the profile's android_window
+        String w = p.wtQuality() && !ownWindow(c, titleId) ? null : gameWindow(c, titleId);
+        return p.renderSetting(w, of(c).getInt(gameKey("render_pct", titleId), -1), of(c).getInt(gameKey("gfx_quality", titleId), -1));
     }
     static void render(Context c, String titleId, Profile.Render r) {
         of(c).edit().putString(gameKey("window", titleId), r.out).putInt(gameKey("render_pct", titleId), r.pct).putInt(gameKey("gfx_quality", titleId), r.quality ? 1 : 0).commit();

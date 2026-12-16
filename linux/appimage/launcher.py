@@ -409,14 +409,27 @@ class Window(QWidget):
 
     def run_tools(self):
         u, c, part = SRC.get('url'), SRC['commit'], self.src + '.part'
-        script = (f'set -e; rm -rf "{part}"; mkdir -p "{part}"; curl -fsSL --retry 3 "{u}/archive/{c}.tar.gz" | tar -xz -C "{part}" --strip-components=1; '
+        # (the archive goes to a file first: in `curl | tar` a failed download only shows as tar's error on an empty stream)
+        script = (f'set -e; rm -rf "{part}" "{part}.tar.gz"; mkdir -p "{part}"; curl -fsSL --retry 3 --connect-timeout 30 -o "{part}.tar.gz" "{u}/archive/{c}.tar.gz"; '
+                  f'tar -xzf "{part}.tar.gz" -C "{part}" --strip-components=1; rm -f "{part}.tar.gz"; '
                   f'NX_PACK_ENV="{PE}" "{part}/linux/tools/linux-pack.sh" setup; rm -rf "{self.src}"; mv "{part}" "{self.src}"; '
                   f'for o in "{PE}"/src-*; do [ "$o" = "{self.src}" ] || rm -rf "$o"; done')
         open(self.log, 'w').close(); self.start(script, self.tools_done)
 
     def tools_done(self, ok):
+        # The exit status alone is not enough: kde-inhibit (start's wrapper) exits 0 whatever its command did, so a failed download went on to the
+        # packer, which then stopped with only "No such file" in its log. The tools count as there when the files Prepare checks for are
         self.logf.close()
-        if not ok: return self.failed('Getting the pack tools failed.')
+        ok = ok and os.access(os.path.join(self.src, 'linux/tools/linux-pack.sh'), os.X_OK) and os.access(os.path.join(PE, 'venv/bin/python'), os.X_OK) \
+            and os.access(os.path.join(PE, 'dotnet/dotnet'), os.X_OK)
+        if not ok:
+            shutil.rmtree(self.src + '.part', ignore_errors=True)
+            try: os.remove(self.src + '.part.tar.gz')
+            except OSError: pass
+            log = open(self.log, errors='replace').read()
+            if 'curl:' in log:
+                return self.failed(f"Could not download this version's source from {SRC.get('url')}.\nCheck the internet connection (or whether the site is up) and try again.")
+            return self.failed('Getting the pack tools failed.')
         self.run_pack()
 
     def run_pack(self):

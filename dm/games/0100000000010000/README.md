@@ -61,6 +61,8 @@ No `patches.py`. `op_mode` stays docked: Odyssey only takes its motion moves in 
 
 ## Found on this game
 
+- [MediaTek touch crashes from truncated Android thread names](../../../docs/reference/threads.md#a-touch-aborts-the-game-on-some-mediatek-devices).
+
 - [Main's copies of a shader taken last, unchecked](../../../docs/reference/packing.md#mains-copies-of-a-shader-taken-last-unchecked): the registered executable's duplicates, resolved under [Files and shaders](#files-and-shaders).
 General host and tool changes first needed here; each applies to every game:
 

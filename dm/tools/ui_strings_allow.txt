@@ -79,6 +79,7 @@ main/java/dev/nxnative/android/LogDigest.java	<app internal>
 main/java/dev/nxnative/android/LogDigest.java	<sd card>/
 main/java/dev/nxnative/android/LogDigest.java	<sdcard>/
 main/java/dev/nxnative/android/LogDigest.java	<path>
+main/java/dev/nxnative/android/Overlay.java	not generating (display at 
 main/java/dev/nxnative/android/PadMap.java	D-pad down
 main/java/dev/nxnative/android/PadMap.java	D-pad left
 main/java/dev/nxnative/android/PadMap.java	D-pad right
@@ -305,3 +306,8 @@ main/java/dev/nxnative/android/PackUi.java	# the game and the profile inputs thi
 ondevice/java/dev/nxnative/android/Ondevice.java	 moved in, no check
 ondevice/java/dev/nxnative/android/Ondevice.java	; the sampled check decides)
 main/java/dev/nxnative/android/SelftestActivity.java	DM_VK_DRIVER=
+
+# Fixed diagnostic text written to the run log.
+main/java/dev/nxnative/android/GameActivity.java	Extra environment
+main/java/dev/nxnative/android/GameKeepAlive.java	keep-alive service refused by Android (asked again at the next return): 
+main/java/dev/nxnative/android/GameKeepAlive.java	keep-alive service on: the game's process ranks as perceptible while it is in the background

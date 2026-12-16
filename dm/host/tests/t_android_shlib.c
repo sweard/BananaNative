@@ -92,6 +92,21 @@ static void test_made(void) {
     e[0].stage = DMSH_VK_STAGE_MS; CHECK(vka_shlib_check(&L, I.p, I.n, NULL, NULL, NULL, NULL, err, sizeof err), "mesh entry refused: %s", err);
     e[0].stage = DMSH_VK_STAGE_MS + 1; CHECK(!vka_shlib_check(&L, I.p, I.n, NULL, NULL, NULL, NULL, err, sizeof err) && strstr(err, "stage"), "stage 8 accepted: %s", err);
     e[0].stage = DMSH_VK_STAGE_VS;
+    e[1].first_store_count = 1;
+    CHECK(!vka_shlib_check(&L, I.p, I.n, NULL, NULL, NULL, NULL, err, sizeof err), "fragment first stores accepted");
+    e[1].stage = DMSH_VK_STAGE_CS;
+    dmsh_vk_first_store store = {2, 4, 17};
+    uint8_t *trailer = I.p + H->blob_off + e[1].c1_off + 8;
+    memcpy(trailer, &store, sizeof store);
+    CHECK(vka_shlib_check(&L, I.p, I.n, NULL, NULL, NULL, NULL, err, sizeof err), "compute first store refused: %s", err);
+    CHECK(vka_shlib_c1_size(&e[1]) == 8 && vka_shlib_first_stores(&L, &e[1]) == trailer, "c1 and first stores overlap");
+    store.reg = 16;
+    memcpy(trailer, &store, sizeof store);
+    CHECK(!vka_shlib_check(&L, I.p, I.n, NULL, NULL, NULL, NULL, err, sizeof err), "invalid first store slot accepted");
+    e[1].first_store_count = 3;
+    CHECK(!vka_shlib_check(&L, I.p, I.n, NULL, NULL, NULL, NULL, err, sizeof err), "truncated first stores accepted");
+    e[1].first_store_count = 0;
+    e[1].stage = DMSH_VK_STAGE_FS;
     // Offsets past 4 GiB (Pokemon Pokopia's 9.8 GB blob) take their high bits from c1_off_hi / off_hi; in this small file they point past the blob and are refused
     dmsh_vk_module *mm = (dmsh_vk_module *)(I.p + 128 + 2 * 64 + 3 * 24);
     mm[1].off_hi = 1;

@@ -22,6 +22,7 @@
 #define HLE_FORCE HLE_FORCE_BIG
 
 #define RES_PATH_NOT_FOUND 0x202u      // fs module 2, description 1
+#define RES_MOUNT_NAME_EXISTS 0x7802u // fs module 2, description 60
 #define RES_PATH_EXISTS    0x402u      // fs module 2, description 2
 #define RES_RENAME_OTHER_FS 0x2F2402u    // fs module 2, description 6034
 #define RES_TARGET_NOT_FOUND 0x7D402u   // fs module 2, description 1002
@@ -259,12 +260,17 @@ static int img_path(const char *p, int *mi, int64_t *k) {
 }
 // soft: game files that cannot be opened answer "target not found" with a [RED] line instead of stopping the host (add-on content: the game runs without that DLC)
 // releasable: Unmount releases the name (add-on content, cache storage: mount_releasable)
-static Result mount_impl(const char *name, const char *dir, int ro, int txn, int soft, int save, int releasable) {
+static Result mount_impl(const char *name, const char *dir, int ro, int txn, int soft, int save, int releasable, const char *overlay) {
     pthread_once(&g_txn_lock_once, txn_locks_init);
     PATH_LOCK(); pthread_mutex_lock(&g_lock);
     int back = -1;
     for (int i = 0; i < g_nmnt; i++) {
         if (mnt_named(&g_mnt[i], name)) {
+            // A second writable save mount cannot take ownership of an active name.
+            if (txn) {
+                pthread_mutex_unlock(&g_lock);
+                return RES_MOUNT_NAME_EXISTS;
+            }
             // A releasable mount under a name in use: the same target again is harmless, another one is refused (MountNameAlreadyExists), as on Horizon
             if (releasable || save) {
                 const char *backing = g_mnt[i].commit[0] ? g_mnt[i].commit : g_mnt[i].dir;
@@ -278,6 +284,7 @@ static Result mount_impl(const char *name, const char *dir, int ro, int txn, int
     // A releasable mount of a target an Unmount released takes its entry back (the entry and any open image stayed for handles left open), so cycling does not grow the table
     if (back >= 0) {
         strlcpy(g_mnt[back].name, name, sizeof g_mnt[0].name);
+        strlcpy(g_mnt[back].overlay, overlay ? overlay : "", sizeof g_mnt[back].overlay);
         g_mnt[back].released = 0;
         pthread_mutex_unlock(&g_lock);
         if (!ro) mkdir(dir, 0755);
@@ -299,8 +306,7 @@ static Result mount_impl(const char *name, const char *dir, int ro, int txn, int
     atomic_store(&g_mnt[s].work_gen, ++g_work_gen);
     atomic_store(&g_mnt[s].poison, 0);
     atomic_store(&g_mnt[s].first_write_ns, 0);
-    if (!strcmp(name, "rom") && getenv("DM_ROMFS_OVERLAY"))
-        strlcpy(g_mnt[s].overlay, getenv("DM_ROMFS_OVERLAY"), sizeof g_mnt[0].overlay);
+    if (overlay) strlcpy(g_mnt[s].overlay, overlay, sizeof g_mnt[s].overlay);
     // The transaction directory cannot be set up (leftovers cannot be cleared / clone failed, which really happens on a full disk): do not exit; mount the committed directory read-only -- saves still read, every write fails, commits are no-ops, the committed version is untouched, and the front end is told
     // (each of these three failures used to call die: with the phone's storage full the game exited as soon as it mounted its saves)
     int txn_err = 0, k = 0;
@@ -354,7 +360,7 @@ static Result mount_impl(const char *name, const char *dir, int ro, int txn, int
     return RES_OK;
 }
 static Result mount_ex(const char *name, const char *dir, int ro, int txn, int soft) {
-    return mount_impl(name, dir, ro, txn, soft, txn, 0);
+    return mount_impl(name, dir, ro, txn, soft, txn, 0, NULL);
 }
 static Result mount(const char *name, const char *dir, int ro) { return mount_ex(name, dir, ro, 0, 0); }
 
@@ -364,7 +370,7 @@ static Result mount(const char *name, const char *dir, int ro) { return mount_ex
 // marks a releasable entry released (host_unmount; it keeps its name for the log, and no name lookup matches it, mnt_is), and a later mount of the same target and mode takes that
 // entry back under the same lock (mount_impl), so cycling indices does not grow the table. A different target under a name still in use is refused with RES_PATH_EXISTS, as on Horizon.
 // Add-on content mounts soft: files that no longer open answer "target not found"
-static Result mount_releasable(const char *name, const char *dir, int ro, int soft) { return mount_impl(name, dir, ro, 0, soft, 0, 1); }
+static Result mount_releasable(const char *name, const char *dir, int ro, int soft) { return mount_impl(name, dir, ro, 0, soft, 0, 1, NULL); }
 // Unmount of a host mount, under one lock: 0 when the name is not in the host's table (h_fs_Unmount may then release an SDK-owned mount with no host lock held), else 1.
 // A releasable entry is released (the entry and any open image stay, so handles left open still read); a save releases its name and invalidates write handles when its last alias closes
 int dm_account_users(void);   // hle_account.c (a weak single-user form below)
@@ -604,26 +610,23 @@ static void log_ro_write(const char *path) {
 HLE_FORCE("_ZN2nn2fs22QueryMountRomCacheSizeEPm", "fsp-srv; rom reads the host directory directly, the cache gets only the minimum size", Result, h_fs_QueryRomCache, size_t *out) { *out = 0x1000; return RES_OK; }
 HLE_FORCE("_ZN2nn2fs8MountRomEPKcPvm", "fsp-srv; rom → host RomFS directory", Result, h_fs_MountRom, const char *name, void *cache, size_t sz) { dm_thread_service_request();
     (void)cache; (void)sz; char b[1024];
-    Result r = mount(name, envdir("DM_ROMFS", "romfs", b, sizeof b), 1);
-    if (r == RES_OK && getenv("DM_ROMFS_OVERLAY")) {
-        PATH_LOCK();
-        for (int i = 0; i < g_nmnt; i++) if (mnt_named(&g_mnt[i], name)) {
-            strlcpy(g_mnt[i].overlay, getenv("DM_ROMFS_OVERLAY"), sizeof g_mnt[i].overlay); break;
-        }
-    }
-    return r;
+    return mount_impl(name, envdir("DM_ROMFS", "romfs", b, sizeof b), 1, 0, 0, 0, 0, getenv("DM_ROMFS_OVERLAY"));
 }
 // SDK 19+ overloads with a program index after the name (Metroid Prime 4: Beyond; a Switch 2 Edition's program 1, which reads program 0's RomFS too: Super Mario Bros. Wonder
 // mounts its own as "content" and the original's as "conorig"). Index n mounts DM_ROMFS_PROGRAM_<n> (a directory or a RomFS / .nup / .nx spec, as DM_ROMFS; an .nx names
-// another program's RomFS inside the main program's snapshot as "<file>.nx:<selector>/program<n>/romfs", nx_image.h); without one, index 0
-// is DM_ROMFS (one program, as before), and another index fails as a missing target, rather than mounting this program's files under the other's name (PR #1639 upstream)
-HLE_FORCE("_ZN2nn2fs8MountRomEPKciPvm", "fsp-srv; rom of program index n → DM_ROMFS_PROGRAM_<n> (DM_ROMFS for 0)", Result, h_fs_MountRomIdx, const char *name, int idx, void *cache, size_t sz) {
+// another program's RomFS inside the main program's snapshot as "<file>.nx:<selector>/program<n>/romfs", nx_image.h); without one, the active program
+// uses DM_ROMFS, and another index fails as a missing target, rather than mounting this program's files under the other's name (PR #1639 upstream)
+HLE_FORCE("_ZN2nn2fs8MountRomEPKciPvm", "fsp-srv; rom of program index n → DM_ROMFS_PROGRAM_<n> (DM_ROMFS for the active program)", Result, h_fs_MountRomIdx, const char *name, int idx, void *cache, size_t sz) {
     char key[64]; snprintf(key, sizeof key, "DM_ROMFS_PROGRAM_%d", idx);
     const char *dir = getenv(key);
-    if (dir && *dir) { dm_thread_service_request(); return mount(name, dir, 1); }
-    // This program's own index (the low byte of its program ID: 1 for a Switch 2 Edition's program 1) is its own RomFS, DM_ROMFS: Xenoblade Chronicles X: Definitive
-    // Edition's Switch 2 Edition (0400453019AA8001) mounts "rom" plainly and "romo" with index 1 (its sts and stso archives, one RomFS in a dump that packs program 1 as the base)
-    if (!idx || idx == (int)(DM_GAME_PROGRAM_ID & 0xff)) return h_fs_MountRom(name, cache, sz);
+    if (dir && *dir) {
+        dm_thread_service_request();
+        const char *overlay = idx == (int)(DM_GAME_PROGRAM_ID & 0xff) ? getenv("DM_ROMFS_OVERLAY") : NULL;
+        return mount_impl(name, dir, 1, 0, 0, 0, 0, overlay);
+    }
+    // The active program's index (the low byte of its program ID) falls back to DM_ROMFS.
+    // The launcher supplies explicit paths for sibling indices, including shared RomFS packages.
+    if (idx == (int)(DM_GAME_PROGRAM_ID & 0xff)) return h_fs_MountRom(name, cache, sz);
     LOG("[RED] fs::MountRom(%s, program index %d): %s is unset", name, idx, key);
     return RES_TARGET_NOT_FOUND;
 }
@@ -711,7 +714,8 @@ HLE_FORCE("_ZN2nn2fs17MountAddOnContentEPKciPvm", "fsp-srv; add-on content → D
         LOG("fs mount add-on content %s: index %d does not exist (DM_AOC_DIR=%s)", name, index, getenv("DM_AOC_DIR") ? getenv("DM_AOC_DIR") : "unset");
         return RES_TARGET_NOT_FOUND;
     }
-    return mount_releasable(name, dir, 1, 1);   // mount_impl logs it; files that no longer open answer "target not found" (soft), never a FATAL
+    char key[40]; snprintf(key, sizeof key, "DM_AOC_OVERLAY_%d", index);
+    return mount_impl(name, dir, 1, 0, 1, 0, 1, getenv(key));
 }
 // System data archives are firmware content, which the host does not have. The two Mii model archives are the host's stand-in, one directory of files in their shared layout with
 // every part blank (hle_mii.c dm_mii_standin), written into <DM_TEMP>_sysdata/mii and mounted read-only: the Switch's MiiModel, 0100000000000802 (Mario Kart 8 Deluxe mounts it as
@@ -720,13 +724,14 @@ HLE_FORCE("_ZN2nn2fs17MountAddOnContentEPKciPvm", "fsp-srv; add-on content → D
 // main+0x1cd2e30). Any other archive answers "target not found", as for a title that is not installed
 #define SYSDATA_MIIMODEL 0x0100000000000802ull
 #define SYSDATA_MIIMODEL_SW2 0x0400000000000849ull
+#define SYSDATA_MIIMODEL_SW2_NX 0x0400000000000802ull  // Switch 2 Mario Kart 8 Deluxe mounts the NX-format archive
 int dm_mii_standin(const char *dir);
 // The host's own files kept for every game across runs: $DM_SYSTEM_DIR (default $DM_ROOT/run/platform/system; Android: the launcher's DM_ROOT, <external files>/root): the Miis
 // AppendMii made, in host/MiiDatabase.dat (hle_mii.c). A console's own system data and Mii database are not read from it here
 const char *dm_system_dir(char *buf, size_t n) { return envdir("DM_SYSTEM_DIR", "run/platform/system", buf, n); }
 static int sysdata_dir(char *dir, size_t n, uint64_t id) {
     char t[1024];
-    if ((id != SYSDATA_MIIMODEL && id != SYSDATA_MIIMODEL_SW2) || snprintf(dir, n, "%s_sysdata/mii", envdir("DM_TEMP", "run/platform/temp", t, sizeof t)) >= (int)n) return 0;
+    if ((id != SYSDATA_MIIMODEL && id != SYSDATA_MIIMODEL_SW2 && id != SYSDATA_MIIMODEL_SW2_NX) || snprintf(dir, n, "%s_sysdata/mii", envdir("DM_TEMP", "run/platform/temp", t, sizeof t)) >= (int)n) return 0;
     return dm_mii_standin(dir);
 }
 HLE_FORCE("_ZN2nn2fs29QueryMountSystemDataCacheSizeEPmNS_3ncm12SystemDataIdE", "fsp-srv; system data reads the host directory directly, the cache is the size of its RomFS file table", Result, h_fs_QuerySysDataCache, size_t *out, uint64_t id) {
@@ -1038,7 +1043,7 @@ HLE_FORCE("_ZN2nn2fs21MountSaveDataReadOnlyEPKcNS_13ApplicationIdERKNS_7account3
     char dir[1024]; struct stat st;
     user_save_dir(uid, dir, sizeof dir);
     if (stat(dir, &st) || !S_ISDIR(st.st_mode)) return RES_TARGET_NOT_FOUND;
-    return mount_impl(name, dir, 1, 0, 0, 1, 0);
+    return mount_impl(name, dir, 1, 0, 0, 1, 0, NULL);
 }
 HLE_FORCE("_ZN2nn2fs13MountSaveDataEPKcRKNS_7account3UidE", "fsp-srv; save data → the user's host directory (DM_SAVE for the first user)", Result, h_fs_MountSave, const char *name, const void *uid) { dm_thread_service_request();
     // No default directory: silently landing on a directory with no characters distorts the "character select" measurement (this once caused a misjudgment). Runs always use a fresh copy of save_ref
@@ -1337,6 +1342,7 @@ static int64_t img_serve(mount_t *m, int64_t k, const char *path) {
         uint8_t h[4];
         int got_header = 0;
         if (ent->flags & IMG_ENT_NX) got_header = nx_read(m->img, (uint64_t)k, 0, h, 4) == 4;   // an NX file: its first block (checked; a failed read says why)
+        else if (f & IMG_ENT_LZ4B) got_header = nup_lz4b_read(m->img, ent->a, 0, h, sizeof h);
         else if (m->img->aux && (ent->flags & IMG_ENT_ZSTD)) {
             char why[400] = "";
             const uint8_t *zbytes = nup_z_get(m->img, ent->a, why, sizeof why);
@@ -1415,6 +1421,15 @@ HLE_FORCE("_ZN2nn2fs8ReadFileEPmNS0_10FileHandleElPvm", "fsp-srv → pread(2)", 
             int64_t r = sz ? nx_read(g_mnt[IMG_M(h)].img, IMG_K(h), (uint64_t)off, buf, sz) : 0;
             if (r < 0) { *out = 0; return RES_FAIL; }
             got = (size_t)r; nxdone = 1;
+        } else if (x->flags & IMG_ENT_LZ4B) {
+            dm_guest_write_prepare(buf, sz);
+            romfs_img *m = g_mnt[IMG_M(h)].img;
+            if (sz && !nup_lz4b_read(m, x->a, (uint64_t)off, buf, sz)) {
+                LOG("[RED] fs ReadFile: invalid LZ4B extent in %s (entry %llu)", ((nup_aux *)m->aux)->what, (unsigned long long)IMG_K(h));
+                *out = 0;
+                return RES_FAIL;
+            }
+            got = sz; nxdone = 1;
         } else if (x->flags & IMG_ENT_ZSTD) {   // a compressed NUP file: its decompressed bytes, held by the open (one more reference for this read, in case the game reads a closed handle)
             romfs_img *m = g_mnt[IMG_M(h)].img; char why[400] = ""; uint64_t f0 = now_ns();
             const uint8_t *src = nup_z_get(m, x->a, why, sizeof why);

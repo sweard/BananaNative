@@ -90,6 +90,93 @@ def write_nup(src, out, *args):
     return out
 
 
+def lz4b_fixture(folder, damaged=False):
+    source = folder / 'source'
+    dump(source)
+    payload = b'A' * 4096 + b'raw tail'
+    rom = source / f'updates/{VER}/romfs'
+    (rom / 'payload').write_bytes(payload)
+    original = write_nup(source, folder / 'original.nup', '--raw')
+    path = folder / 'port.nup'
+    n = nup.open_nup(original)
+    node = n.node(f'update/{VER}/romfs/payload')
+    raw = bytearray(original.read_bytes())
+    # One literal, an overlapping repeat, then the five terminal literals required by LZ4.
+    coded = b'\x1fA\x01\0' + b'\xff' * 15 + b'\xf6\x50AAAAA'
+    extent = struct.pack('<4sIIIQQQ', b'LZ4B', 12, 2, 0, 40, 41 if damaged else 40 + len(coded), 40 + len(coded) + 8)
+    extent += coded + b'raw tail'
+    raw += bytes(-len(raw) % 16)
+    offset = len(raw)
+    raw += extent
+    toc = bytearray(n.toc)
+    f = n.o_file + nup.FILE.size * (node - n.nd)
+    struct.pack_into('<QQ', toc, f + 0x10, offset, len(extent))
+    toc[f + 0x40] = 2
+    raw[nup.SB.size:nup.SB.size + len(toc)] = toc
+    raw[0x18:0x38] = hashlib.sha256(toc).digest()
+    struct.pack_into('<Q', raw, 0x40, len(raw))
+    path.write_bytes(raw)
+    return path, rom
+
+
+class Lz4bFixture(unittest.TestCase):
+    def test_lz4b_seek_and_verify(self):
+        with tempfile.TemporaryDirectory() as root:
+            path, _ = lz4b_fixture(Path(root))
+            n = nup.open_nup(path)
+            node = n.node(f'update/{VER}/romfs/payload')
+            with n.open(node) as stream:
+                stream.seek(4094)
+                self.assertEqual(stream.read(6), b'AAraw ')
+                stream.seek(0)
+                self.assertEqual(stream.read(2), b'AA')
+            self.assertTrue(n.verify(node))
+            with romfs.open(romfs.Path(f'{path}:update/{VER}/romfs/payload'), 'rb') as stream:
+                with romfs.mmap.mmap(stream.fileno(), 0, access=romfs.mmap.ACCESS_READ) as mapped:
+                    self.assertEqual(mapped[-8:], b'raw tail')
+
+    def test_bad_lz4b_offset(self):
+        with tempfile.TemporaryDirectory() as root:
+            path, _ = lz4b_fixture(Path(root), damaged=True)
+            n = nup.open_nup(path)
+            with self.assertRaisesRegex(nup.Error, 'LZ4B extent'):
+                n.read(n.node(f'update/{VER}/romfs/payload'))
+
+
+def program_romfs_fixture(folder):
+    source = folder / 'source'
+    dump(source)
+    (source / f'dlc/{DLC:016x}').rename(source / f'dlc/{DLC - (3 << 56):016x}')
+    program = source / f'updates/{VER}/romfs/program/01'
+    (program / 'exefs').mkdir(parents=True)
+    (program / 'romfs').mkdir()
+    (program / 'romfs/payload').write_bytes(b'update program RomFS')
+    original = write_nup(source, folder / 'original.nup', '--raw')
+    path = folder / 'port.nup'
+    n = nup.open_nup(original)
+    p = n.select(f'update/{VER}')
+    exefs = n.find('program/01/exefs', p.romfs)
+    toc = bytearray(n.toc)
+    struct.pack_into('<III', toc, n.o_pkg + nup.PKG.size * p.index + 8, p.romfs, exefs, nup.NONE)
+    raw = bytearray(original.read_bytes())
+    raw[nup.SB.size:nup.SB.size + len(toc)] = toc
+    raw[0x18:0x38] = hashlib.sha256(toc).digest()
+    path.write_bytes(raw)
+    return path, program / 'romfs'
+
+
+class ProgramRomfsFixture(unittest.TestCase):
+    def test_program_romfs_recovered(self):
+        with tempfile.TemporaryDirectory() as root:
+            path, _ = program_romfs_fixture(Path(root))
+            n = nup.open_nup(path)
+            self.assertEqual(n.read(n.node(f'update/{VER}/romfs/payload')), b'update program RomFS')
+            self.assertTrue(n.read(n.node(f'addon/{DLC - (3 << 56):016x}/romfs/dlcfile')).startswith(b'dlc '))
+            _, versions, addons = pack_dump.scan(path)
+            self.assertIn(VER, versions)
+            self.assertEqual(list(addons), [DLC])
+
+
 class Fixture(unittest.TestCase):
     raw_only = False
 
@@ -462,6 +549,13 @@ public final class BuildConfig {
                                + ([sys.executable] if have_zstd() else []), capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stdout[-2000:] + r.stderr[-2000:])
             self.assertRegex(r.stdout, r'^ok \d+')
+            fixtures = (('lz4b', lz4b_fixture), ('program-romfs', program_romfs_fixture))
+            for mode, fixture in fixtures:
+                path, _ = fixture(t / mode)
+                r = subprocess.run(['java', '-cp', str(t / 'classes'), 'dev.nxnative.android.NupJvmTest', mode, str(path)],
+                                   capture_output=True, text=True)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
         finally: shutil.rmtree(t, ignore_errors=True)
 
 

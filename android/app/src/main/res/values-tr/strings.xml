@@ -265,6 +265,10 @@
     <string name="game_for_this_game_only_default">Yalnızca bu oyun için. Varsayılan Ayarlar\'ı izler.</string>
     <string name="game_frame_generation_lossless_scaling_yo">Kare üretimi (Lossless Scaling, kendi Lossless.dll dosyanız)</string>
     <string name="game_frame_generation_lsfg">Kare üretimi (LSFG)</string>
+    <string name="game_fg_native">Native FG</string>
+    <string name="game_fg_lsfg">LSFG</string>
+    <string name="game_fg_native_help">Hareket vektörleri ve derinlik sağlayan oyunlar için yerleşik kare üretimi, yüksek görüntü kalitesiyle. Desteklemeyen oyunlar LSFG kullanmaya devam eder.</string>
+    <string name="game_fg_native_help_no_lsfg">Hareket vektörleri ve derinlik sağlayan oyunlar için yerleşik kare üretimi, yüksek görüntü kalitesiyle. Desteklemeyen oyunlarda kare üretimi yoktur: bu sürümde LSFG bulunmuyor.</string>
     <string name="game_frames_per_game_frame">Oyun karesi başına kare</string>
     <string name="game_full">" (tam)"</string>
     <string name="game_full_game_speed">Tam oyun hızı</string>
@@ -618,6 +622,7 @@
     <string name="game_menu_gpu_driver">GPU sürücüsü: %1$s</string>
     <string name="game_menu_system_driver">Sistem</string>
     <string name="game_n_fps">%1$d fps</string>
+    <string name="game_default_n_fps">Varsayılan, %1$d fps</string>
     <string name="game_size_percent">Boyut %1$d %%</string>
     <string name="game_button_mapping_applies">Düğme eşleme: %1$s, bir sonraki başlangıçta uygulanır</string>
     <string name="game_whole_frames">Bu oyun tam karelerle ilerler: %1$d fps, tam oyun hızında %2$d fps olarak çalışır.</string>
@@ -701,6 +706,13 @@
     <string name="game_controller_colon">Kumanda: %1$s</string>
     <string name="game_switch_button">Switch %1$s</string>
     <string name="game_press_button_for_switch">Switch %1$s için kumanda düğmesine basın.</string>
+    <string name="game_mapping_all_controllers">Tüm kontrolcüler (varsayılan)</string>
+    <string name="game_mapping_pick_controller">Değiştirilecek eşlemeyi seçin:</string>
+    <string name="game_mapping_for_controller">Yalnızca %1$s için eşleme. Değişmeyen düğmeler Switch konumlarını izler.</string>
+    <string name="game_mapping_presets">Hızlı düzenler:</string>
+    <string name="game_preset_switch">Switch (B/A, Y/X)</string>
+    <string name="game_preset_xbox">Xbox (A/B, X/Y)</string>
+    <string name="game_preset_xbox_ab">Xbox A/B</string>
     <string name="prepare_has_this_apps_library">Bu uygulamanın gölgelendirici kitaplığı var (%1$s): oynamaya hazır.</string>
     <string-array name="arr_theme">
         <item>Sistemi izle</item>
@@ -821,6 +833,7 @@
     <string name="game_applies_from_the_next_frame">Bir sonraki kareden itibaren uygulanır, bu oyun için saklanır (Oyun ayarları › Yükseltici ile aynı ayar).</string>
     <string name="game_applies_from_the_next_frame_2">Bir sonraki kareden itibaren uygulanır, bu oyun için saklanır (Oyun ayarları › Ekran ölçekleme ile aynı ayar).</string>
     <string name="game_applies_at_the_next_start">Bir sonraki başlatmada uygulanır (bu çalıştırma canlı değişiklik almaz: DM_CTL kapalı).</string>
+    <string name="game_restart_for_fg_stability">Kare üretiminin en iyi kararlılığı için oyunu yeniden başlatın.</string>
     <string name="game_applies_at_once_kept_for">Hemen uygulanır, bu oyun için saklanır (Oyun ayarları › Gelişmiş ile aynı ayar).</string>
     <string name="game_shaders_the_game_lacks_are_3">Oyunda eksik olan gölgelendiriciler oyun çalışırken oluşturulur. Anahtar, oynarken oyun sayfası › Gelişmiş › Gölgelendiriciler altındadır (varsayılan olarak açık; değişiklik bir sonraki başlatmada uygulanır).</string>
     <string name="game_the_game_runs_on_behind">Oyun bu panelin arkasında çalışmaya devam eder; sonraki başlatma için işaretlenenler hariç her değişiklik hemen uygulanır ve saklanır.</string>
@@ -1036,6 +1049,8 @@
     <string name="game_phone_540p_960x540">Telefon 540p (960x540)</string>
     <string name="game_phone_720p_1280x720">Telefon 720p (1280x720)</string>
     <string name="game_phone_900p_1600x900">Telefon 900p (1600x900)</string>
+    <string name="game_scene_window">%1$s · 3D %2$s, kare %3$s</string>
+    <string name="game_scene_window_own">%1$s · 3D %2$s, kare %3$s (oyunun kendi)</string>
     <string name="game_phone_1080p_1920x1080">Telefon 1080p (1920x1080)</string>
     <string name="game_phone_1440p_2560x1440">Telefon 1440p (2560x1440)</string>
     <string name="game_original_the_game_s_own">Orijinal (oyunun kendi boyutu)</string>
@@ -1523,4 +1538,19 @@
     <string name="prepare_survey_running">Oyun dosyaları okunuyor…</string>
     <string name="prepare_tool_stalled">Hazırlama aracı ilerlemeyi durdurdu.</string>
     <string name="prepare_step_log_detail">Ayrıntılar için adım günlüğüne bak.</string>
+    <string name="game_res_up_to">En fazla %1$s (dinamik)</string>
+    <string name="game_res_up_to_own">En fazla %1$s (dinamik, oyunun kendisi)</string>
+    <string name="game_res_draws_here">%1$s · burada %2$s çizer</string>
+    <string name="render_res_custom_setup">Özel ayar</string>
+    <string name="game_res_not_live">Oyun çözünürlüğü: bu host onu oyun sırasında değiştiremez; bir sonraki başlatmada uygulanır</string>
+    <string name="render_res_window_not_live">Çözünürlük: bu host pencereyi oyun sırasında değiştiremez; bir sonraki başlatmada uygulanır</string>
+    <string name="render_res_not_live">Çözünürlük: bu host onu oyun sırasında değiştiremez; bir sonraki başlatmada uygulanır</string>
+    <string name="res_preset_note">Pencere ve 3B görüntü birlikte; düşük olan daha hızlı ve daha yumuşaktır. Çalışan bir oyunda pencere hemen, 3B görüntü oyunun bir sonraki başlatılışında değişir.</string>
+    <string name="res_preset_recommended">%1$s (önerilen)</string>
+    <string name="res_preset_game_own">%1$s (oyunun kendisi)</string>
+    <string name="res_preset_about">yaklaşık %1$s</string>
+    <string name="res_preset_window_own">oyunun kendisi</string>
+    <string name="res_preset_scene_own">oyunun kendi dinamik çözünürlüğü</string>
+    <string name="res_preset_scene_floor">dinamik, en az %1$s</string>
+    <string name="res_preset_detail">pencere %1$s · 3B %2$s</string>
 </resources>

@@ -267,6 +267,10 @@
     <string name="game_for_this_game_only_default">Лише для цієї гри. «За замовчуванням» бере значення з Налаштувань.</string>
     <string name="game_frame_generation_lossless_scaling_yo">Генерація кадрів (Lossless Scaling, ваш власний Lossless.dll)</string>
     <string name="game_frame_generation_lsfg">Генерація кадрів (LSFG)</string>
+    <string name="game_fg_native">Native FG</string>
+    <string name="game_fg_lsfg">LSFG</string>
+    <string name="game_fg_native_help">Вбудована генерація кадрів для ігор, що надають вектори руху та глибину, з високою якістю зображення. Ігри без підтримки й надалі використовують LSFG.</string>
+    <string name="game_fg_native_help_no_lsfg">Вбудована генерація кадрів для ігор, що надають вектори руху та глибину, з високою якістю зображення. Ігри без підтримки не мають генерації кадрів: ця збірка не містить LSFG.</string>
     <string name="game_frames_per_game_frame">Кадрів на один ігровий кадр</string>
     <string name="game_full">" (повний)"</string>
     <string name="game_full_game_speed">Повна швидкість гри</string>
@@ -624,6 +628,7 @@
     <string name="game_menu_gpu_driver">Драйвер GPU: %1$s</string>
     <string name="game_menu_system_driver">Системний</string>
     <string name="game_n_fps">%1$d fps</string>
+    <string name="game_default_n_fps">За замовчуванням, %1$d fps</string>
     <string name="game_size_percent">Розмір %1$d %%</string>
     <string name="game_button_mapping_applies">Призначення кнопок: %1$s, набуде чинності з наступного запуску</string>
     <string name="game_whole_frames">Ця гра рухається цілими кадрами: %1$d fps працює як %2$d fps із повною швидкістю гри.</string>
@@ -709,6 +714,13 @@
     <string name="game_controller_colon">Геймпад: %1$s</string>
     <string name="game_switch_button">Switch %1$s</string>
     <string name="game_press_button_for_switch">Натисніть кнопку на геймпаді для Switch %1$s.</string>
+    <string name="game_mapping_all_controllers">Усі контролери (типово)</string>
+    <string name="game_mapping_pick_controller">Виберіть розкладку для зміни:</string>
+    <string name="game_mapping_for_controller">Розкладка лише для %1$s. Незмінені кнопки відповідають позиціям Switch.</string>
+    <string name="game_mapping_presets">Швидкі макети:</string>
+    <string name="game_preset_switch">Switch (B/A, Y/X)</string>
+    <string name="game_preset_xbox">Xbox (A/B, X/Y)</string>
+    <string name="game_preset_xbox_ab">Xbox A/B</string>
     <string name="prepare_has_this_apps_library">Містить бібліотеку шейдерів цієї версії додатка (%1$s): готово до гри.</string>
     <string-array name="arr_theme">
         <item>Як у системі</item>
@@ -831,6 +843,7 @@
     <string name="game_applies_from_the_next_frame">Застосовується з наступного кадру, зберігається для цієї гри (той самий параметр, що й Налаштування гри › Апскейлер).</string>
     <string name="game_applies_from_the_next_frame_2">Діє з наступного кадру й зберігається для цієї гри (це те саме налаштування, що Налаштування гри › Масштабування екрана).</string>
     <string name="game_applies_at_the_next_start">Застосовується з наступного запуску (цей запуск не приймає змін на льоту: DM_CTL вимкнено).</string>
+    <string name="game_restart_for_fg_stability">Перезапустіть гру, щоб генерація кадрів працювала найстабільніше.</string>
     <string name="game_applies_at_once_kept_for">Застосовується одразу, зберігається для цієї гри (той самий параметр, що й Налаштування гри › Розширені).</string>
     <string name="game_shaders_the_game_lacks_are_3">Шейдери, яких бракує грі, збираються під час її роботи. Перемикач міститься на сторінці гри › Розширені › Шейдери під час гри (увімкнено за замовчуванням; зміна набуває чинності з наступного запуску).</string>
     <string name="game_the_game_runs_on_behind">Гра продовжує працювати за цією панеллю; кожна зміна застосовується одразу та зберігається, окрім позначених для наступного запуску.</string>
@@ -1050,6 +1063,8 @@
     <string name="game_phone_540p_960x540">Телефон 540p (960x540)</string>
     <string name="game_phone_720p_1280x720">Телефон 720p (1280x720)</string>
     <string name="game_phone_900p_1600x900">Телефон 900p (1600x900)</string>
+    <string name="game_scene_window">%1$s · 3D %2$s, кадр %3$s</string>
+    <string name="game_scene_window_own">%1$s · 3D %2$s, кадр %3$s (власне для гри)</string>
     <string name="game_phone_1080p_1920x1080">Телефон 1080p (1920x1080)</string>
     <string name="game_phone_1440p_2560x1440">Телефон 1440p (2560x1440)</string>
     <string name="game_original_the_game_s_own">Оригінал (власний розмір гри)</string>
@@ -1545,4 +1560,19 @@
     <string name="prepare_survey_running">Читання файлів гри…</string>
     <string name="prepare_tool_stalled">Інструмент підготовки перестав просуватися.</string>
     <string name="prepare_step_log_detail">Подробиці дивіться в журналі етапу.</string>
+    <string name="game_res_up_to">До %1$s (динамічна)</string>
+    <string name="game_res_up_to_own">До %1$s (динамічна, власна гри)</string>
+    <string name="game_res_draws_here">%1$s · тут малює %2$s</string>
+    <string name="render_res_custom_setup">Власне налаштування</string>
+    <string name="game_res_not_live">Роздільна здатність гри: цей хост не може змінити її під час гри; застосовується з наступного запуску</string>
+    <string name="render_res_window_not_live">Роздільна здатність: цей хост не може змінити вікно під час гри; застосовується з наступного запуску</string>
+    <string name="render_res_not_live">Роздільна здатність: цей хост не може змінити її під час гри; застосовується з наступного запуску</string>
+    <string name="res_preset_note">Вікно і 3D-зображення разом; нижча — швидша і м’якша. У запущеній грі вікно змінюється одразу, 3D-зображення — під час наступного запуску гри.</string>
+    <string name="res_preset_recommended">%1$s (рекомендовано)</string>
+    <string name="res_preset_game_own">%1$s (власне гри)</string>
+    <string name="res_preset_about">приблизно %1$s</string>
+    <string name="res_preset_window_own">власне гри</string>
+    <string name="res_preset_scene_own">власна динамічна роздільна здатність гри</string>
+    <string name="res_preset_scene_floor">динамічна, щонайменше %1$s</string>
+    <string name="res_preset_detail">вікно %1$s · 3D %2$s</string>
 </resources>

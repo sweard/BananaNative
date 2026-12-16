@@ -1035,6 +1035,43 @@ int main(void) {
         t.ops |= BALLOT; t.stages = FS;
         CHECK(vka_half_bcast_size(&t, &why) == 0 && strstr(why, "compute"), "no subgroup operations in compute: none (%s)", why);
     }
+    {
+        uint32_t spv[] = {
+            0x07230203, 0x00010000, 0, 9, 0,
+            0x00020011, 1,                   // OpCapability Shader
+            0x0003000e, 0, 1,                // OpMemoryModel Logical GLSL450
+            0x0005000f, 5, 3, 0x6e69616d, 0, // OpEntryPoint GLCompute %3 "main"
+            0x00060010, 3, 17, 1, 1, 1,      // OpExecutionMode %3 LocalSize 1 1 1
+            0x00020013, 1,                   // OpTypeVoid
+            0x00030021, 2, 1,                // OpTypeFunction
+            0x00040015, 5, 32, 0,            // OpTypeInt
+            0x00040020, 6, 7, 5,             // OpTypePointer Function
+            0x0004002b, 5, 7, 0,             // OpConstant
+            0x00050036, 1, 3, 0, 2,          // OpFunction
+            0x000200f8, 4,                   // OpLabel
+            0x00010000,                     // OpNop
+            0x000100fd,                     // OpReturn
+            0x00010038,                     // OpFunctionEnd
+        };
+        size_t nw = sizeof spv / sizeof *spv;
+        CHECK(vka_spv_compute_empty(spv, nw), "an immediately returning compute entry is empty");
+        CHECK(!vka_spv_compute_empty(spv, nw - 1), "an incomplete function is not proven empty");
+        if (val) CHECK(validate(spv, nw, "empty compute"), "empty compute fixture is valid SPIR-V");
+        const uint32_t store[] = {
+            0x0004003b, 6, 8, 7, // OpVariable %6 %8 Function
+            0x0003003e, 8, 7,    // OpStore %8 %7
+            0x000100fd,          // OpReturn
+            0x00010038,          // OpFunctionEnd
+        };
+        uint32_t writes[sizeof spv / sizeof *spv - 3 + sizeof store / sizeof *store];
+        memcpy(writes, spv, sizeof spv - 3 * sizeof *spv);
+        memcpy(writes + nw - 3, store, sizeof store);
+        size_t wn = sizeof writes / sizeof *writes;
+        if (val) CHECK(validate(writes, wn, "compute store"), "compute store fixture is valid SPIR-V");
+        CHECK(!vka_spv_compute_empty(writes, wn), "a compute entry that writes must execute");
+        spv[11] = 0; // Vertex execution model
+        CHECK(!vka_spv_compute_empty(spv, nw), "the entry must be compute");
+    }
     printf("t_android_spvpatch: %s%s\n", g_fail ? "FAILED" : "ok", val ? "" : " (no spirv-val: structure only)");
     return g_fail != 0;
 }

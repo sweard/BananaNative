@@ -494,17 +494,63 @@ static void vmode_check(int which) {
     munmap(mbase, len);
 }
 
+// FromSoftware's CSFlipper frame-time table (FROMSOFT_FLIPPER_TABLE / _COUNT; Elden Ring: Tarnished Edition), 10 floats of seconds in main's rodata. 62-66 are upstream nxnative's:
+// 62: 60 fps writes ms_want(60)*1e-3 to all 10 slots; 63: 30 fps writes 1/30 (slot 0 already is); 64: 0 leaves them; 65: a table past data_off is rejected; 66: count > 32 is.
+// The rest: 67: live 60 -> 0 -> 40 -> 60 (0 puts every original back, 40 and 60 rewrite every slot); 68 / 69: a start cap of 15 / 20 (below FS_FLIP_MIN_FPS) becomes 0,
+// the table stock; 70: the panel's rates are 30, 40, 45 and 60; 71: a table below the 16 KB page past the text (read+execute) is rejected; 72: one below ro_off is;
+// 73: a live cap of 20 after 60 puts the originals back (no cap below the minimum is left written), 60 again rewrites them
+static void flipper_check(int which) {
+    size_t len = 0x10000; uint8_t *base = mmap(NULL, len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0); assert(base != MAP_FAILED);
+    g_nmod = 1; strcpy(g_mod[0].name, "main"); g_mod[0].base = base; strcpy(g_mod[0].build_id, "f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5");
+    g_mod[0].text_end = which == 71 ? 0x2010 : which == 72 ? 0 : 0x1000; g_mod[0].ro_off = which == 71 ? 0x2010 : which == 72 ? 0x4200 : 0x4000;
+    g_mod[0].data_off = 0x6000; g_mod[0].size = g_mod[0].guest_size = len;
+    uint64_t at = which == 65 ? 0x6000 : which == 71 ? 0x3100 : 0x4100;
+    g_mod[0].fromsoft_flipper_table = at; g_mod[0].fromsoft_flipper_count = which == 66 ? 33 : 10;
+    const char *cap = which == 63 ? "30" : which == 64 ? "0" : which == 68 ? "15" : which == 69 ? "20" : "60";
+    unsetenv("DM_FPS_LIMIT"); setenv("DM_FPS_TARGET", cap, 1); writes = 0;
+    const float orig[10] = { 1.0f / 30, 1.0f / 60, 0.025f, 0.025f, 0.025f, 0.025f, 0.025f, 0.025f, 1.0f / 120, 0.025f };
+    float *tbl = (float *)(base + at), want60 = (1000.0f / 60.0f - 0.5f) * 1e-3f;
+    memcpy(tbl, orig, sizeof orig);
+    int found = which != 65 && which != 66 && which != 71 && which != 72;
+    assert(dm_fps_lock_engine() == found);
+    dm_fps_lock_tick(); dm_fps_lock_tick();
+    if (which == 62 || which == 67 || which == 70 || which == 73) { for (int k = 0; k < 10; k++) assert(fabsf(tbl[k] - want60) < 1e-6f); assert(writes == 10); }
+    else if (which == 63) { for (int k = 0; k < 10; k++) assert(fabsf(tbl[k] - 1.0f / 30) < 1e-6f); assert(writes == 9); }
+    else { assert(!memcmp(tbl, orig, sizeof orig) && writes == 0); }
+    if (which == 68 || which == 69) assert(dm_fps_target() == 0);   // not held: the game's own, shown as such
+    if (which == 70) assert(dm_fps_lock_rates() == (4 | 8 | 16 | 32));   // 30, 40, 45, 60; not 15 or 20
+    if (!found) assert(dm_fps_lock_rates() == 0);
+    if (which == 67) {
+        dm_fps_target_set(0, "test"); dm_fps_lock_tick(); assert(!memcmp(tbl, orig, sizeof orig) && writes == 20);
+        dm_fps_lock_tick(); assert(writes == 20);   // stays the game's own
+        float want40 = ms_want(40) * 1e-3f; int differ = 0; for (int k = 0; k < 10; k++) differ += memcmp(&orig[k], &want40, sizeof want40) != 0;
+        assert(differ >= 3);   // at least 1/30, 1/60 and 1/120
+        dm_fps_target_set(40, "test"); dm_fps_lock_tick(); for (int k = 0; k < 10; k++) assert(!memcmp(&tbl[k], &want40, sizeof want40));
+        assert(writes == 20 + differ);
+        dm_fps_target_set(60, "test"); dm_fps_lock_tick(); for (int k = 0; k < 10; k++) assert(fabsf(tbl[k] - want60) < 1e-6f);
+        assert(writes == 30 + differ);
+    }
+    if (which == 73) {
+        dm_fps_target_set(20, "test"); dm_fps_lock_tick(); assert(!memcmp(tbl, orig, sizeof orig) && writes == 20);
+        dm_fps_target_set(15, "test"); dm_fps_lock_tick(); assert(writes == 20);
+        dm_fps_target_set(60, "test"); dm_fps_lock_tick(); for (int k = 0; k < 10; k++) assert(fabsf(tbl[k] - want60) < 1e-6f);
+        assert(writes == 30);
+    }
+    munmap(base, len);
+}
+
 int main(void) {
     for (int i = 0; i < 3; i++) { pid_t p = fork(); assert(p >= 0); if (!p) { half_check(i); _exit(0); } int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0); }
     for (int i = 0; i < 3; i++) { pid_t p = fork(); assert(p >= 0); if (!p) { steps_check(i); _exit(0); } int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0); }
     sead_rate_check();
     for (int i = 0; i < 6; i++) { pid_t p = fork(); assert(p >= 0); if (!p) { vmode_check(i); _exit(0); } int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0); }
     { pid_t p = fork(); assert(p >= 0); if (!p) { step_check(); _exit(0); } int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0); }
+    for (int i = 62; i <= 73; i++) { pid_t p = fork(); assert(p >= 0); if (!p) { flipper_check(i); _exit(0); } int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0); }
     // Each process starts the production one-time initialization with a fresh build and target.
     for (int i = 0; i < 38; i++) {
         pid_t p = fork(); assert(p >= 0);
         if (!p) { check(i); _exit(0); }
         int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
     }
-    puts("Frame limits: integer/float FPS, milliseconds, vsync copies, floors behind pointers and under the controller's maximum, caps set while running, build gates and overrides, sead's controller at the measured rate (on and off live), the engine's draw-every-other-step flag in an NRO, framework step counts, a frame interval and mode pair (the frame limit folded in, the game's own pair from its setters' gate), Unreal's fixed frame rate, Unity's frame rate and Monolith's interval found in any build passed");
+    puts("Frame limits: integer/float FPS, milliseconds, vsync copies, floors behind pointers and under the controller's maximum, caps set while running, build gates and overrides, sead's controller at the measured rate (on and off live), the engine's draw-every-other-step flag in an NRO, framework step counts, a frame interval and mode pair (the frame limit folded in, the game's own pair from its setters' gate), Unreal's fixed frame rate, Unity's frame rate, Monolith's interval and FromSoftware's CSFlipper frame times found in any build passed");
 }

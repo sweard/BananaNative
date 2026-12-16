@@ -339,7 +339,7 @@ static void *worker_main(void *arg) {
             // is released first, so the frame holds the work the game submitted before the present
             if (qon) { qs_force_all(&g_qs, QS_WHY_PRESENT); qs_publish(); }
             vka_qtrace(QT_PRESENT, 0, 0, j.ticket, 0, 0, 0, 0, NULL);
-            vka_present_fill(j.ticket, &j.t, j.period, j.has_crop ? j.crop : NULL, j.origin_ll);
+            vka_present_fill(j.ticket, &j.t, j.period, j.has_crop ? j.crop : NULL, j.origin_ll, j.frame);
         } else if (j.kind == J_PWAIT) {
             mtl_present_wait(j.ticket);
         } else if (j.kind == J_FORGET) {
@@ -458,13 +458,14 @@ int mtl_queue_wait_present(uint64_t serial, uint64_t ticket) {
 // (a gate on the word opens now, from this thread)
 void mtl_event_cpu_signal(void) { if (g_up <= 0) return; vka_gate_poll(); pthread_mutex_lock(&g_mu); g_kick = 1; pthread_cond_broadcast(&g_cv); pthread_mutex_unlock(&g_mu); }
 uint64_t mtl_present_fenced(const tex_t *t, double period_s, const int crop[4], int origin_ll, uint64_t *render_fence) {
+    uint64_t frame = vka_frame();   // taken here: the game may be a frame on when the worker reaches the job
     if (!up()) {
         uint64_t fp = vka_fp_host(NULL), ticket = vka_present_reserve();
-        *render_fence = vka_present_fill(ticket, t, period_s, crop, origin_ll);
+        *render_fence = vka_present_fill(ticket, t, period_s, crop, origin_ll, frame);
         vka_fp_back(fp);
         return ticket;
     }
-    job_t j = {J_PRESENT}; j.ticket = vka_present_reserve(); j.t = *t; j.period = period_s; j.origin_ll = origin_ll; j.has_crop = crop != NULL; if (crop) memcpy(j.crop, crop, sizeof j.crop);
+    job_t j = {J_PRESENT}; j.frame = frame; j.ticket = vka_present_reserve(); j.t = *t; j.period = period_s; j.origin_ll = origin_ll; j.has_crop = crop != NULL; if (crop) memcpy(j.crop, crop, sizeof j.crop);
     *render_fence = push(&j);
     return j.ticket;
 }

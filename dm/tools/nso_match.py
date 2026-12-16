@@ -29,6 +29,14 @@ class MatchError(ValueError):
 TRAP_WORD, BRK = 0xe7ffdefe, 0xd4200000  # the word some compilers leave after a call that does not return, which Capstone cannot decode; brk #0
 
 
+def sdk_rule_module(name, image):
+    """Use shared SDK rules for numbered subsdks that contain nnSdk itself."""
+    if (name.startswith('subsdk') and name[6:].isdigit()
+            and (b'NintendoSDK_nnSdk-' in image or b'NintendoSdk_nnSdk-' in image)):
+        return 'sdk'
+    return name
+
+
 def _signed(n, bits):
     return n - (1 << bits) if n & (1 << (bits - 1)) else n
 

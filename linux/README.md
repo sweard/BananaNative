@@ -143,7 +143,7 @@ on the aarch64 handheld) with several GB free and an internet connection.
 
 2. Get the source, on the branch `android` (the one the releases come from):
 
-       git clone -b android https://git.eden-emu.dev/moceure/BananaNative.git
+       git clone -b android https://git.eden-emu.dev/Wick3dPhant0m/BananaNative.git
        cd BananaNative
 
    To build a release, check out its tag (`git checkout v0.3.26`).
