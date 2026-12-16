@@ -2,9 +2,14 @@
 #include <stdint.h>
 
 // Stable launcher / DM_VELA_DISPATCH IDs. SR always uses the four-thread context.
-enum { VELA_SERIAL_4, VELA_CONCURRENT_4, VELA_CONCURRENT_2, VELA_SERIAL_2, VELA_DISPATCH_COUNT };
+enum { VELA_AUTO = -1, VELA_SERIAL_4, VELA_CONCURRENT_4, VELA_CONCURRENT_2, VELA_SERIAL_2, VELA_DISPATCH_COUNT };
 static inline int vela_dispatch(int id) {
     return id >= 0 && id < VELA_DISPATCH_COUNT ? id : VELA_SERIAL_4;
+}
+// Resolve the policy before entering the bridge. Explicit plans always win.
+static inline int vela_requested_plan(int id, int fused) {
+    if (id == VELA_AUTO) return fused ? VELA_CONCURRENT_4 : VELA_CONCURRENT_2;
+    return vela_dispatch(id);
 }
 static inline int vela_concurrent(int id) {
     return id == VELA_CONCURRENT_4 || id == VELA_CONCURRENT_2;

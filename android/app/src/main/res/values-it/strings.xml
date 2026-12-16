@@ -1570,7 +1570,7 @@
     <string name="vela_dispatch">Pianificazione NPU · Thread HVX (upscaling / generazione fotogrammi)</string>
     <string name="vela_dispatch_base">Base · In serie · 4 / 4</string>
     <string name="vela_dispatch_a">A · In parallelo · 4 / 4</string>
-    <string name="vela_dispatch_b">B · In parallelo · 4 / 2 (predefinito)</string>
+    <string name="vela_dispatch_b">B · In parallelo · 4 / 2</string>
     <string name="vela_dispatch_c">C · In serie · 4 / 2</string>
     <string name="vela_model">Modello (2× fisso)</string>
     <string name="vela_model_experimental">Modello (2× fisso, sperimentale per questo gioco)</string>

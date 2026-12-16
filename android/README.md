@@ -140,13 +140,14 @@ Pass the directory containing the six binaries to `--models`. The staging script
 
 [NPU Package 42](https://github.com/zrprod9-cmyk/vela/releases/tag/v0.28.0) has a byte-identical `fsr4.wpack`. For the five Android frame generation graphs, the decoded weights, quantization parameters and operations also match Package 40. Their default HVX thread count changed from 4 to 2. The SM8850 build keeps the existing four-thread binaries. When compiling these graphs from Package 42, pass `--hvx-threads 4` to preserve that setting. The two additional RIFE Ultra graphs are outside this build.
 
-Select MLFI or RIFE under **Frame generation** to set NPU scheduling in the defaults, game settings or in-game panel. A game inherits the default until it has its own selection. The live switch is `DM_VELA_DISPATCH`.
+Select MLFI or RIFE under **Frame generation** to set NPU scheduling in the defaults, game settings or in-game panel. A game inherits the global choice until it has its own selection. **Auto** follows the current preset, including live changes. It selects A for MLFI Fused and B for the other four presets. Previously saved explicit plans still apply. Select Auto to restore per-model scheduling. The live switch is `DM_VELA_DISPATCH`.
 
 | Value | Plan | Host scheduling | HVX threads (SR / FG) |
 |---|---|---|---|
+| -1 or unset | Auto | Concurrent | 4 / 4 for Fused, 4 / 2 otherwise |
 | 0 | Baseline | Serial | 4 / 4 |
 | 1 | A | Concurrent | 4 / 4 |
-| 2 | B (default) | Concurrent | 4 / 2 |
+| 2 | B | Concurrent | 4 / 2 |
 | 3 | C | Serial | 4 / 2 |
 
 The replay thread can submit SR for a later frame while the present thread runs FG on an earlier pair. A change of plan starts a fresh pair history. A change of FG thread count also drains the old graph and restores the context. For B and C the bridge requests two HVX threads through QNN before the first FG execution. A rejected override restores the original graph and uses the baseline. On a recoverable dispatch rejection, A falls back to baseline and B to C. FG waits up to 8 ms for the serial lock on the five staged models, then skips that pair if SR is still busy.
@@ -155,17 +156,16 @@ The in-game status shows requested and active plans, SR/FG thread settings, mean
 
 All five presets compare RGB on a 480×270 grid during input packing. RIFE also checks its model-resolution luma statistics. A still pair puts FG in `paused` state and increments `idle`. The game frame is presented directly. Packing and history updates continue, so the first changed pair can run inference with fresh flow and HUD history. SR scheduling is unchanged.
 
-For a suspected RIFE cut, the bridge checks whether one horizontal shift of up to 5% of the picture width aligns the two frames across most of 16 scanlines. A strong match allows interpolation through a pan. A confirmed cut still repeats the current frame. MLFI retains its own `mean_dy` cut decision.
+Both families check for cuts before FG inference. RIFE uses its input-packing statistics. MLFI uses the mean of the larger of the absolute SDR luma difference and half the maximum channel difference on the 480×270 grid. This avoids relying on the graph's limited-range `mean_dy` output. A value above 0.22 triggers the motion check. For either family, a common horizontal shift of up to 5% of the picture width that aligns most of 16 scanlines allows interpolation through a pan. A confirmed cut copies the current frame and clears flow and HUD history.
 
 The Vela bridge selects optical flow separately from NPU scheduling. The initialization log reports the active flow path and dimensions.
 
 | FG preset | Flow path | Field size |
 |---|---|---|
 | MLFI FG2, MLFI Fused, RIFE Quality | `decode_mlfi_s1` followed by `edge_snap480` | 480×270 |
-| RIFE Ultra Fast | `decode_rife_hires` | 224×128 |
-| RIFE Fast | `decode_rife_hires` | 256×160 |
+| RIFE Ultra Fast, RIFE Fast | `decode_mlfi_s1` without Edge Snap | 480×270 |
 
-If the optional shader or its pipeline cannot be loaded, the affected preset falls back to the original 480×270 decoder without Edge Snap. For a controlled comparison, set `DM_VELA_FLOW=0` before launch to force that path. Clear the override or use `1` to restore automatic selection. The 480×270 luma images and model-specific masks retain their original dimensions.
+Set `DM_VELA_FLOW` before launch. Use `0` to force the original 480×270 decoder without Edge Snap on every model. Unset the override or use `1` for the automatic choices above. Use `2` to compare Vela v0.28.0's `decode_rife_hires` on Ultra Fast (224×128) and Fast (256×160), retaining Edge Snap on the other three presets. If an optional path fails during setup, the affected preset falls back to the original decoder. Luma stays at 480×270 and masks keep their model-specific dimensions.
 
 ## The launcher
 

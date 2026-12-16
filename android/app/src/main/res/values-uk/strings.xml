@@ -1581,7 +1581,7 @@
     <string name="vela_dispatch">Планування NPU · Потоки HVX (масштабування / генерація кадрів)</string>
     <string name="vela_dispatch_base">Базовий · Послідовно · 4 / 4</string>
     <string name="vela_dispatch_a">A · Паралельно · 4 / 4</string>
-    <string name="vela_dispatch_b">B · Паралельно · 4 / 2 (типово)</string>
+    <string name="vela_dispatch_b">B · Паралельно · 4 / 2</string>
     <string name="vela_dispatch_c">C · Послідовно · 4 / 2</string>
     <string name="vela_model">Модель (фіксовані 2×)</string>
     <string name="vela_model_experimental">Модель (фіксовані 2×, експериментальна для цієї гри)</string>

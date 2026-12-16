@@ -1603,7 +1603,7 @@
     <string name="vela_dispatch">جدولة NPU · مسارات HVX (رفع الدقة / توليد الإطارات)</string>
     <string name="vela_dispatch_base">الأساس · تسلسلي · 4 / 4</string>
     <string name="vela_dispatch_a">A · متزامن · 4 / 4</string>
-    <string name="vela_dispatch_b">B · متزامن · 4 / 2 (افتراضي)</string>
+    <string name="vela_dispatch_b">B · متزامن · 4 / 2</string>
     <string name="vela_dispatch_c">C · تسلسلي · 4 / 2</string>
     <string name="vela_model">النموذج (ثابت 2×)</string>
     <string name="vela_model_experimental">النموذج (ثابت 2×، تجريبي لهذه اللعبة)</string>

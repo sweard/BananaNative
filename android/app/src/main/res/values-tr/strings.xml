@@ -1559,7 +1559,7 @@
     <string name="vela_dispatch">NPU zamanlaması · HVX iş parçacıkları (ölçekleme / kare üretimi)</string>
     <string name="vela_dispatch_base">Temel · Sıralı · 4 / 4</string>
     <string name="vela_dispatch_a">A · Eş zamanlı · 4 / 4</string>
-    <string name="vela_dispatch_b">B · Eş zamanlı · 4 / 2 (varsayılan)</string>
+    <string name="vela_dispatch_b">B · Eş zamanlı · 4 / 2</string>
     <string name="vela_dispatch_c">C · Sıralı · 4 / 2</string>
     <string name="vela_model">Model (sabit 2×)</string>
     <string name="vela_model_experimental">Model (sabit 2×, bu oyun için deneysel)</string>

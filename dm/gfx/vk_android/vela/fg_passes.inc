@@ -17,7 +17,9 @@ struct VelaFgPasses {
         constexpr auto buffer=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
         constexpr auto store=VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
         const char *setting=std::getenv("DM_VELA_FLOW");
-        flow=FgFlow::select(rife,width,height,!setting || std::strcmp(setting,"0")!=0);
+        const auto mode=setting && std::strcmp(setting,"0")==0 ? FgFlow::ForceLegacy :
+                        setting && std::strcmp(setting,"2")==0 ? FgFlow::Upstream : FgFlow::Automatic;
+        flow=FgFlow::select(rife,width,height,mode);
         auto allocate=[&] {
             for(auto &im:flows)
                 im=fsr4core::create_image(sr.pd,sr.dev,flow.width,flow.height,VK_FORMAT_R16G16B16A16_SFLOAT,
@@ -116,12 +118,13 @@ struct VelaFgPasses {
             pack.record(cb,width/4,height,{FgResource::sample(prev,sampler),FgResource::sample(cur,sampler),
                 FgResource::storage(packed),counts,FgResource::sample(prev,sampler),FgResource::store(mask)},&pc,sizeof(pc));
         }
-        // Reuse the existing pack fence. Only the change bit needs a host clear.
-        static_cast<FgActivity *>(activity.mapped)->changed=0;
+        // The shader replaces every scanline. Only the two counters accumulate.
+        auto *counters=static_cast<FgActivity *>(activity.mapped);
+        counters->changed=counters->mlfi_diff=0;
         FgResource probe{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,{}, {activity.buffer,0,sizeof(FgActivity)}};
-        const uint32_t capture_rows=rife;
+        const uint32_t use_rife=rife;
         analyze.record(cb,480,270,{FgResource::sample(prev,sampler),FgResource::sample(cur,sampler),probe},
-                       &capture_rows,sizeof(capture_rows));
+                       &use_rife,sizeof(use_rife));
         VkMemoryBarrier host{VK_STRUCTURE_TYPE_MEMORY_BARRIER,nullptr,VK_ACCESS_SHADER_WRITE_BIT,VK_ACCESS_HOST_READ_BIT};
         vkCmdPipelineBarrier(cb,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,VK_PIPELINE_STAGE_HOST_BIT,
                              0,1,&host,0,nullptr,0,nullptr);
@@ -136,8 +139,9 @@ struct VelaFgPasses {
     }
 
     bool scene_cut() const {
-        return static_cast<const FgActivity *>(activity.mapped)->scene_cut(
-            static_cast<const uint32_t *>(stats.mapped),width*height);
+        const auto *sample=static_cast<const FgActivity *>(activity.mapped);
+        return rife ? sample->scene_cut(static_cast<const uint32_t *>(stats.mapped),width*height)
+                    : sample->mlfi_cut();
     }
 
     void decode(Runtime &sr,VkCommandBuffer cb,unsigned index,const Image &cur,VkSampler sampler,

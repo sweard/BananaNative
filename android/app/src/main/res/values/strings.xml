@@ -1628,7 +1628,7 @@
     <string name="vela_dispatch">NPU scheduling · HVX threads (upscaling / frame generation)</string>
     <string name="vela_dispatch_base">Baseline · Serial · 4 / 4</string>
     <string name="vela_dispatch_a">A · Concurrent · 4 / 4</string>
-    <string name="vela_dispatch_b">B · Concurrent · 4 / 2 (default)</string>
+    <string name="vela_dispatch_b">B · Concurrent · 4 / 2</string>
     <string name="vela_dispatch_c">C · Serial · 4 / 2</string>
     <string name="vela_model">Model (fixed 2×)</string>
     <string name="vela_model_experimental">Model (fixed 2×, experimental for this game)</string>

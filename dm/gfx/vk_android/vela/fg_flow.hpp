@@ -4,12 +4,15 @@
 // the mask always follows the model's tensor dimensions.
 struct FgFlow {
     enum Path { Legacy, EdgeSnap, Native } path{Legacy};
+    enum Mode { ForceLegacy, Automatic, Upstream };
     int width{480}, height{270};
 
-    static constexpr FgFlow select(bool rife, int w, int h, bool automatic) {
-        if(!automatic) return {};
-        // Vela v0.28.0 also uses the native decoder for the small RIFE tiers.
-        if(rife && (w<=256 || (w>=448 && h>=256))) return {Native,w,h};
+    static constexpr FgFlow select(bool rife, int w, int h, Mode mode) {
+        if(mode==ForceLegacy) return {};
+        // The 480x270 decoder's spatial search improves the two fast presets.
+        // Keep Vela's native path available for matched comparisons.
+        if(rife && w<=256) return mode==Upstream ? FgFlow{Native,w,h} : FgFlow{};
+        if(rife && w>=448 && h>=256) return {Native,w,h};
         return {EdgeSnap};
     }
 

@@ -396,7 +396,7 @@ static int vela_fg(int selected, int changed, uint64_t serial, int format, const
     static double last;
     static int failed[VELA_FG_COUNT], previous_plan = -1, previous_active = -1;
     static unsigned idle_count;
-    const int plan = vela_dispatch(VKA_ENV("DM_VELA_DISPATCH", VELA_CONCURRENT_2));
+    const int plan = vela_requested_plan(VKA_ENV("DM_VELA_DISPATCH", VELA_AUTO), selected == VELA_FG_MLFI_FUSED);
     static const char *const names[VELA_FG_COUNT] = {"", "MLFI FG2", "RIFE Quality", "MLFI Fused", "RIFE Ultra Fast", "RIFE Fast"};
     if (selected <= 0 || selected >= VELA_FG_COUNT) { reason("%s", "Unknown Vela model"); vka_fps_fg(-1, 1); atomic_store(&g_state, -1); return 0; }
     const char *model = names[selected];

@@ -7,28 +7,44 @@ layout(binding=0) uniform sampler2D previous;
 layout(binding=1) uniform sampler2D current;
 layout(binding=2, std430) buffer Activity {
     uint changed;
+    uint mlfiDiff;
     uint rowPairs[];
 } activity;
 layout(push_constant) uniform Params { uint rife; } pc;
 
 shared uint moving;
+shared uint diff;
 void main() {
-    if (gl_LocalInvocationIndex == 0) moving = 0;
+    if (gl_LocalInvocationIndex == 0) {
+        moving = 0;
+        diff = 0;
+    }
     barrier();
     uvec2 p = gl_GlobalInvocationID.xy;
     if (p.y < 270) {
         vec2 uv = (vec2(p) + 0.5) / vec2(480, 270);
         vec3 a = textureLod(previous, uv, 0).rgb;
         vec3 b = textureLod(current, uv, 0).rgb;
-        if (any(greaterThan(abs(a-b), vec3(0.5/255.0)))) atomicOr(moving, 1u);
+        vec3 delta = abs(a-b);
+        if (any(greaterThan(delta, vec3(0.5/255.0)))) atomicOr(moving, 1u);
 
-        // Keep 16 scanlines for the CPU to check only on suspected RIFE cuts.
-        if (pc.rife != 0 && p.y % 17 == 8) {
+        // MLFI's graph scalar saturates below the cut threshold on HTP v81.
+        // Measure SDR luma and strong color changes before graph quantization.
+        if (pc.rife == 0) {
+            float dy = abs(dot(a-b, vec3(0.299, 0.587, 0.114)));
+            float chroma = 0.5 * max(max(delta.r, delta.g), delta.b);
+            atomicAdd(diff, uint(max(dy, chroma) * 255.0 + 0.5));
+        }
+        // Keep 16 scanlines for the CPU to check only on suspected cuts.
+        if (p.y % 17 == 8) {
             uint i = (p.y / 17 * 480 + p.x) * 2;
             activity.rowPairs[i] = packUnorm4x8(vec4(a, 1));
             activity.rowPairs[i+1] = packUnorm4x8(vec4(b, 1));
         }
     }
     barrier();
-    if (gl_LocalInvocationIndex == 0 && moving != 0) atomicOr(activity.changed, 1u);
+    if (gl_LocalInvocationIndex == 0 && moving != 0) {
+        atomicOr(activity.changed, 1u);
+        if (pc.rife == 0) atomicAdd(activity.mlfiDiff, diff);
+    }
 }

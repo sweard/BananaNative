@@ -4,8 +4,8 @@
 
 // Layout shared with fg_activity.comp. Each row covers the full window width.
 struct FgActivity {
-    static constexpr int width=480, rows=16;
-    uint32_t changed;
+    static constexpr int width=480, height=270, rows=16;
+    uint32_t changed, mlfi_diff;
     struct Pixel { uint32_t previous, current; };
     Pixel samples[rows][width];
 
@@ -47,6 +47,11 @@ struct FgActivity {
             if(improved>=3*rows/4 && sum<=limit && 3*sum<total) return true;
         }
         return false;
+    }
+
+    bool mlfi_cut() const {
+        // The 480x270 grid contributes at most 33,048,000 to the sum.
+        return mlfi_diff>0.22f*255*width*height && !horizontal_pan();
     }
 
     bool scene_cut(const uint32_t *s,int pixels) const {

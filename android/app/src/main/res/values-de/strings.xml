@@ -1559,7 +1559,7 @@
     <string name="vela_dispatch">NPU-Planung · HVX-Threads (Skalierung / Zwischenbilder)</string>
     <string name="vela_dispatch_base">Basis · Seriell · 4 / 4</string>
     <string name="vela_dispatch_a">A · Parallel · 4 / 4</string>
-    <string name="vela_dispatch_b">B · Parallel · 4 / 2 (Standard)</string>
+    <string name="vela_dispatch_b">B · Parallel · 4 / 2</string>
     <string name="vela_dispatch_c">C · Seriell · 4 / 2</string>
     <string name="vela_model">Modell (fest 2×)</string>
     <string name="vela_model_experimental">Modell (fest 2×, für dieses Spiel experimentell)</string>

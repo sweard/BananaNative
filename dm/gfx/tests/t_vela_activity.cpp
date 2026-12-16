@@ -24,16 +24,30 @@ int main() {
     const uint32_t flash[]={255*pixels,255*pixels,255*pixels,pixels};
     const uint32_t unchanged[]={0,0,125*pixels,0};
     assert(!activity.scene_cut(unchanged,pixels));
+    constexpr uint32_t full=255*FgActivity::width*FgActivity::height;
+    // Same high difference, different motion. A pan must still generate, even
+    // if a large shift pushes the independent MLFI sum over its threshold.
+    activity.mlfi_diff=full/3;
     for(int shift : {-24,-4,4,24}) {
         for(int y=0;y<activity.rows;++y) for(int x=0;x<activity.width;++x)
             activity.samples[y][x]={color(2*x+shift,y),color(2*x-shift,y)};
         assert(!activity.scene_cut(pan,pixels));
+        assert(!activity.mlfi_cut());
     }
     // A small region that happens to match a shift must not veto a real cut.
     for(int y=0;y<activity.rows/2;++y)
         for(auto &p:activity.samples[y]) p.current=0;
     assert(activity.scene_cut(pan,pixels));
+    assert(activity.mlfi_cut());
     for(auto &row:activity.samples) for(auto &p:row) p={0,0xffffff};
     assert(activity.scene_cut(flash,pixels));
-    std::puts("RIFE horizontal pans, local motion and genuine cuts PASS");
+    activity.mlfi_diff=full;
+    assert(activity.mlfi_cut());
+    activity.mlfi_diff=full*22/100;
+    assert(!activity.mlfi_cut());
+    ++activity.mlfi_diff;
+    assert(activity.mlfi_cut());
+    activity.mlfi_diff=0;
+    assert(!activity.mlfi_cut());
+    std::puts("MLFI and RIFE horizontal pans, local motion, threshold and genuine cuts PASS");
 }

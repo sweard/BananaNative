@@ -1548,7 +1548,7 @@
     <string name="vela_dispatch">NPU 스케줄링 · HVX 스레드 (업스케일링 / 프레임 생성)</string>
     <string name="vela_dispatch_base">기준 · 순차 · 4 / 4</string>
     <string name="vela_dispatch_a">A · 동시 · 4 / 4</string>
-    <string name="vela_dispatch_b">B · 동시 · 4 / 2 (기본값)</string>
+    <string name="vela_dispatch_b">B · 동시 · 4 / 2</string>
     <string name="vela_dispatch_c">C · 순차 · 4 / 2</string>
     <string name="vela_model">모델 (2배 고정)</string>
     <string name="vela_model_experimental">모델 (2배 고정, 이 게임에서는 실험적 기능)</string>

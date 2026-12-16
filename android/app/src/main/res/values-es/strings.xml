@@ -1570,7 +1570,7 @@
     <string name="vela_dispatch">Uso de la NPU · Hilos HVX (escalado / generación de fotogramas)</string>
     <string name="vela_dispatch_base">Base · En serie · 4 / 4</string>
     <string name="vela_dispatch_a">A · Simultáneo · 4 / 4</string>
-    <string name="vela_dispatch_b">B · Simultáneo · 4 / 2 (predeterminado)</string>
+    <string name="vela_dispatch_b">B · Simultáneo · 4 / 2</string>
     <string name="vela_dispatch_c">C · En serie · 4 / 2</string>
     <string name="vela_model">Modelo (2× fijo)</string>
     <string name="vela_model_experimental">Modelo (2× fijo, experimental para este juego)</string>

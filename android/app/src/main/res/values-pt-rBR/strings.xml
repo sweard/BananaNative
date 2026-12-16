@@ -1570,7 +1570,7 @@
     <string name="vela_dispatch">Agendamento da NPU · Threads HVX (ampliação / geração de quadros)</string>
     <string name="vela_dispatch_base">Base · Em série · 4 / 4</string>
     <string name="vela_dispatch_a">A · Simultâneo · 4 / 4</string>
-    <string name="vela_dispatch_b">B · Simultâneo · 4 / 2 (padrão)</string>
+    <string name="vela_dispatch_b">B · Simultâneo · 4 / 2</string>
     <string name="vela_dispatch_c">C · Em série · 4 / 2</string>
     <string name="vela_model">Modelo (2× fixo)</string>
     <string name="vela_model_experimental">Modelo (2× fixo, experimental para este jogo)</string>

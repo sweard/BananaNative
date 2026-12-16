@@ -401,23 +401,14 @@ struct Framegen {
             passes.has_prior=false;
             return;
         }
-        bool cut=rife && passes.scene_cut();
+        // Both current graph families can reject cuts at the existing pack fence.
+        // Keep mean_dy bound as a required QNN output without a CPU readback.
+        const bool cut=modern && passes.scene_cut();
         if(!cut) {
             status.ran=sr.execute_graph(true,graph,&input,outputs,rife ? 2 : 3,timing,modern || input_width==320);
             out.htp_queue_ms=timing.queue_ms;
             out.htp_ms=timing.graph_ms;
             if(!status.ran) { passes.has_prior=false; out.busy=1; return; }
-            if(modern && !rife) {
-                // mean_dy is a separate scalar DMA-BUF written by the NPU.
-                const int fd=sr.fd_of(cut_value.ptr);
-                dma_buf_sync sync{DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ};
-                if(ioctl(fd,DMA_BUF_IOCTL_SYNC,&sync)!=0) throw std::runtime_error("MLFI cut acquire");
-                __fp16 dy;
-                std::memcpy(&dy,cut_value.ptr,sizeof(dy));
-                sync.flags=DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ;
-                if(ioctl(fd,DMA_BUF_IOCTL_SYNC,&sync)!=0) throw std::runtime_error("MLFI cut release");
-                cut=std::isfinite(float(dy)) && float(dy)>0.22f;
-            }
         }
         status.cut=cut;
 
