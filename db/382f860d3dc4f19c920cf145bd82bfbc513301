@@ -1,0 +1,21 @@
+android/VELA_TODO.md
+  s_c52d969b048e3f::t_176b924000d3d5 5,7,18,20,29-31,33,37-40,43,50-51,68
+dm/games/04007EF01F8AE000/README.md
+  s_c52d969b048e3f::t_1a7bf09b4a5df7 196-214
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "db382f860d3dc4f19c920cf145bd82bfbc513301",
+  "prompts": {},
+  "sessions": {
+    "s_c52d969b048e3f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27ca1-0090-7711-be19-f55b058ec423",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
