@@ -1,0 +1,31 @@
+dm/tools/tests/test_fg_trace.py
+  s_c52d969b048e3f::t_ce3179ae4c11f2 64-108
+  s_c52d969b048e3f::t_5efbc604dfd40b 109-122
+scripts/fg_trace.py
+  s_c52d969b048e3f::t_998c11bb345d83 127-128,131,135-173,182-184,194-195,207
+  s_c52d969b048e3f::t_d3f47d2764c35d 129-130,132-134
+dm/games/04007EF01F8AE000/README.md
+  s_c52d969b048e3f::t_d61ee434b20144 240-247
+  s_c52d969b048e3f::t_9bf078886b197d 236-239,251
+  s_c52d969b048e3f::t_b67faf47becb4b 248-250
+android/VELA_TODO.md
+  s_c52d969b048e3f::t_3caba9cff03432 5,9,78,85-86,109
+android/README.md
+  s_c52d969b048e3f::t_9dea6e05f4e0b3 186-189
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c9943a37f441808236ed594df305f9996a2360b8",
+  "prompts": {},
+  "sessions": {
+    "s_c52d969b048e3f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27ca1-0090-7711-be19-f55b058ec423",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
