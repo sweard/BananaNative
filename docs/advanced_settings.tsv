@@ -651,6 +651,7 @@ DM_VK_FG_GRID	developer	Graphics			text			both
 DM_VK_FG_KEEP_RATE	developer	Graphics			text			both							
 DM_VK_FG_LEAD_120	developer	Graphics			text			both							
 DM_VK_FG_OWNFMT	developer	Diagnostics			text			both							
+DM_VK_FG_POST_STATS	developer	Graphics			text			both							
 DM_VK_FG_REFRESH_CAP	developer	Graphics			text			both							
 DM_VK_FG_TRACE	developer	Diagnostics			text			both							
 DM_VK_FOUT_COMPS	developer	Graphics			text			both							
@@ -668,6 +669,7 @@ DM_VK_FSR3_OUT_W	developer	Graphics			text			both
 DM_VK_FSR3_RESET	developer	Diagnostics			text			both							
 DM_VK_FSR3_SHARP	developer	Graphics			text			both							
 DM_VK_FSR3_WAVE	developer	Diagnostics			text		1 (quad shuffles) with Turnip, 0 with other drivers	both							
+DM_VK_FSR4_DIRECT_FENCE	developer	Graphics			text			both							
 DM_VK_FSR4_SGSR	internal	Graphics			text			both						selected in the supported game settings	
 DM_VK_FSR_SHARP	developer	Graphics			text			both							
 DM_VK_GATE_EVENT	developer	Graphics			text			both							

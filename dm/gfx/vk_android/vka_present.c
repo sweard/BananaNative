@@ -1153,6 +1153,7 @@ static int present_one(const pq_item *it, int midpoint) {
 }
 
 void vka_perf_thread(int nice); void vka_perf_frame(double period_s);   // vka_perf.c
+int mtl_present_trace(void) { return VKA_ENV("DM_VK_FG_TRACE", 0) != 0; }
 static void *present_main(void *arg) {
     (void)arg; pthread_setname_np(pthread_self(), "vk-present"); vka_fp_host("vk-present"); vka_perf_thread(-8);
     pthread_mutex_lock(&g_pmu);
@@ -1171,7 +1172,7 @@ static void *present_main(void *arg) {
         // (vka_fg_frame's work starts with a barrier: with DM_VK_PRESENT_ORDER it waits for the frame by the queue's order too, and its submission no longer blocks
         // the queue lock until the frame ends, which held the replay's next submissions back)
         vka_crumb_present_ctx(it.cr_ticket, it.frame, it.cr_fence);   // DM_VK_CRUMBS: the present's crumbs name it
-        g_trace.on = VKA_ENV("DM_VK_FG_TRACE", 0) != 0;
+        g_trace.on = mtl_present_trace();
         if (g_trace.on) g_trace.begin = now_ns();
         int ng = g_surf && !it.own ? vka_fg_frame(it.t.serial, it.has_crop ? it.crop : NULL, it.period, it.fence && present_order(it.fence) ? 0 : it.fence, (int)it.t.d.format, gen, &hold, &out_period, game_t, acquire_wait, game_wait) : 0;
         if (g_trace.on) g_trace.end = now_ns();
@@ -1218,10 +1219,20 @@ uint64_t vka_present_reserve(void) {
     return tk;
 }
 uint64_t vka_present_fill(uint64_t tk, const tex_t *t, double period_s, const int crop[4], int origin_ll, uint64_t frame) {
+    uint64_t taken = mtl_present_trace() ? now_ns() : 0;
     vka_layer_poll();   // (a layer the packer made while the game runs: vka_shader.c)
-    vka_perf_frame(period_s);
+    // The SR frame is ready for the present thread. Pace reporting can read system
+    // files and call ADPF. Keep it on the replay thread, outside the handoff.
+    int post = V.vela_sr && VKA_ENV("DM_VK_DLSS", 3) == 5 && VKA_ENV("DM_VK_FG_POST_STATS", 1);
+    uint64_t perf = taken ? now_ns() : 0;
+    if (!post) vka_perf_frame(period_s);
+    uint64_t reported = taken && !post ? now_ns() : 0;
     pthread_mutex_lock(&g_pmu);
-    if (!g_thread_up || tk <= g_pq_fill) { pthread_mutex_unlock(&g_pmu); return vka_fence_queued(); }
+    if (!g_thread_up || tk <= g_pq_fill) {
+        pthread_mutex_unlock(&g_pmu);
+        if (post) vka_perf_frame(period_s);
+        return vka_fence_queued();
+    }
     pq_item *it = &g_pq[(tk - 1) % PQ];
     it->t = *t; it->period = period_s; it->origin_ll = origin_ll; it->has_crop = crop != NULL; if (crop) memcpy(it->crop, crop, sizeof it->crop);
     // The last submission handed to the queue, not the last fence reserved: a submission another thread is still recording (its fence taken at the top of mtl_sub_commit) would
@@ -1238,6 +1249,24 @@ uint64_t vka_present_fill(uint64_t tk, const tex_t *t, double period_s, const in
     g_pq_fill = tk;
     pthread_cond_broadcast(&g_pcv);
     pthread_mutex_unlock(&g_pmu);
+    if (post) {
+        if (taken) perf = now_ns();
+        vka_perf_frame(period_s);
+        if (taken) reported = now_ns();
+    }
+    if (taken) {
+        uint64_t room, replay, slot, join, lock, call, submits, sr, graph;
+        vka_worker_waits(&room, &replay);
+        vka_exec_begin_parts(&slot, &join);
+        vka_submit_stats(&lock, &call, &submits);
+        vka_sr_times(&sr, &graph);
+        VLOG("fgtrace replay game=%llu taken=%llu perf=%llu post=%d direct=%d room=%llu replay=%llu replaycpu=%llu encoder=%llu slot=%llu join=%llu qlock=%llu qcall=%llu submits=%llu sr=%llu graph=%llu",
+             (unsigned long long)tk, (unsigned long long)taken, (unsigned long long)(reported - perf), post,
+             VKA_ENV("DM_VK_FSR4_DIRECT_FENCE", 1), (unsigned long long)room, (unsigned long long)replay,
+             (unsigned long long)vka_worker_sub_cpu(), (unsigned long long)vka_enc_waits(),
+             (unsigned long long)slot, (unsigned long long)join, (unsigned long long)lock, (unsigned long long)call,
+             (unsigned long long)submits, (unsigned long long)sr, (unsigned long long)graph);
+    }
     return fence;
 }
 // A guest Vulkan swapchain image (vka_guest.c vkQueuePresentKHR): shown as the window texture is, once the replay's timeline reaches fence (the submission that handed

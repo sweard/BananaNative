@@ -797,7 +797,8 @@ void vka_rp_sub_begin(void) {
 // 600; 0 = one part) of the part in progress, the part is ended and submitted without a signal, and the submission goes on in the slot's next command buffer. The parts run
 // in order on the one queue, and the barriers recorded in a part cover what later parts do (submission order); only the last part signals the submission's fence.
 // On the Adreno 840 phone, Donkey Kong Bananza's level recorded ~45 ms a frame before its GPU work (~30 ms) began, and the game waited for that frame's fence (@sync_ms ~64)
-typedef struct { VkCommandBuffer cb; uint32_t q; uint64_t gate; } part_arg;   // q: the part's bottom (part_submit) or top (part_begin) timestamp query, UINT32_MAX = none; gate: see g_gate_next
+typedef struct { VkFence fence; VkResult result; } part_completion;
+typedef struct { VkCommandBuffer cb; uint32_t q; uint64_t gate; part_completion *completion; } part_arg;   // q: bottom or top timestamp query, UINT32_MAX = none
 // A gate (vka_qsched.h "Waits for the CPU", vka_dev.c "Gates"): the replay's next submission to the queue waits for this value of the gate semaphore (0: none)
 static uint64_t g_gate_next;
 static uint64_t gate_take(void) { uint64_t g = g_gate_next; g_gate_next = 0; return g; }
@@ -806,8 +807,8 @@ static void part_submit(const void *a) {   // the part ends and goes to the queu
     if (pa.q != UINT32_MAX) qf.write(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g_qp, pa.q);
     VkResult r = vk.vkEndCommandBuffer(cb);
     cal_submit(pa.q);
-    VkSemaphore gs = vka_gate_sem(); VkPipelineStageFlags gst = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
-    if (!r) r = vka_submit(cb, 0, pa.gate && gs ? 1 : 0, &gs, &pa.gate, &gst, VK_NULL_HANDLE);
+    if (!r) r = vka_submit_fence(cb, 0, pa.completion ? pa.completion->fence : VK_NULL_HANDLE, pa.gate);
+    if (pa.completion) pa.completion->result = r;
     if (pa.gate) vka_qtrace(QT_GATE_SUB, 0, 0, pa.gate, (uint32_t)r, 0, 0, 0, NULL);   // (the part that waits for the gate: its hand-over, against the gate's opening)
     if (r) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 4) VRED("part of a submission: %d", r); vka_qtrace(QT_SUBMIT_ERR, 0, 0, 0, (uint32_t)r, 0, 0, 0, NULL); }
 }
@@ -914,7 +915,7 @@ void vka_crumbs_dump(void) {   // once a run (hang_declare)
         VRED("GPU hang: present breadcrumbs: %s", v);
     }
 }
-static void chunk(void) {
+static void chunk_submit(part_completion *completion) {
     unsigned k = g_slot_k;
     parts_peek(k);
     if (g_nx >= NCHUNK) return;
@@ -926,7 +927,7 @@ static void chunk(void) {
     VkCommandBuffer next = g_slot[k].x[g_nx++];
     // The part's bottom and the next part's top timestamps (the slot's queries were reset at the submission's start, in its first part)
     uint32_t part = g_slot_parts[k]; int ts = g_slot_ts[k] && part < NCHUNK + 1;
-    part_arg pe = {g_cb, ts ? k * QPS + 2 * (part - 1) + 1 : UINT32_MAX, gate_take()}, pb = {next, ts ? k * QPS + 2 * part : UINT32_MAX, 0};
+    part_arg pe = {g_cb, ts ? k * QPS + 2 * (part - 1) + 1 : UINT32_MAX, gate_take(), completion}, pb = {next, ts ? k * QPS + 2 * part : UINT32_MAX, 0, NULL};
     if (ts) { g_part_draws[k][part - 1] = (uint32_t)(g_stat_draws - g_chunk_d0); g_slot_parts[k] = part + 1; }
     if (VKA_ENV("DM_VK_PARTLOG", 0)) { char zb[400]; vka_rp_zstats(zb, sizeof zb);
         VLOG("part %u of the submission of frame %llu ended at %.3f s: %llu draws%s", part, (unsigned long long)g_frame, now_ns() / 1e9, (unsigned long long)(g_stat_draws - g_chunk_d0), zb); }
@@ -946,6 +947,7 @@ static void chunk(void) {
     // Leave capacity for mandatory splits (notably vela_flush) on long submissions.
     if (g_nx == NCHUNK / 2 && g_chunk_draws == 128) g_chunk_draws = VKA_ENV("DM_VK_CHUNK", 600);
 }
+static void chunk(void) { chunk_submit(NULL); }
 void vka_part_split(void) { if (g_cb) chunk(); }   // the work recorded so far goes to the GPU as a part of its own (vka_draw.c rp_begin, DM_VK_IND_PEEK=4); no pass may be open
 // DM_VK_CHUNK_PASS=n (live; default 600, 0 = off): a pass that has had n draws in the part in progress is also ended there and the part submitted; the next draw opens it again over the
 // same targets (loadOp LOAD, after the pass end's barrier), so its contents and the draws' order are kept. A pass of 1,700 draws whose GPU work (14-18 ms) only began after
@@ -1586,9 +1588,16 @@ static void copy_t2t(const p_copy_t2t *c) {
 // The local v81 model reconstructs into the game DLSS output rectangle. The final copy preserves NVN alpha and the output view's encoding.
 static VkCommandBuffer vela_flush(VkFence done) {
     VkCommandBuffer before = g_cb;
-    vka_part_split();
+    // Signal the input fence on the part that writes the tensor. A separate empty submit
+    // can queue behind an unrelated present. The encoder must retire the callback before
+    // this stack result is read or returned, including on a failed split.
+    int direct = VKA_ENV("DM_VK_FSR4_DIRECT_FENCE", 1);
+    part_completion part = {direct ? done : VK_NULL_HANDLE, VK_NOT_READY};
+    if (before) chunk_submit(&part);
     vka_enc_sync();
-    return g_cb != before && vka_submit_fence(VK_NULL_HANDLE, 0, done, 0) == VK_SUCCESS ? g_cb : VK_NULL_HANDLE;
+    if (g_cb == before || part.result != VK_SUCCESS) return VK_NULL_HANDLE;
+    if (!direct && vka_submit_fence(VK_NULL_HANDLE, 0, done, 0) != VK_SUCCESS) return VK_NULL_HANDLE;
+    return g_cb;
 }
 
 static VelaImage vela_input(vka_img *im, VkFormat fmt, VkImageAspectFlags aspect, uint32_t w, uint32_t h) {
@@ -1615,6 +1624,9 @@ int vka_fsr4_sgsr(VkCommandBuffer cb, const vka_img *src, VkImageView alpha, VkI
     return 1;
 }
 
+// Read by the same replay thread when it reaches the present job.
+static _Thread_local uint64_t sr_wall_ns, sr_graph_ns;
+void vka_sr_times(uint64_t *wall, uint64_t *graph) { *wall = sr_wall_ns; *graph = sr_graph_ns; }
 static int vela_dlss(const p_dlss *o, vka_img *src, VkFormat fmt, vka_img *dst, int enc,
                      int iw, int ih, int ow, int oh, int dx, int dy, uint32_t dl) {
     static uint64_t failed_size, logged_size;
@@ -1642,18 +1654,23 @@ static int vela_dlss(const p_dlss *o, vka_img *src, VkFormat fmt, vka_img *dst, 
     VkImageView result; double htp_ms;
     sr_rgb = VK_NULL_HANDLE;
     if (vka_gp_active) vka_gp_mark(g_cb, "vela-start", 0);
-    uint64_t begin = vka_gp_active ? now_ns() : 0;
+    int trace = VKA_ENV("DM_VK_FG_TRACE", 0);
+    uint64_t begin = vka_gp_active || trace ? now_ns() : 0;
     if (!api->upscale(&scene, &g_cb, vela_flush, &result, &htp_ms)) {
         failed_size = size;
         VRED("FSR 4 HTP failed; using FSR 3.1");
         return 0;
+    }
+    if (trace) {
+        sr_wall_ns += now_ns() - begin;
+        sr_graph_ns += (uint64_t)(htp_ms * 1e6);
     }
     vka_compute_push_invalidate();
     static unsigned count;
     int report = !(count++ % 120) || logged_size != size;
     logged_size = size;
     if (report) VLOG("FSR 4 HTP: %dx%d to %dx%d, graph %.2f ms", iw, ih, tw, th, htp_ms);
-    if (begin) {
+    if (vka_gp_active && begin) {
         double wall = (now_ns() - begin) / 1e6;
         VLOG("FSR 4 profile: frame %llu, bridge %.2f ms, HTP %.2f ms, other %.2f ms (includes GPU wait)",
              (unsigned long long)vka_replay_frame(), wall, htp_ms, wall - htp_ms);

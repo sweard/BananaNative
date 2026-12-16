@@ -340,6 +340,7 @@ void mtl_exec_rest(const uint64_t *handles, int n);   // Tells which handles in 
 // Present: draw the swapchain texture to the front-end CAMetalLayer (only counts when there is no window)
 // Enqueue a present and return the ticket immediately. period_s is the image's minimum display time (0 = unlimited).
 #ifdef __ANDROID__
+int mtl_present_trace(void);
 uint64_t mtl_present_fenced(const tex_t *t, double period_s, const int crop[4], int origin_ll, uint64_t *render_fence);
 #else
 uint64_t mtl_present(const tex_t *t, double period_s, const int crop[4], int origin_ll);

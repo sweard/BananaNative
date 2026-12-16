@@ -3278,7 +3278,14 @@ NVN(nvnQueuePresentTexture, void, NVNqueue *q, NVNwindow *w, int idx) {
     if (o->offscreen) return;   // dropped before the frame counters, the frame step and the graphics layer's present (nvnWindowInitialize): it never reaches a swapchain
     if (o->presents == 1 || o->presents == 60 || o->presents == 300 || (o->presents > 300 && o->presents == g_pc_extra)) pc_log(o->presents);
     shp_report(o->presents);   // (DM_MEM_FILEBACK; the per-pool lines stop at 8, then every 64th)
-    dm_fps_lock_tick(); dm_ue_cvar_tick(); dm_ue_dynres_tick(); dm_ue_lod_tick(); dm_ue_set_tick();
+#ifdef __ANDROID__
+    uint64_t entry = mtl_present_trace() ? now_ns() : 0;
+#endif
+    dm_fps_lock_tick();
+#ifdef __ANDROID__
+    uint64_t capped = entry ? now_ns() : 0;
+#endif
+    dm_ue_cvar_tick(); dm_ue_dynres_tick(); dm_ue_lod_tick(); dm_ue_set_tick();
     int movie = dm_movie_hz();
     if (dm_fps_state) __atomic_store_n((uint32_t *)(dm_fps_state + 4), (uint32_t)(movie != 0), __ATOMIC_RELAXED);   // the stubs' copy of the movie state (hle.h)
     int c = fps_step_cap();
@@ -3313,6 +3320,15 @@ NVN(nvnQueuePresentTexture, void, NVNqueue *q, NVNwindow *w, int idx) {
         double period_s = present_period(o) / 1e9;
 #ifdef __ANDROID__
         uint64_t pf, tk = mtl_present_fenced(t, period_s, crop, o->origin_ll, &pf);
+        if (entry) {
+            static _Thread_local uint64_t last_ticket, last_cpu;
+            uint64_t pushed = now_ns(), cpu = plat_clock_ns(CLOCK_THREAD_CPUTIME_ID);
+            LOG("fgtrace source game=%llu entry=%llu capped=%llu ready=%llu pushed=%llu cpu=%llu sync=%llu",
+                (unsigned long long)tk, (unsigned long long)entry, (unsigned long long)capped, (unsigned long long)t0,
+                (unsigned long long)pushed, (unsigned long long)(last_ticket && last_ticket + 1 == tk && cpu >= last_cpu ? cpu - last_cpu : 0),
+                (unsigned long long)atomic_load(&g_sync_ns));
+            last_ticket = tk; last_cpu = cpu;
+        }
 #else
         uint64_t tk = mtl_present(t, period_s, crop, o->origin_ll), pf = mtl_last_fence();
 #endif

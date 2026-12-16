@@ -14,27 +14,36 @@ FIELDS = {
     'gpu': 'seq span done',
     'show': 'seq actual earliest margin',
 }
+TIMERS = 'room replay replaycpu encoder slot join qlock qcall sr graph'.split()
+TICKET_FIELDS = {
+    'source': 'game entry capped ready pushed cpu sync',
+    'replay': 'game taken perf post direct submits ' + ' '.join(TIMERS),
+}
 
 
 def read_trace(lines):
     # Display reports arrive in batches. GPU results arrive on slot reuse.
-    events = defaultdict(dict)
+    events, tickets = defaultdict(dict), defaultdict(dict)
     for number, line in enumerate(lines, 1):
-        match = re.search(r'\bfgtrace (send|show|gpu) (.*)', line)
+        match = re.search(r'\bfgtrace (send|show|gpu|source|replay) (.*)', line)
         if not match:
             continue
         kind, text = match.groups()
         data = {k: int(v) for k, v in re.findall(r'(\w+)=(-?\d+)', text)}
-        if not all(k in data for k in FIELDS[kind].split()):
+        by_ticket = kind in TICKET_FIELDS
+        fields = TICKET_FIELDS if by_ticket else FIELDS
+        if not all(k in data for k in fields[kind].split()):
             raise ValueError(f'incomplete {kind} record on line {number}')
-        sequence = events[data['seq']]
+        sequence = tickets[data['game']] if by_ticket else events[data['seq']]
         if kind in sequence and sequence[kind] != data:
             raise ValueError(f'conflicting {kind} on line {number}, use one run per log')
         sequence[kind] = data
     rows = []
     for _, event in sorted(events.items()):
         if 'send' in event:
-            rows.append({**event['send'], **event.get('gpu', {}), **event.get('show', {})})
+            ticket = tickets.get(event['send']['game'], {})
+            rows.append({**event['send'], **event.get('gpu', {}), **event.get('show', {}),
+                         **ticket.get('source', {}), **ticket.get('replay', {})})
     if not rows:
         raise ValueError('no fgtrace submissions found')
     return rows
@@ -75,13 +84,26 @@ def summarize(rows):
         series['submit_to_present_call'].append(r['present'] - r['submit'])
         series['present_call'].append(r['returned'] - r['present'])
         if not r['gen']:
+            # One sample per original. The replay can start before the game returns
+            # from enqueue, so never use pushed as the start of the worker wait.
+            for start, end, name in [('entry', 'capped', 'fps_tick'), ('capped', 'ready', 'after_tick'),
+                                     ('ready', 'pushed', 'enqueue'), ('ready', 'taken', 'ready_to_replay'),
+                                     ('taken', 'filled', 'replay_to_fill'), ('ready', 'filled', 'ready_to_fill')]:
+                if 0 < r.get(start, 0) <= r.get(end, 0):
+                    series[name].append(r[end] - r[start])
+            if r.get('cpu'):
+                series['game_cpu'].append(r['cpu'])
+            if 'sync' in r:
+                series['game_sync'].append(r['sync'])
+            if 'perf' in r:
+                series['perf_after' if r['post'] else 'perf_before'].append(r['perf'])
             series['fg_host'].append(r['end'] - r['begin'])
             if r['filled'] and r['begin'] >= r['filled']:
                 series['filled_to_fg'].append(r['begin'] - r['filled'])
         if r.get('done', 0) >= r['submit'] > 0:
             series['submit_to_gpu_done'].append(r['done'] - r['submit'])
         if shown:
-            for key in ('filled', 'present', 'done'):
+            for key in ('entry', 'ready', 'filled', 'present', 'done'):
                 start = r.get(key, 0)
                 if start and shown >= start:
                     series[f'{kind}_{key}_to_display'].append(shown - start)
@@ -92,9 +114,21 @@ def summarize(rows):
         if previous:
             p = previous
             delta_game = r['game'] - p['game']
-            if r['seq'] != p['seq'] + 1 or delta_game not in (0, 1):
+            if r['seq'] != p['seq'] + 1 or delta_game not in (0, 1) or r['swap'] != p['swap'] or panel(r) != panel(p):
                 counts['discontinuities'] += 1
             else:
+                # Both sends carry their ticket's counters. Difference only the
+                # transition to a new ticket, including original -> generated.
+                if delta_game:
+                    for key in ('entry', 'ready'):
+                        if 0 < p.get(key, 0) < r.get(key, 0):
+                            series[key + '_interval'].append(r[key] - p[key])
+                    for key in TIMERS:
+                        if key in p and key in r and r[key] >= p[key]:
+                            series[key].append(r[key] - p[key])
+                    if 'submits' in p and 'submits' in r and r['submits'] >= p['submits']:
+                        counts['submit_samples'] += 1
+                        counts['queue_submits'] += r['submits'] - p['submits']
                 if delta_game and p['filled'] and r['filled'] > p['filled']:
                     series['game_interval'].append(r['filled'] - p['filled'])
                 if shown and p.get('actual'):
@@ -164,6 +198,11 @@ def cadence_30_to_60(rows):
             if b['filled'] - a['filled'] > 1e9 / 30 + refresh / 2:
                 counts['game_gaps'] += 1
                 counts['both_long'] += long_gap
+            if hz == 120 and gap > 3.5 * refresh and 0 < a.get('ready', 0) < b.get('ready', 0):
+                ready = b['ready'] - a['ready']
+                counts['four_or_more_traced'] += 1
+                counts['ready_long'] += ready > 1e9 / 30 + refresh / 2
+                counts['handoff_grew_over_half_refresh'] += b['filled'] - a['filled'] - ready > refresh / 2
         if long_gap and want and 0 < b['submit'] <= b.get('done', 0) <= b['actual']:
             counts['long_calibrated'] += 1
             counts['long_gpu_by_request'] += b['done'] <= want
@@ -183,7 +222,7 @@ def report(rows, cadence=False):
             for group, values in sorted(cadence_30_to_60(batch).items()):
                 print('  original_to_generated', group, ' '.join(f'{k}={v}' for k, v in values.items()))
         for name, samples in sorted(series.items()):
-            stats = distribution(samples, name in ('display_interval', 'game_interval'))
+            stats = distribution(samples, name in ('display_interval', 'game_interval', 'entry_interval', 'ready_interval'))
             print(f'  {name} n={len(samples)}', ' '.join(f'{k}={v:.3f}' for k, v in stats.items() if k != 'n'))
 
 
@@ -201,7 +240,8 @@ def main():
             if args.log.resolve() == args.csv.resolve():
                 parser.error('select a separate CSV output')
             with args.csv.open('w', newline='', encoding='utf-8') as f:
-                writer = csv.DictWriter(f, list(dict.fromkeys(' '.join(FIELDS.values()).split())))
+                fields = {**FIELDS, **TICKET_FIELDS}
+                writer = csv.DictWriter(f, list(dict.fromkeys(' '.join(fields.values()).split())))
                 writer.writeheader()
                 writer.writerows(rows)
         report(rows, args.cadence_30_to_60)

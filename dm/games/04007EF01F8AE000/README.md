@@ -70,6 +70,7 @@ Keyboard in a window: J K U I are A B X Y, WASD the left stick, Shift + arrows t
 - [Window formats in NPU-generated frames on Android](../../../docs/reference/rendering.md#window-formats-in-npu-generated-frames-on-android).
 - [Frame generation's pacing fed on its own present backlog](../../../docs/reference/frame-rate.md#frame-generations-pacing-fed-on-its-own-present-backlog-android) with fixed 2× NPU interpolation during a camera pan.
 - [Uneven midpoint timing at 120 Hz](../../../docs/reference/frame-rate.md#uneven-midpoint-timing-at-120-hz-android) with FG2 at 2×. See the [device comparison](#vela-0280-phase-5-device-results) for the latency cost.
+- [Late original frame handoff with Vela SR](../../../docs/reference/frame-rate.md#late-original-frame-handoff-with-vela-sr-android) in the same battle pan. See the [device results](#vela-0280-phase-5b-device-results) for the remaining turn-related delays.
 - [The Switch 2's order inside a GOB](../../../docs/reference/nvn-objects.md#the-switch-2s-order-inside-a-gob): its native SDK 22.2.0 driver confirms the owning-device layout flag; its main initializes device flags `0x400` (offline evidence, not a gameplay retest).
 - [Scaled shared memory addresses](../../../docs/reference/shaders.md#scaled-shared-memory-addresses) and IMAD.HI adds a register pair, and IMAD.X its carry: the dark map.
 - Pending clears land before a compute dispatch: battles and scene changes blown white.
@@ -309,6 +310,35 @@ The [midpoint allowance](../../../docs/reference/frame-rate.md#uneven-midpoint-t
 **Cross-checks.** With per-image tracing off at 120 Hz, a further pair of 21 s windows gave 59 → 28 long intervals across both directions and layer 1% lows of 34.07 → 35.62 FPS. The short system-driver run with tracing and the allowance on returned all 810 presentations at 60.02 FPS with a 27.11 FPS low. Keep Turnip R3 as the primary test driver.
 
 At 60 Hz the first pair favored the old cap (41.44 vs 36.83 FPS low) and the reverse order favored the new setting (39.00 vs 44.20). Pooled lows were 40.18 FPS for both, with 11 two-refresh intervals each. At 90 Hz the lows were 45.00 and 44.99 FPS. Replaying both switch values through the timing code gave identical targets and fractional remainders for all 4,316 decisions at 60 Hz and 2,160 at 90 Hz. The allowance is inactive at those rates.
+
+### Vela 0.28.0 Phase 5B submission timing
+
+**Historical bounds.** Reanalysis of the eight Phase 5 windows found 13 of the 14 four-refresh gaps inside complete 300-frame NVN summaries. At all 22 available summary boundaries the last logged send was for the preceding ticket. NVN samples the game thread after frame limiting and before reserving the ticket. The old trace records `filled` when replay publishes the ticket. Subtracting the window's maximum NVN interval from the observed `filled` interval gives a lower bound on the **increase** in handoff time from the preceding ticket. Allow 0.005 ms for rounding the printed maximum.
+
+The bounds ranged from 5.028 to 17.683 ms. For example, ticket 2628 followed a 51.729 ms fill interval in a window with a 34.04 ms maximum NVN interval. The final window containing ticket 3605 lacked a full summary. Nine gaps fell roughly 280–320 ms after a scripted pan input, estimated from log timestamps and the fill-to-return duration. Check both scripted and steady movement before attributing this cluster to the input.
+
+With the current allowance, the slowest 51 of 5,035 Vulkan display intervals included six four-refresh gaps and 45 three-refresh gaps. Of the 37 original → generated gaps, 36 had complete NVN summaries. Handoff time grew by at least half a refresh in 15 of those 36. The other 14 intervals went from generated to original within one ticket. Check both directions before drawing conclusions about 1% lows.
+
+### Vela 0.28.0 Phase 5B device results
+
+**Measured 2026-12-16.** Fire Emblem 1.1.1 on SM8850 used the same test APK, virtual display, isolated battle save, Turnip v27.0.0-R3, FSR 4 at 640×360 → 1280×720, FG2 at 2×, Auto plan B, 4/2 HVX, automatic flow and the Phase 5 midpoint allowance. The main display was temporarily fixed at 120 Hz. The virtual mode advertised 60 Hz while the layer and Vulkan clock followed the main display.
+
+The [two switches](../../../android/README.md#frame-presentation-diagnostics) are shown in the order direct fence, post-publication reporting. The control is 00. The test build defaults to 11. The left stick alternated full travel every 1.5 s. Each row pools two 21 s windows per trace state, excluding transitions. Traced sweeps used 00 → 10 → 11 → 01 and the reverse. The later untraced sweep used 00 → 11 → 01 → 10 and the reverse. The untraced sweep uses SurfaceFlinger layer times only. Original latency starts at the post-limiter NVN timestamp, so the comparison holds the start point fixed as publication moves.
+
+| Direct / post | Traced 1% low | Untraced 1% low | Long intervals, traced / untraced | Handoff p50 / p99 (ms) | NVN ready to display p50 / p99 (ms) |
+|---|---:|---:|---:|---:|---:|
+| 0 / 0 | 40.183 | 40.182 | 1.59% / 2.06% | 0.055 / 7.062 | 48.36 / 54.09 |
+| 1 / 0 | 36.871 | 40.183 | 2.03% / 1.31% | 0.048 / 6.194 | 47.45 / 54.36 |
+| 0 / 1 | 37.314 | 38.694 | 2.02% / 1.70% | 0.040 / 7.232 | 48.30 / 54.49 |
+| 1 / 1 | 38.222 | 39.672 | 1.63% / 1.90% | 0.046 / 10.456 | 48.88 / 54.37 |
+
+Direct fencing reduced mean queue submissions per ticket from 10 to 9. The traced 10 control had the shortest p99 handoff and the lowest median NVN-to-display latency, but the worst traced 1% low. Its untraced long-interval share fell with essentially unchanged 1% low. Two windows per condition and the changes in ordering between sweeps do not establish a repeatable improvement. Keep the Phase 5 timing allowance. Use 00 as the reference for further work and retain 10 as a candidate. The test APK still defaults to 11.
+
+**Open timing issue.** All 10,092 traced Turnip pan images matched the layer. Eleven original → generated intervals lasted at least four refreshes. All had late requests, longer handoff times and calibrated present GPU completions by the requested time. Median NVN-ready to worker-fill entry was 17.32 ms versus 0.037 ms at two refreshes. The enqueue call took at most 0.003 ms on these eleven tickets. Reporting took under 0.010 ms. Median SR graph time was 3.41 ms versus 3.40 ms. Nine of eleven used at least 24 ms of game-thread CPU and ten spent under 1 ms in the FPS tick. One 57.35 ms NVN interval included 50.2 ms of guest waits and just 5.56 ms of thread CPU. The CPU, waits and replay measurements overlap.
+
+Eight of eleven fell 250–350 ms after a scripted stick command. With the same stick held for 5.25 s between direction changes, 12/48 handoffs in this bin exceeded 4.15 ms versus 24/2,467 outside it. Longer holds gave 39.673 FPS for 00 and 40.182 FPS for 11 in pooled 1% lows across two traced windows each. Command timing uses the source log timestamp, so this is a correlation. Track work before the FPS tick, guest waits and the start and finish of earlier replay jobs on the same ticket before changing scheduling.
+
+Complete 120-input summaries across the 20 Turnip windows generated 10,200/10,200 eligible pairs with no busy skips, errors or rejections. There were no missing display observations or gaps in the rolling layer samples. The 13.5 s system-driver check with both options on returned 810/810 displays, 59.98 FPS and a 27.12 FPS 1% low. Use it as a compatibility check only. The test stayed on USB, so it does not establish power savings.
 
 ### AV1 movies on dav1d
 

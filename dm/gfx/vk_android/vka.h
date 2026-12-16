@@ -203,6 +203,12 @@ void vka_rp_queue_forget(uint64_t serial);
 void vka_rp_prog_forget(const prog_t *p);   // a finalized program leaves every queue's bindings (replay thread)
 void vka_rp_set_queue_origin(int on);
 int vka_worker_on(void);                              // DM_VK_WORKER (default 1): submissions are replayed on the replay worker thread
+void vka_sr_times(uint64_t *wall, uint64_t *graph);
+void vka_worker_waits(uint64_t *room_ns, uint64_t *sub_ns);
+uint64_t vka_worker_sub_cpu(void);
+uint64_t vka_enc_waits(void);
+void vka_exec_begin_parts(uint64_t *slot, uint64_t *join);
+void vka_submit_stats(uint64_t *lock_ns, uint64_t *call_ns, uint64_t *n);
 uint64_t vka_present_reserve(void);
 uint64_t vka_present_fill(uint64_t tk, const tex_t *t, double period_s, const int crop[4], int origin_ll, uint64_t frame);   // frame: vka_frame() when the game presented
 uint64_t vka_hang_ns(void);                         // how long a fence may make no progress before it is a hang (DM_VK_HANG_S, default 6 s)

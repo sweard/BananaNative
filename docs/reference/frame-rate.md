@@ -591,6 +591,13 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 - **Fix:** For a single midpoint at 59–61 FPS output on a 119–121 Hz grid with display feedback, allow another half refresh before rounding the cap. Keep the chain, the one-refresh floor and the backlog limit. The following original can be displayed later. `DM_VK_FG_LEAD_120=0` restores the previous cap.
 - **Found on:** [Fire Emblem Fortune's Weave](../../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-5-device-results) with FG2 at 2×. Device runs showed fewer uneven intervals and higher original-frame latency. The improvement in 1% lows varied.
 
+### Late original frame handoff with Vela SR (Android)
+
+- **Symptom:** A generated image arrives four refreshes after the previous original. The gap between consecutive replayed tickets exceeds even the maximum NVN frame interval in that window.
+- **Cause:** The replay worker fills the ticket after earlier jobs. Two operations on this path can delay delivery. A separate empty submit for the SR input fence can follow unrelated work on the shared Vulkan queue. Reporting pacing and ADPF before publication holds back a ready ticket. The measured severe gaps accumulated mostly before the worker entered the fill function. Earlier game and replay work remain open.
+- **Fix:** In `vka_exec.c` put the input fence on the part writing the tensor and synchronize the encoder before checking the submission result. Keep its gate and the final timeline signal. In `vka_present.c` report on the same thread after publication when Vela SR is selected and supported. Use the [two independent controls and ticket timestamps](../../android/README.md#frame-presentation-diagnostics) to isolate each change.
+- **Found on:** [Fire Emblem Fortune's Weave](../../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-5b-device-results). Removing the extra submit reduced queue calls. Device results did not establish a consistent 1% low gain.
+
 ### The overlay as Android views over the game's SurfaceView
 
 - **Symptom:** (Android) the game holds its frame rate better with the launcher's overlay off: "almost stable 30" with it off on an AYN Thor (Snapdragon 8 Gen 2, Turnip), drops with it on (GitHub issue moceure/BananaNative #34, no log). The overlay's own CPU work is small (a few sysfs and system-service reads twice a second, the memory on a thread of its own).

@@ -1,8 +1,11 @@
 """Per-image Android display timing, including asynchronous and absent feedback."""
 import contextlib
+import csv
 import io
 import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'scripts'))
@@ -25,7 +28,69 @@ def capture(hz, count=240):
     return sends + list(reversed(feedback))
 
 
+def ticket(game, delay=0, post=1):
+    ready = round(game * 1e9 / 30) - 2000000 - delay
+    totals = ' '.join(f'{key}={game * 3000}' for key in trace.TIMERS)
+    return [f'fgtrace replay game={game} taken={ready+1000} perf=800 post={post} direct=1 submits={game*4} {totals}',
+            f'fgtrace source game={game} entry={ready-500} capped={ready-100} ready={ready} '
+            f'pushed={ready+2000} cpu={4000 if game > 1 else 0} sync=600']
+
+
 class TraceTests(unittest.TestCase):
+    def test_ticket_join_and_overlap(self):
+        # The worker takes the job before the submitting thread returns.
+        lines = ticket(2) + capture(120, 4) + ticket(1, post=0) + ticket(2)
+        rows = trace.read_trace(lines)
+        series, counts, _ = trace.summarize(rows)
+        self.assertEqual(series['ready_interval'], [33333334])
+        self.assertEqual(series['fps_tick'], [400, 400])
+        self.assertEqual(series['enqueue'], [2000, 2000])
+        self.assertEqual(series['ready_to_replay'], [1000, 1000])
+        self.assertEqual(series['replay_to_fill'], [1999000, 1999000])
+        self.assertEqual(series['game_cpu'], [4000])
+        self.assertEqual(series['perf_after'], [800])
+        self.assertEqual(series['perf_before'], [800])
+        self.assertEqual(series['original_ready_to_display'][0], rows[1]['actual'] - rows[1]['ready'])
+        self.assertEqual(counts['queue_submits'], 4)
+        self.assertEqual(counts['submit_samples'], 1)
+        for name in trace.TIMERS:
+            self.assertEqual(series[name], [3000])
+        with tempfile.TemporaryDirectory() as folder:
+            log, output = Path(folder) / 'trace.log', Path(folder) / 'out.csv'
+            log.write_text('\n'.join(lines))
+            with patch.object(sys, 'argv', ['fg_trace', str(log), '--csv', str(output)]), contextlib.redirect_stdout(io.StringIO()):
+                trace.main()
+            with output.open() as stream:
+                joined = list(csv.DictReader(stream))
+            self.assertEqual([row['post'] for row in joined], ['0', '0', '1', '1'])
+            self.assertEqual(joined[3]['sr'], '6000')
+
+    def test_ticket_missing_reset_and_boundaries(self):
+        rows = trace.read_trace(capture(120, 8) + ticket(1) + ticket(3) + ticket(4))
+        rows[6]['sr'] = 0
+        series, counts, _ = trace.summarize(rows)
+        self.assertEqual(counts['submit_samples'], 1)
+        self.assertNotIn('sr', series)
+        self.assertEqual(series['graph'], [3000])
+        rows[6]['swap'] += 1
+        self.assertNotIn('ready_interval', trace.summarize(rows)[0])
+        for extra in (['fgtrace source game=2'], ['fgtrace replay game=2'], ticket(1, delay=1)):
+            with self.assertRaises(ValueError):
+                trace.read_trace(capture(120, 4) + ticket(1) + extra)
+
+    def test_four_refresh_attribution(self):
+        rows = trace.read_trace(capture(120, 4) + ticket(1) + ticket(2))
+        rows[2]['actual'] += 2 * rows[2]['refresh']
+        rows[2]['filled'] += 10000000
+        group = trace.cadence_30_to_60(rows)['lead_at_least_refresh']
+        self.assertEqual(group['four_or_more_traced'], 1)
+        self.assertEqual(group['ready_long'], 0)
+        self.assertEqual(group['handoff_grew_over_half_refresh'], 1)
+        rows[2]['ready'] += 10000000
+        group = trace.cadence_30_to_60(rows)['lead_at_least_refresh']
+        self.assertEqual(group['ready_long'], 1)
+        self.assertEqual(group['handoff_grew_over_half_refresh'], 0)
+
     def test_refresh_grid(self):
         for hz, ticks in ((60, {1}), (90, {1, 2}), (120, {2})):
             with self.subTest(hz=hz):
