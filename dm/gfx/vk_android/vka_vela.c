@@ -15,7 +15,8 @@ static void load_vela(void) {
     void *lib = dlopen("libbanana_vela.so", RTLD_NOW | RTLD_LOCAL);
     if (!lib) { VRED("Vela bridge: %s", dlerror()); return; }
     __typeof__(vela_init) *init = dlsym(lib, "vela_init");
-    vka_vela_api found = {dlsym(lib, "vela_upscale"), dlsym(lib, "vela_interpolate"), dlsym(lib, "vela_interpolate_format"), dlsym(lib, "vela_interpolate_rife"), dlsym(lib, "vela_interpolate_model")};
+    vka_vela_api found = {dlsym(lib, "vela_upscale"), dlsym(lib, "vela_interpolate"), dlsym(lib, "vela_interpolate_format"), dlsym(lib, "vela_interpolate_rife"), dlsym(lib, "vela_interpolate_model"),
+                          dlsym(lib, "vela_interpolate_dispatch")};
     if (!init || !found.upscale || !found.interpolate ||
         !init(V.inst, V.pd, V.dev, V.qf, vk.vkGetInstanceProcAddr, vk.vkGetDeviceProcAddr, root)) {
         VRED("Vela HTP backend unavailable"); return;

@@ -580,6 +580,7 @@ DM_UE_TRANSLUCENT_VOLUME_OFF	developer	Game			text			both
 DM_USER	developer	Game			text			both							
 DM_USERS	developer	Game			text			both							
 DM_VARIABLE_STEP	developer	Performance			text			both							
+DM_VELA_DISPATCH	internal	Graphics			text			both						selected in the supported game settings	
 DM_VELA_FG	internal	Graphics			text			both						selected in the supported game settings	
 DM_VELA_ROOT	internal	Graphics			text			both						model directory set by the launcher	
 DM_VK_ADDR_NOPLACE	developer	Memory			text			both							

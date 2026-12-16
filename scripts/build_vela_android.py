@@ -35,13 +35,14 @@ def verify_graph(graph, digest):
 
 
 def stage_framegen(source, graph, target, compiler, model):
-    """Stage only the SDR 2x optical-flow path from Vela v0.25.1."""
+    """Stage only the SDR 2x optical-flow path from Vela v0.28.0."""
+    # Android uses two-frame interpolation without the optional splat work buffer.
     shaders = {
         'pack_mlfi_qrgb': ('6cb28cff364b3504224b0ffb907c884bc38bab7a9c2162fde8daa2fe4748c378', '0:0'),
         'pack_rife': ('e6b7fd5711f9ba0e534243f29c96587c5d0441184b74e728254c460514454a56', '0:0 1:0'),
-        'decode_mlfi_s1': ('84d7232d56d86bf731a8caf3654ebc6ff6ffa524859a52e78ed7a4829457af53', '0:0'),
+        'decode_mlfi_s1': ('a7547017fdeb2fc88f76f76a605c2461318075373ef26920ee6fa6befe4883db', '0:0 1:0'),
         'decode_rife': ('c40dc7154f48a8bc1d317f6d00662497efb5feeade930f63c15bfcbaa6a042df', ''),
-        'warp_mlfi': ('c444a30b4d3609202a9f2b953f2a95a6c65fefdff6e29ef787ad48c61b1216cc', '0:1 1:0 2:1 3:1 4:0'),
+        'warp_mlfi': ('ac8c3cb5088ae500292272ae6c3f6cd601b55c8d646682e99e2eb6c6020920a9', '0:1 1:0 2:1 3:1 4:0'),
     }
     digest = '860048601760ffb329f37e7cd37c3ee028cdc53fc79796beeb6aa460bb24b071'
     if model != RIFE_MODEL:
@@ -61,7 +62,7 @@ def stage_framegen(source, graph, target, compiler, model):
         for name, (digest, constants) in shaders.items():
             src = source / 'npu-layer/npufg/shaders' / (name + '.comp')
             if hashlib.sha256(src.read_bytes()).hexdigest() != digest:
-                raise ValueError(f'Unexpected Vela v0.25.1 shader: {name}')
+                raise ValueError(f'Unexpected Vela v0.28.0 shader: {name}')
             subprocess.run([compiler, '--target-env=vulkan1.2', '-O', src, '-o', intermediate], check=True)
             specialize = ['--set-spec-const-default-value', constants, '--freeze-spec-const', '--fold-spec-const-op-composite'] if constants else []
             spv = target / (name + '.spv')
@@ -75,7 +76,7 @@ def main():
     for name in ('ndk', 'vulkan-headers', 'vela-provider', 'qnn-sdk', 'runtime', 'out'):
         parser.add_argument('--' + name, type=Path, required=True)
     parser.add_argument('--models', type=Path, help='Package 40 SM8850 SR graphs compiled from fsr4.wpack (defaults to runtime/fsr4)')
-    parser.add_argument('--rife-source', type=Path, help='Vela v0.25.1 checkout for optional RIFE 2x')
+    parser.add_argument('--rife-source', type=Path, help='Vela v0.28.0 checkout for optional RIFE 2x')
     parser.add_argument('--rife-graph', type=Path, help='Package 40 HTP v81 RIFE 4.15 Lite 288x160 graph')
     parser.add_argument('--mlfi-graph', type=Path, help='Package 40 HTP v81 MLFI FG2 Fast 192x112 graph')
     parser.add_argument('--mlfi-fused-graph', type=Path, help='Package 40 MLFI Fused 320x180 graph')
@@ -87,7 +88,7 @@ def main():
     if any(getattr(args, 'rife_' + tier + '_graph') for tier in RIFE_EXTRA) and not args.rife_graph:
         parser.error('Extra RIFE graphs require --rife-graph')
     if args.mlfi_graph and not args.rife_source:
-        parser.error('--mlfi-graph requires the v0.25.1 shader source')
+        parser.error('--mlfi-graph requires the v0.28.0 shader source')
     if bool(args.rife_source) != bool(args.rife_graph):
         parser.error('--rife-source and --rife-graph must be supplied together')
     with tempfile.TemporaryDirectory() as tmp:

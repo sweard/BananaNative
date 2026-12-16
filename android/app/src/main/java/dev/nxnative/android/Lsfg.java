@@ -59,7 +59,7 @@ final class Lsfg {
     private static SharedPreferences prefs(Context c) { return Prefs.of(c); }
     // The settings: the main screen's defaults (Settings › Frame generation: "lsfg", "lsfg_mult", ...), then each game's own value of each (Game settings › Frame
     // generation, the in-game panel: "<key>@<title ID>"). A game without its own value takes the default; titleId null reads and writes the defaults
-    static final String[] KEYS = {"lsfg", "lsfg_mult", "lsfg_target", "lsfg_flow", "vela_fg", "vela_fg_model", "vela_mlfi_preset", "vela_rife_preset", "lsfg_quality", FgChoice.KEY};
+    static final String[] KEYS = {"lsfg", "lsfg_mult", "lsfg_target", "lsfg_flow", "vela_fg", "vela_fg_model", "vela_mlfi_preset", "vela_rife_preset", VelaNpu.DISPATCH_KEY, "lsfg_quality", FgChoice.KEY};
     private static String key(String k, String titleId) { return OwnSetting.key(k, titleId); }
     private static boolean bool(Context c, String k, String titleId, boolean d) { return OwnSetting.bool(Prefs.store(prefs(c)), k, titleId, d); }
     private static int num(Context c, String k, String titleId, int d) { return OwnSetting.num(Prefs.store(prefs(c)), k, titleId, d); }
@@ -239,6 +239,19 @@ final class Lsfg {
                 });
                 tiers.setOrientation(LinearLayout.VERTICAL);
                 presets.addView(tiers);
+                TextView dispatch = new TextView(c);
+                dispatch.setText(Tx.s(R.string.vela_dispatch));
+                dispatch.setPadding(0, 12, 0, 0);
+                presets.addView(dispatch);
+                int[] plans = {VelaNpu.BASELINE, VelaNpu.PLAN_A, VelaNpu.PLAN_B, VelaNpu.PLAN_C};
+                String[] modes = {Tx.s(R.string.vela_dispatch_base), Tx.s(R.string.vela_dispatch_a),
+                                  Tx.s(R.string.vela_dispatch_b), Tx.s(R.string.vela_dispatch_c)};
+                RadioGroup scheduling = choice(c, plans, VelaNpu.dispatch(c, titleId), modes, plan -> {
+                    prefs(c).edit().putInt(key(VelaNpu.DISPATCH_KEY, titleId), plan).commit();
+                    update.run();
+                });
+                scheduling.setOrientation(LinearLayout.VERTICAL);
+                presets.addView(scheduling);
             };
             boolean rife = VelaNpu.models(VelaNpu.RIFE).length > 0;
             int[] engines = rife ? new int[]{FgChoice.OFF, FgChoice.NATIVE, FgChoice.LSFG, MLFI, RIFE}

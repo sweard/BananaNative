@@ -18,7 +18,8 @@
 #include <stdexcept>
 #include <vector>
 #include <cstring>
-#include "QnnInterface.h"
+#include "htp_dispatch.hpp"
+#include "htp_config.hpp"
 #include "System/QnnSystemInterface.h"
 #include "HTP/QnnHtpMem.h"
 
@@ -69,12 +70,7 @@ struct Runtime {
     void *(*alloc)(int,uint32_t,int){};
     void (*free_rpc)(void*){};
     int (*fd_of)(void*){};
-    // Shared access allows overlap while an exclusive job waits for in-flight calls to finish.
-    std::shared_timed_mutex htp;
-    std::atomic<bool> htp_concurrent{false};
-    enum class HtpClient : unsigned { SuperResolution=1, FrameGeneration=2 };
-    std::atomic<unsigned> htp_in_flight{0};
-    std::atomic<uint64_t> htp_overlaps{0};
+    HtpDispatch htp;
     struct Job {
         QnnSystemContext_Handle_t metadata{};
         Qnn_ContextHandle_t context{};
@@ -170,6 +166,7 @@ struct Runtime {
         const auto &spec=shapes[kind];
         std::string name=ultra ? "nf4up_k1h" : "nf4_k1h";
         job.binary=fsr4core::read_bytes(capture_root/(name+spec.suffix));
+        std::lock_guard lock(htp.gate);
         auto &metadata=job.metadata;
         auto &model=job.binary;
         QCHECK(system.systemContextCreate(&metadata));
@@ -254,28 +251,28 @@ struct Runtime {
         return std::chrono::duration<double,std::milli>(Clock::now()-start).count();
     }
 
-    void execute_graph(HtpClient client,Qnn_GraphHandle_t handle,const Qnn_Tensor_t *input,
-                       Qnn_Tensor_t *outputs,uint32_t count) {
-        const auto bit=static_cast<unsigned>(client);
-        if(htp_in_flight.fetch_or(bit)&~bit) htp_overlaps.fetch_add(1);
-        const auto result=q.graphExecute(handle,input,1,outputs,count,nullptr,nullptr);
-        htp_in_flight.fetch_and(~bit);
-        QCHECK(result);
+    bool execute_graph(bool fg,Qnn_GraphHandle_t handle,const Qnn_Tensor_t *input,
+                       Qnn_Tensor_t *outputs,uint32_t count,HtpDispatch::Sample &timing,bool wait=true) {
+        return htp.run(fg,timing,[&](bool parallel) {
+            const auto result=q.graphExecute(handle,input,1,outputs,count,nullptr,nullptr);
+            if(parallel && vela_retry_serial(result)) {
+                __android_log_print(ANDROID_LOG_WARN,"BananaNPU",
+                    "%s QNN execution rejected (%llu), falling back to serial",fg?"FG":"SR",
+                    static_cast<unsigned long long>(result));
+                return false;
+            }
+            QCHECK(result);
+            return true;
+        },wait);
     }
 
     void infer(Job &job) {
         auto start=Clock::now();
         check(vkWaitForFences(dev,1,&job.fence,VK_TRUE,5000000000ull),"FSR4 pre-pass fence");
         job.fence_ms=elapsed(start);
-        start=Clock::now();
-        {
-            std::unique_lock serial_lock(htp,std::defer_lock);
-            std::shared_lock concurrent_lock(htp,std::defer_lock);
-            if(htp_concurrent.load()) concurrent_lock.lock();
-            else serial_lock.lock();
-            execute_graph(HtpClient::SuperResolution,job.graph,&job.tensors[0],&job.tensors[1],1);
-        }
-        job.htp_ms=elapsed(start);
+        HtpDispatch::Sample timing;
+        execute_graph(false,job.graph,&job.tensors[0],&job.tensors[1],1,timing);
+        job.htp_ms=timing.graph_ms;
     }
 
     VkCommandBuffer run_graph(VkCommandBuffer cb) {

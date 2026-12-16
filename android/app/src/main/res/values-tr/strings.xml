@@ -1556,6 +1556,11 @@
     <string name="res_preset_scene_own">oyunun kendi dinamik çözünürlüğü</string>
     <string name="res_preset_scene_floor">dinamik, en az %1$s</string>
     <string name="res_preset_detail">pencere %1$s · 3B %2$s</string>
+    <string name="vela_dispatch">NPU zamanlaması · HVX iş parçacıkları (ölçekleme / kare üretimi)</string>
+    <string name="vela_dispatch_base">Temel · Sıralı · 4 / 4</string>
+    <string name="vela_dispatch_a">A · Eş zamanlı · 4 / 4</string>
+    <string name="vela_dispatch_b">B · Eş zamanlı · 4 / 2 (varsayılan)</string>
+    <string name="vela_dispatch_c">C · Sıralı · 4 / 2</string>
     <string name="vela_model">Model (sabit 2×)</string>
     <string name="vela_model_experimental">Model (sabit 2×, bu oyun için deneysel)</string>
     <string name="vela_fg">Vela NPU 2× (%1$s)</string>

@@ -1545,6 +1545,11 @@
     <string name="res_preset_scene_own">遊戲自帶的動態解析度</string>
     <string name="res_preset_scene_floor">動態，至少 %1$s</string>
     <string name="res_preset_detail">視窗 %1$s · 3D %2$s</string>
+    <string name="vela_dispatch">NPU 排程 · HVX 執行緒數（升頻 / 補幀）</string>
+    <string name="vela_dispatch_base">基準 · 循序 · 4 / 4</string>
+    <string name="vela_dispatch_a">A · 並行 · 4 / 4</string>
+    <string name="vela_dispatch_b">B · 並行 · 4 / 2 (預設)</string>
+    <string name="vela_dispatch_c">C · 循序 · 4 / 2</string>
     <string name="vela_model">模型（固定 2×）</string>
     <string name="vela_model_experimental">模型（固定 2×，此遊戲尚待驗證）</string>
     <string name="vela_fg">Vela NPU 2× (%1$s)</string>

@@ -1,5 +1,6 @@
 #pragma once
 #include <vulkan/vulkan.h>
+#include "dispatch.h"
 
 typedef VkCommandBuffer (*VelaFlush)(VkFence);
 typedef VkResult (*VelaFgSubmit)(VkCommandBuffer, VkFence);
@@ -21,7 +22,7 @@ typedef struct {
     VkImage source;
     VkOffset3D crop[2];
     uint64_t ticket;
-    int interpolate, concurrent;
+    int interpolate, dispatch;  // VELA_* mode, values 0/1 retain the old concurrent flag layout
     VkExtent2D target;
     VkImage midpoint;
     VkImageView midpoint_view;
@@ -42,6 +43,7 @@ int vela_interpolate(const VelaFgInput *, VelaFgSubmit, VelaFgOutput *);
 // A defined format reinterprets the crop's bytes in the window format before scaling.
 enum { VELA_FG_OFF, VELA_FG_MLFI_FG2, VELA_FG_RIFE_QUALITY, VELA_FG_MLFI_FUSED,
        VELA_FG_RIFE_ULTRA_FAST, VELA_FG_RIFE_FAST, VELA_FG_COUNT };
+int vela_interpolate_dispatch(int, const VelaFgInput *, VkFormat, VelaFgSubmit, VelaFgOutput *, VelaDispatchStats *);
 int vela_interpolate_model(int, const VelaFgInput *, VkFormat, VelaFgSubmit, VelaFgOutput *);
 int vela_interpolate_rife(const VelaFgInput *, VkFormat, VelaFgSubmit, VelaFgOutput *);
 int vela_interpolate_format(const VelaFgInput *, VkFormat, VelaFgSubmit, VelaFgOutput *);

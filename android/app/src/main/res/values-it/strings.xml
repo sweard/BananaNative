@@ -1567,6 +1567,11 @@
     <string name="res_preset_scene_own">la risoluzione dinamica del gioco</string>
     <string name="res_preset_scene_floor">dinamica, almeno %1$s</string>
     <string name="res_preset_detail">finestra %1$s · 3D %2$s</string>
+    <string name="vela_dispatch">Pianificazione NPU · Thread HVX (upscaling / generazione fotogrammi)</string>
+    <string name="vela_dispatch_base">Base · In serie · 4 / 4</string>
+    <string name="vela_dispatch_a">A · In parallelo · 4 / 4</string>
+    <string name="vela_dispatch_b">B · In parallelo · 4 / 2 (predefinito)</string>
+    <string name="vela_dispatch_c">C · In serie · 4 / 2</string>
     <string name="vela_model">Modello (2× fisso)</string>
     <string name="vela_model_experimental">Modello (2× fisso, sperimentale per questo gioco)</string>
     <string name="vela_fg">Vela NPU 2× (%1$s)</string>

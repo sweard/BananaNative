@@ -1578,6 +1578,11 @@
     <string name="res_preset_scene_own">własna rozdzielczość dynamiczna gry</string>
     <string name="res_preset_scene_floor">dynamiczna, co najmniej %1$s</string>
     <string name="res_preset_detail">okno %1$s · 3D %2$s</string>
+    <string name="vela_dispatch">Planowanie NPU · Wątki HVX (skalowanie / generowanie klatek)</string>
+    <string name="vela_dispatch_base">Baza · Szeregowo · 4 / 4</string>
+    <string name="vela_dispatch_a">A · Równolegle · 4 / 4</string>
+    <string name="vela_dispatch_b">B · Równolegle · 4 / 2 (domyślnie)</string>
+    <string name="vela_dispatch_c">C · Szeregowo · 4 / 2</string>
     <string name="vela_model">Model (stałe 2×)</string>
     <string name="vela_model_experimental">Model (stałe 2×, eksperymentalny w tej grze)</string>
     <string name="vela_fg">Vela NPU 2× (%1$s)</string>

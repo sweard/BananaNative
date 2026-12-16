@@ -1,4 +1,4 @@
-// Vela v0.25.1 SDR optical flow at t=0.5. Shader bindings and push constants
+// Vela v0.28.0 SDR optical flow at t=0.5. Shader bindings and push constants
 // match npu-layer/npufg. Android owns queue submission, history and presentation.
 struct VelaFgPasses {
     int width{}, height{};

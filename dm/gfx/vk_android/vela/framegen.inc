@@ -108,6 +108,8 @@ struct Framegen {
     bool pending{};
     VkImage last_midpoint{};
     int selected;
+    int requested{-1};
+    bool configured{};
     bool rife;
     Qnn_MemHandle_t registered[4]{};
     unsigned registered_count{};
@@ -125,7 +127,7 @@ struct Framegen {
         for(auto pass : {&pack,&decode_flow,&decode_weights,&warp}) pass->destroy(sr.dev);
         for(auto im : {&history[0],&history[1],&flow,&weights,&window_crop}) fsr4core::destroy_image(sr.dev,*im);
         vkDestroySampler(sr.dev,sampler,nullptr);
-        std::lock_guard lock(sr.htp);
+        std::lock_guard lock(sr.htp.gate);
         if(registered_count) sr.q.memDeRegister(registered,registered_count);
         if(context) sr.q.contextFree(context,nullptr);
         if(metadata) sr.system.systemContextFree(metadata);
@@ -172,9 +174,9 @@ struct Framegen {
         registered[registered_count++]=handle;
     }
 
-    void open_graph(const std::filesystem::path &path) {
+    void open_graph(const std::filesystem::path &path,int threads) {
         model=fsr4core::read_bytes(path);
-        std::lock_guard lock(sr.htp);
+        std::lock_guard lock(sr.htp.gate);
         QCHECK(sr.system.systemContextCreate(&metadata));
         const QnnSystemContext_BinaryInfo_t *info{};
         Qnn_ContextBinarySize_t metadata_size{};
@@ -200,9 +202,23 @@ struct Framegen {
             input_height=270;
             weights_height=272;
         } else throw std::runtime_error("unsupported FSR4 FG graph name");
-        QCHECK(sr.q.contextCreateFromBinary(sr.backend_handle,sr.device_handle,nullptr,
-                                           model.data(),model.size(),&context,nullptr));
-        QCHECK(sr.q.graphRetrieve(context,g.graphInfoV3.graphName,&graph));
+        auto restore=[&] {
+            QCHECK(sr.q.contextCreateFromBinary(sr.backend_handle,sr.device_handle,nullptr,
+                                               model.data(),model.size(),&context,nullptr));
+            QCHECK(sr.q.graphRetrieve(context,g.graphInfoV3.graphName,&graph));
+        };
+        restore();
+        const auto rc=vela_set_fg_threads(sr.q.graphSetConfig,graph,threads);
+        configured=rc==QNN_SUCCESS;
+        if(!configured) {
+            // Discard any partial configuration. The original binary requests four HVX threads.
+            __android_log_print(ANDROID_LOG_WARN,"BananaNPU",
+                "FG HVX %d unavailable (%llu), restoring serial HVX 4",threads,static_cast<unsigned long long>(rc));
+            QCHECK(sr.q.contextFree(context,nullptr));
+            context=nullptr;
+            graph=nullptr;
+            restore();
+        }
         input=g.graphInfoV3.graphInputs[0];
         std::copy_n(g.graphInfoV3.graphOutputs,g.graphInfoV3.numGraphOutputs,outputs);
         if(rife) {
@@ -224,12 +240,12 @@ struct Framegen {
         register_tensor(outputs[2],weights_words,"weights5",{1,weights_height,input_width,5});
     }
 
-    void init(bool concurrent) {
+    void init(int threads) {
         const auto path=sr.capture_root/"fg";
         const auto &spec=fg_models[selected];
         const auto directory=path/spec.directory;
         modern=selected!=VELA_FG_MLFI_FG2 || std::filesystem::is_directory(directory);
-        open_graph(modern ? directory/(std::string(spec.graph)+".bin") : path/"mlfi_fused.bin");
+        open_graph(modern ? directory/(std::string(spec.graph)+".bin") : path/"mlfi_fused.bin",threads);
         constexpr auto sample=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         constexpr auto buffer=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
         constexpr auto store=VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
@@ -258,9 +274,8 @@ struct Framegen {
         check(vkAllocateCommandBuffers(sr.dev,&cmd_info,&cb),"FG command buffer");
         VkFenceCreateInfo fence_info{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
         check(vkCreateFence(sr.dev,&fence_info,nullptr,&fence),"FG fence");
-        sr.htp_concurrent.store(concurrent);
         log((std::string("Vela HTP v81: loaded ") + (modern ? spec.label : "MLFI") + " " + std::to_string(input_width) +
-             "x" + std::to_string(input_height) + (concurrent ? ", concurrent dispatch" : ", serial dispatch")).c_str());
+             "x" + std::to_string(input_height)).c_str());
     }
 
     void ownership(const Runtime::Shared &tensor,VkAccessFlags access,bool enter) {
@@ -332,10 +347,8 @@ struct Framegen {
         vkCmdBlitImage(cb,src,layout,current.image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&blit,VK_FILTER_NEAREST);
     }
 
-    void record(const VelaFgInput &frame,VkFormat copy_format,VelaFgSubmit submit,VelaFgOutput &out) {
-        const bool concurrent=frame.concurrent!=0;
-        if(sr.htp_concurrent.exchange(concurrent)!=concurrent)
-            log(concurrent ? "FSR4 frame generation: concurrent dispatch" : "FSR4 frame generation: serial dispatch");
+    void record(const VelaFgInput &frame,VkFormat copy_format,VelaFgSubmit submit,VelaFgOutput &out,
+                HtpDispatch::Frame &status,HtpDispatch::Sample &timing) {
         const auto start=Clock::now();
         const uint32_t fg_width=frame.target.width, fg_height=frame.target.height;
         if(history[0].width!=fg_width || history[0].height!=fg_height) {
@@ -351,6 +364,7 @@ struct Framegen {
         }
         Image midpoint{frame.midpoint,VK_NULL_HANDLE,frame.midpoint_view,fg_format,fg_width,fg_height};
         const bool pair=frame.interpolate && previous_ticket && frame.ticket==previous_ticket+1;
+        status.pair=pair;
         const auto &current=history[frame.ticket%2];
         const auto &previous=history[(frame.ticket+1)%2];
         const auto c=VK_IMAGE_ASPECT_COLOR_BIT;
@@ -373,23 +387,14 @@ struct Framegen {
         send(submit);
         previous_ticket=frame.ticket;
         wait();   // The host may release the source image as soon as record returns.
-        if(!pair) { passes.has_prior=false; return; }
         out.pack_ms=Runtime::elapsed(start);
+        if(!pair) { passes.has_prior=false; return; }
         bool cut=rife && passes.scene_cut();
         if(!cut) {
-            std::unique_lock serial_lock(sr.htp,std::defer_lock);
-            std::shared_lock concurrent_lock(sr.htp,std::defer_lock);
-            if(concurrent) concurrent_lock.lock();
-            else {
-                // Give the current upscale a bounded head start with the smaller graph.
-                const auto queue_start=Clock::now();
-                const bool ready=(modern || input_width==320) ? serial_lock.try_lock_for(std::chrono::milliseconds(8)) : serial_lock.try_lock();
-                out.htp_queue_ms=Runtime::elapsed(queue_start);
-                if(!ready) { passes.has_prior=false; out.busy=1; return; }
-            }
-            const auto htp_start=Clock::now();
-            sr.execute_graph(Runtime::HtpClient::FrameGeneration,graph,&input,outputs,rife ? 2 : 3);
-            out.htp_ms=Runtime::elapsed(htp_start);
+            status.ran=sr.execute_graph(true,graph,&input,outputs,rife ? 2 : 3,timing,modern || input_width==320);
+            out.htp_queue_ms=timing.queue_ms;
+            out.htp_ms=timing.graph_ms;
+            if(!status.ran) { passes.has_prior=false; out.busy=1; return; }
             if(modern && !rife) {
                 // mean_dy is a separate scalar DMA-BUF written by the NPU.
                 const int fd=sr.fd_of(cut_value.ptr);
@@ -402,7 +407,7 @@ struct Framegen {
                 cut=std::isfinite(float(dy)) && float(dy)>0.22f;
             }
         }
-        out.htp_overlaps=sr.htp_overlaps.load();
+        status.cut=cut;
 
         begin();
         transition(midpoint,last_midpoint==midpoint.image ? general : VK_IMAGE_LAYOUT_UNDEFINED,general);
@@ -444,27 +449,47 @@ struct Framegen {
 } // namespace
 
 extern "C" __attribute__((visibility("default")))
-int vela_interpolate_model(int selected,const VelaFgInput *input,VkFormat copy_format,VelaFgSubmit submit,VelaFgOutput *output) {
+int vela_interpolate_dispatch(int selected,const VelaFgInput *input,VkFormat copy_format,VelaFgSubmit submit,
+                              VelaFgOutput *output,VelaDispatchStats *stats) {
     static Framegen *fg{};  // Lifetime of the game; replaced only on its present thread.
     Runtime *active=runtime.load();
     if(!active || selected<=0 || selected>=VELA_FG_COUNT) return 0;
+    const int plan=vela_dispatch(input->dispatch);
+    HtpDispatch::Frame status;
+    HtpDispatch::Sample timing;
+    bool ok=false;
     try {
-        if(fg && fg->selected!=selected) {
+        // QNN cannot change HVX threads after first execution. Drain GPU users
+        // of the old graph's buffers before freeing and restoring its context.
+        if(fg && (fg->selected!=selected || vela_fg_threads(fg->requested)!=vela_fg_threads(plan))) {
             fg->wait();
             delete fg;
             fg=nullptr;
         }
         if(!fg) {
             auto candidate=std::make_unique<Framegen>(*active,selected);
-            candidate->init(input->concurrent!=0);
+            candidate->init(vela_fg_threads(plan));
             fg=candidate.release();
         }
-        fg->record(*input,copy_format,submit,*output);
-        return 1;
+        if(fg->requested!=plan || input->ticket==1) {
+            fg->requested=plan;
+            active->htp.select(plan,fg->configured);
+            fg->previous_ticket=0;
+        }
+        fg->record(*input,copy_format,submit,*output,status,timing);
+        ok=true;
     } catch(const std::exception &error) {
         log(error.what());
-        return 0;
     }
+    *stats=active->htp.finish(status,ok,output->busy,output->pack_ms,timing);
+    output->htp_overlaps=stats->overlaps;
+    return ok;
+}
+
+extern "C" __attribute__((visibility("default")))
+int vela_interpolate_model(int selected,const VelaFgInput *input,VkFormat copy_format,VelaFgSubmit submit,VelaFgOutput *output) {
+    VelaDispatchStats stats{};
+    return vela_interpolate_dispatch(selected,input,copy_format,submit,output,&stats);
 }
 
 extern "C" __attribute__((visibility("default")))

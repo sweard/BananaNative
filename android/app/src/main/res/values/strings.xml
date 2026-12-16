@@ -1625,6 +1625,11 @@
     <string name="saves_root_err_in_app">The folder %1$s is inside the app\'s packs, games, or temporary folders. Pick a folder outside them.</string>
     <string name="saves_root_err_in_game">The folder %1$s is inside a game folder. Pick a separate folder.</string>
     <string name="prepare_added_to_queue">Added to the Prepare queue.</string>
+    <string name="vela_dispatch">NPU scheduling · HVX threads (upscaling / frame generation)</string>
+    <string name="vela_dispatch_base">Baseline · Serial · 4 / 4</string>
+    <string name="vela_dispatch_a">A · Concurrent · 4 / 4</string>
+    <string name="vela_dispatch_b">B · Concurrent · 4 / 2 (default)</string>
+    <string name="vela_dispatch_c">C · Serial · 4 / 2</string>
     <string name="vela_model">Model (fixed 2×)</string>
     <string name="vela_model_experimental">Model (fixed 2×, experimental for this game)</string>
     <string name="vela_fg">Vela NPU 2× (%1$s)</string>

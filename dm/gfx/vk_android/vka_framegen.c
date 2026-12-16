@@ -394,12 +394,19 @@ static int vela_fg(int selected, int changed, uint64_t serial, int format, const
     static VkImageView output_view;
     static uint64_t ticket;
     static double last;
-    static int failed[VELA_FG_COUNT];
+    static int failed[VELA_FG_COUNT], previous_plan = -1, previous_active = -1;
+    const int plan = vela_dispatch(VKA_ENV("DM_VELA_DISPATCH", VELA_CONCURRENT_2));
     static const char *const names[VELA_FG_COUNT] = {"", "MLFI FG2", "RIFE Quality", "MLFI Fused", "RIFE Ultra Fast", "RIFE Fast"};
     if (selected <= 0 || selected >= VELA_FG_COUNT) { reason("%s", "Unknown Vela model"); vka_fps_fg(-1, 1); atomic_store(&g_state, -1); return 0; }
     const char *model = names[selected];
     int rife = selected == VELA_FG_RIFE_QUALITY || selected == VELA_FG_RIFE_ULTRA_FAST || selected == VELA_FG_RIFE_FAST;
-    if (changed) last = 0;
+    if (changed || previous_plan != plan) {
+        last = 0;
+        ticket = 0;
+        failed[selected] = 0;
+        previous_plan = plan;
+        previous_active = -1;
+    }
     extern VkResult vka_tl_wait(VkSemaphore, uint64_t, uint64_t);
     if (!V.vela_fg || (rife && !V.vela_rife) || failed[selected]) {
         atomic_store(&g_state, -1); vka_fps_fg(-1, 1); reason("%s", "Vela NPU unavailable"); return 0;
@@ -460,23 +467,56 @@ static int vela_fg(int selected, int changed, uint64_t serial, int format, const
         VLOG("%s midpoint target %ux%u", model, target.width, target.height);
     }
     double interval = game_t-last;
-    VelaFgInput input = {im->img, {{x,y,0},{x+w,y+h,1}}, ++ticket, last > 0 && interval > 0 && interval < 0.125, 0, target, output->img, output_view};
+    // A bridge without the dispatch API understands only the old boolean flag.
+    VelaFgInput input = {im->img, {{x,y,0},{x+w,y+h,1}}, ++ticket, last > 0 && interval > 0 && interval < 0.125,
+                         api->interpolate_dispatch ? plan : VELA_SERIAL_4, target, output->img, output_view};
     last = game_t;
     VelaFgOutput out = {0};
-    int ok = api->interpolate_model ? api->interpolate_model(selected, &input, copy_fmt, vela_fg_submit, &out) :
+    VelaDispatchStats stats = {0};
+    int ok = api->interpolate_dispatch ? api->interpolate_dispatch(selected, &input, copy_fmt, vela_fg_submit, &out, &stats) :
+             api->interpolate_model ? api->interpolate_model(selected, &input, copy_fmt, vela_fg_submit, &out) :
              rife ? api->interpolate_rife(&input, copy_fmt, vela_fg_submit, &out) :
              copy_fmt ? api->interpolate_format(&input, copy_fmt, vela_fg_submit, &out) : api->interpolate(&input, vela_fg_submit, &out);
     vka_tex_drop(im);
+    static const char *const plans[] = {"baseline", "A", "B", "C"};
+    int active = vela_dispatch(stats.active);
+    int timings = VKA_ENV("DM_FG_TIMINGS", 0);
+    if (active != previous_active || !ok || stats.inputs == 120 || timings) {
+        previous_active = active;
+        VLOG("Vela %s requested=%s active=%s %s HVX SR/FG=4/%d%s", model, plans[plan], plans[active],
+             vela_concurrent(active) ? "concurrent" : "serial", vela_fg_threads(active), plan != active ? " fallback" : "");
+        if (stats.inputs && (stats.pairs || !ok)) {
+            unsigned attempts = stats.fg_calls + stats.busy;
+            VLOG("Vela %s window=%u pairs=%u generated=%u skipped=%u (%.1f%%) busy=%u cuts=%u errors=%u "
+                 "host_overlaps=%llu rejected=%u pack=%.2f ms FG calls=%u queue=%.2f ms graph=%.2f ms SR calls=%u queue=%.2f ms graph=%.2f ms",
+                 model, stats.inputs, stats.pairs, stats.generated, stats.pairs - stats.generated,
+                 stats.pairs ? 100. * (stats.pairs - stats.generated) / stats.pairs : 0., stats.busy, stats.cuts, stats.errors,
+                 (unsigned long long)stats.overlaps, stats.rejected, stats.pack_ms / stats.inputs, stats.fg_calls,
+                 attempts ? stats.fg_queue_ms / attempts : 0., stats.fg_calls ? stats.fg_ms / stats.fg_calls : 0.,
+                 stats.sr_calls, stats.sr_calls ? stats.sr_queue_ms / stats.sr_calls : 0.,
+                 stats.sr_calls ? stats.sr_ms / stats.sr_calls : 0.);
+        }
+    }
     if (!ok) { failed[selected]=1; atomic_store(&g_state, -1); vka_fps_fg(-1, 1); reason("%s graph failed", model); return 0; }
+    char status[224], sr[32] = "", fg[32] = "", counts[112] = "";
+    if (stats.sr_calls) snprintf(sr, sizeof sr, " · SR %.2f ms", stats.sr_ms / stats.sr_calls);
+    if (stats.fg_calls || out.htp_ms > 0)
+        snprintf(fg, sizeof fg, " · FG %.2f ms", stats.fg_calls ? stats.fg_ms / stats.fg_calls : out.htp_ms);
+    if (stats.pairs) snprintf(counts, sizeof counts, " · %u/%u · busy %u · cut %u · overlap %llu",
+                               stats.generated, stats.pairs, stats.busy, stats.cuts, (unsigned long long)stats.overlaps);
+    snprintf(status, sizeof status, "%s 2x · %s%s%s · HVX 4/%d%s%s%s%s", model, plans[plan],
+             plan == active ? "" : " -> ", plan == active ? "" : plans[active], vela_fg_threads(active), sr, fg, counts,
+             out.busy ? " · busy" : !out.image ? " · waiting" : "");
+    reason("%s", status);
     *out_period = period/2;
-    if (!out.image) { atomic_store(&g_state, 2); reason("%s", "waiting for adjacent frames"); vka_fps_fg(2, 1); return 0; }
+    if (!out.image) { atomic_store(&g_state, 2); vka_fps_fg(2, 1); return 0; }
     gen[0] = output;
     // Use the requested 2x cadence for both images. The observed interval includes FIFO waits
     // caused by our previous desiredPresentTime. Feeding it back extends those same waits.
     *hold = *out_period;
-    atomic_store(&g_state, 1); reason("%s 2x", model); vka_fps_fg(1, 2);
-    if (!(ticket % 120) || ticket==2 || VKA_ENV("DM_FG_TIMINGS", 0))
-        VLOG("%s HTP 2x: pack %.2f ms, graph %.2f ms", model, out.pack_ms, out.htp_ms);
+    atomic_store(&g_state, 1); vka_fps_fg(1, 2);
+    if (!(ticket % 120) || ticket==2 || timings)
+        VLOG("%s HTP 2x: pack %.2f ms, graph %.2f ms, queue %.2f ms", model, out.pack_ms, out.htp_ms, out.htp_queue_ms);
     return 1;
 }
 

@@ -74,6 +74,13 @@ final class VelaNpu {
         int backend = engine(c, id);
         return backend == LSFG ? LSFG : preset(c, id, backend);
     }
+    // Stable dispatch IDs match vela/dispatch.h. Each game inherits the global plan.
+    static final String DISPATCH_KEY = "vela_dispatch";
+    static final int BASELINE = 0, PLAN_A = 1, PLAN_B = 2, PLAN_C = 3;
+    static int dispatch(Context c, String id) {
+        int plan = OwnSetting.num(Prefs.store(Prefs.of(c)), DISPATCH_KEY, id, PLAN_B);
+        return plan >= BASELINE && plan <= PLAN_C ? plan : BASELINE;
+    }
     static String[] dlssModes() {
         String[] modes = Tx.arr(R.array.arr_dlss_modes);
         if (!supported()) return modes;
@@ -85,6 +92,7 @@ final class VelaNpu {
         File dir = c.getExternalFilesDir(null);
         if (dir == null) return;
         try (FileWriter w = new FileWriter(new File(dir, "ctl.txt"), true)) {
+            w.write("env DM_VELA_DISPATCH=" + dispatch(c, id) + "\n");
             w.write("env DM_VELA_FG=" + fgModel(c, id) + "\n");
         } catch (IOException e) { Native.note("[RED] Vela live setting: " + e); }
     }
@@ -111,6 +119,7 @@ final class VelaNpu {
                 if (!tmp.renameTo(root) && !root.isDirectory()) throw new IOException("Cannot publish model stage");
             }
             env.add("DM_VELA_ROOT=" + root.getPath());
+            env.add("DM_VELA_DISPATCH=" + dispatch(c, id));
             env.add("DM_VELA_FG=" + fgModel(c, id));
         } catch (Exception e) { Native.note("[RED] Vela models: " + e); }
     }
