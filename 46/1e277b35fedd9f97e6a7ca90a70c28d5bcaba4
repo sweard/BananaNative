@@ -1,0 +1,33 @@
+README.md
+  s_832dd79f78a59a::t_bb85b628037222 3,5,7-14,16,18-23,25-27,32
+  s_c52d969b048e3f::t_33296605d23706 15,17,24,28
+android/README.md
+  s_c52d969b048e3f::t_33296605d23706 141-142,145
+.github/README.md
+  s_832dd79f78a59a::t_bb85b628037222 3,5,7-14,16,18-23,25-27,32
+  s_c52d969b048e3f::t_33296605d23706 15,17,24,28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "461e277b35fedd9f97e6a7ca90a70c28d5bcaba4",
+  "prompts": {},
+  "sessions": {
+    "s_832dd79f78a59a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a27ca1-0090-7711-be19-f55b058ec423",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_c52d969b048e3f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27ca1-0090-7711-be19-f55b058ec423",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
