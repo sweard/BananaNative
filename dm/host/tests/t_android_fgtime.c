@@ -66,6 +66,17 @@ static void gaps_str(const result *r, char *s, size_t n) {
 }
 
 int main(int argc, char **argv) {
+    CHECK(vkft_id(0, 7, 0) == 0 && vkft_id(7, 7, 0) == 7, "tracing off");
+    CHECK(vkft_id(7, 7, 88) == 7, "guest ticket changed");
+    uint32_t id = vkft_id(0, 7, 88);
+    CHECK(id >> 31 && id != vkft_id(0, 7, 89), "generated IDs must be distinct");
+    CHECK(!(vkft_id(0, 0x80000000u, 88) >> 31), "guest ticket high bit");
+    vkft_slot generated = {id, 88, 1}, game = {7, 89, 0};
+    uint32_t late = id - 512, ticket = 7;
+    CHECK(!vkft_feedback(&generated, &late) && late == id - 512, "stale result matched a new trace");
+    CHECK(vkft_feedback(&game, &ticket) == 89 && ticket == 7, "game feedback hidden");
+    CHECK(vkft_feedback(&generated, &id) == 88 && !id, "generated feedback reached NVN");
+    CHECK(vkft_ticks(3, 0xfffffffe, 32) == 5 && vkft_ticks(4, 1, 64) == 3, "timestamp wrap");
     int verbose = argc > 1 && !strcmp(argv[1], "-v");
     static const struct { double fps, hz; } cases[] = {{60, 60}, {60, 90}, {60, 120}, {60, 144}, {30, 60}, {30, 90}, {40, 120}, {60, 165}};
     static const struct { int64_t jn, jv; double err; const char *name; } jits[] = {

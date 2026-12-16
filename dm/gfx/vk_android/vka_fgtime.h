@@ -8,6 +8,28 @@
 #define VKA_FGTIME_H
 #include <stdint.h>
 
+// Game tickets go back to NVN unchanged. A generated slot normally has ID zero.
+// For a trace only, place its ID in the half opposite nearby game tickets.
+static inline uint32_t vkft_id(uint64_t ticket, uint64_t game, uint64_t seq) {
+    if (ticket || !seq) return (uint32_t)ticket;
+    uint32_t tag = ~(uint32_t)game & 0x80000000u;
+    return tag | (1u + (uint32_t)(seq % 0x7fffffffu));
+}
+
+typedef struct { uint32_t id; uint64_t seq; int generated; } vkft_slot;
+
+// A late result for a reused slot must not be attributed to its new occupant.
+static inline uint64_t vkft_feedback(const vkft_slot *slot, uint32_t *id) {
+    if (!slot->seq || slot->id != *id) return 0;
+    if (slot->generated) *id = 0;
+    return slot->seq;
+}
+
+// The query may wrap at the queue family's timestampValidBits.
+static inline uint64_t vkft_ticks(uint64_t end, uint64_t begin, unsigned bits) {
+    return (end - begin) & (UINT64_MAX >> (64 - bits));
+}
+
 // The time t moved to the nearest refresh of the grid through vsync (refresh apart); t at or before vsync, or no vsync, is not moved
 static inline uint64_t vkft_snap(uint64_t t, uint64_t vsync, uint64_t refresh) {
     if (!vsync || !refresh || t <= vsync) return t;

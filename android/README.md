@@ -167,6 +167,22 @@ The Vela bridge selects optical flow separately from NPU scheduling. The initial
 
 Set `DM_VELA_FLOW` before launch. Use `0` to force the original 480×270 decoder without Edge Snap on every model. Unset the override or use `1` for the automatic choices above. Use `2` to compare Vela v0.28.0's `decode_rife_hires` on Ultra Fast (224×128) and Fast (256×160), retaining Edge Snap on the other three presets. If an optional path fails during setup, the affected preset falls back to the original decoder. Luma stays at 480×270 and masks keep their model-specific dimensions.
 
+### Frame presentation diagnostics
+
+Set `DM_VK_FG_TRACE=1` for one short run. Record the same scene with tracing off to check overhead. Save the host log and run [the analyzer](../scripts/fg_trace.py) from the repository root.
+
+```sh
+python3 scripts/fg_trace.py game.log --csv frames.csv
+```
+
+Use one game process per log. The script joins `fgtrace send`, `gpu` and `show` by sequence number. The original and its preceding generated slot share a game ticket. A generated slot can contain a cut copy. Use the Vela cut and idle counters to interpret those slots. With FG disabled the trace still measures original frames.
+
+- **CPU** — `filled` marks the last game submission handed to the queue. `begin` and `end` bracket the host FG call. `acquire` measures the swapchain image wait. `submit`, `present` and `returned` mark the start of queue submission, entry to Present and its return.
+- **GPU** — `span` covers the present command buffer. `done` estimates its bottom-of-pipe timestamp on the host clock when calibration is available. Readback waits for normal slot reuse, so the tail can lack samples. Trace alone adds no queue drain.
+- **Display** — `want` is the time passed to Vulkan, usually half a refresh before the targeted grid point. `actual`, `earliest` and `margin` come from `VK_GOOGLE_display_timing`. A zero clock or absent result is unavailable. The script never substitutes a successful Present call for display feedback. Latency starts at the tagged game submission or present stage. Measuring physical input and scanout requires separate instrumentation.
+
+CSV times are nanoseconds. The report groups consecutive images by swapchain and reported refresh, with nominal 60/90/120 Hz bins within 1 Hz. It reports interval percentiles, FPS and the reciprocal of the mean slowest 1% of observed intervals. Missing observations break the display interval chain. Check sample counts, failures and missing feedback before comparing runs. For 60 FPS on a 90 Hz display the expected pattern alternates one and two refreshes. At 60 or 120 Hz it takes one or two refreshes respectively. A virtual display may follow a different clock from the reported panel.
+
 ## The launcher
 
 - **Icon and background**: the icon is an original banana drawn as vector paths with a small happy face (`res/drawable/ic_banana_happy.xml`, the face of Home's header; the plain banana is `ic_banana.xml`; no game art), an adaptive icon (`mipmap-anydpi-v26/ic_launcher` and `ic_launcher_round`: green background, the happy banana in front, inside the safe zone, and its silhouette with the face cut out for themed icons, `ic_banana_happy_mono.xml`; `drawable/ic_launcher` is the legacy one). The test app's icon has a red-orange "T" dot at the lower right, the play app's has none: `build.gradle` adds `src/variant-test/res` or, with `-PnxPlay=true`, `src/variant-play/res`, which hold `ic_launcher_badge*.xml`. Behind the main screen, `BananaBackgroundView` tiles the same banana faintly in a tilted diagonal grid that drifts slowly and wraps seamlessly; it animates (Choreographer, at most about 60 redraws a second) only while the main screen is resumed, so never while a game runs, and stays still when the system's animations are off (animator duration scale 0). A tap on a banana where the page shows nothing (no card, row or button) pops it (`BananaGrid` finds it by undoing the grid's tilt and drift; it bursts into flecks, stays away 5 s and grows back; a light haptic tick; the count is `Prefs.bananasPopped`, shown as **Bananas Popped** in Settings › About).

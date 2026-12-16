@@ -71,6 +71,11 @@ static uint64_t g_fg_acquire_ns, g_fg_gpu_ns;   // present thread, for one game 
 static int g_recreate;
 static struct { uint64_t n; double t; } g_pres[PRING];
 static struct { uint64_t n, ns; } g_filled[PRING];   // when each ticket's frame had every submission handed to the queue (vka_present_fill), for the latency line (timing_poll)
+// Present thread only. Join asynchronous display feedback and slot readback by
+// sequence, even when the next game frame has already disabled tracing.
+static vkft_slot g_trace_ids[2][PRING];
+static uint64_t g_trace_serial, g_trace_swap;
+static struct { int on; uint64_t filled, begin, end; } g_trace;
 static VkSurfaceTransformFlagBitsKHR g_pre = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;   // the swapchain's preTransform
 static VkImageView g_sview[MAXIMG];   // the swapchain images as colour attachments (pre-rotation, FSR, the overlay)
 // Device scaling (DM_VK_PRESENT_SCALE=device): a picture scaled up gets a swapchain whose extent is the window's size divided by the picture's scale, so the picture fills
@@ -740,6 +745,8 @@ static int swap_create(void) {
     g_refresh_ns = 0;
     if (V.display_timing && vk.vkGetRefreshCycleDurationGOOGLE) { VkRefreshCycleDurationGOOGLE rc; if (!vk.vkGetRefreshCycleDurationGOOGLE(V.dev, sw, &rc)) g_refresh_ns = rc.refreshDuration; }
     g_last_desired = 0; g_recreate = 0;
+    ++g_trace_swap;
+    memset(g_trace_ids, 0, sizeof g_trace_ids);
     g_refresh_n = 0;
     if (g_fg_on) g_fps_set = 0;   // frame generation: the window's frame rate asked for again with the new swapchain (frame_rate), and its refresh read again after it
     VLOG("swapchain %ux%u, %u images, format %d, FIFO, transform %#x (surface %#x%s), refresh %.2f Hz%s", ext.width, ext.height, g_nimg, pick.format, pre, caps.currentTransform,
@@ -790,7 +797,17 @@ static void timing_poll(void) {
     if (!V.display_timing || !g_swap || !vk.vkGetPastPresentationTimingGOOGLE) return;
     VkPastPresentationTimingGOOGLE pt[16]; uint32_t n = 16;
     if (vk.vkGetPastPresentationTimingGOOGLE(V.dev, g_swap, &n, pt) < 0) return;
-    for (uint32_t i = 0; i < n; i++) { pres_note(pt[i].presentID, pt[i].actualPresentTime / 1e9); if (pt[i].actualPresentTime > g_vsync_ns) g_vsync_ns = pt[i].actualPresentTime; }
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t id = pt[i].presentID;
+        uint64_t seq = vkft_feedback(&g_trace_ids[id >> 31][id % PRING], &pt[i].presentID);
+        if (seq) {
+            VLOG("fgtrace show seq=%llu actual=%llu earliest=%llu margin=%llu", (unsigned long long)seq,
+                 (unsigned long long)pt[i].actualPresentTime, (unsigned long long)pt[i].earliestPresentTime,
+                 (unsigned long long)pt[i].presentMargin);
+        }
+        pres_note(pt[i].presentID, pt[i].actualPresentTime / 1e9);
+        if (pt[i].actualPresentTime > g_vsync_ns) g_vsync_ns = pt[i].actualPresentTime;
+    }
     // Every 300 game frames: from the moment a frame's last submission was handed to the queue to its first refresh on screen (the host's share of the input latency)
     static double lat[300]; static int nl;
     for (uint32_t i = 0; i < n; i++) {
@@ -962,7 +979,8 @@ static int present_one(const pq_item *it) {
     uint64_t fence = it->fence;
     // Keep the explicit wait for generated images. On Turnip with host-signalled timelines the driver can hold their copy while Android shows the image.
     if (fence && (!it->src || it->own) && present_order(fence)) { fence = 0; vka_barrier(cb); }
-    vka_fgt_pr_begin(cb, k, it->src != NULL);   // DM_VK_FG_GPUTIME, a full barrier and a timestamp
+    uint64_t seq = g_trace.on ? ++g_trace_serial : 0;
+    vka_fgt_pr_begin(cb, k, !it->ticket, seq);
     int cx = 0, cy = 0, cw = im ? (int)im->w : 1, ch = im ? (int)im->h : 1;
     if (it->has_crop && it->crop[2] > 0 && it->crop[3] > 0) { cx = it->crop[0]; cy = it->crop[1]; cw = it->crop[2]; ch = it->crop[3]; }
     int ew = (int)(rot_quarter(g_pre) ? g_ext.height : g_ext.width), eh = (int)(rot_quarter(g_pre) ? g_ext.width : g_ext.height);   // the display, as the user sees it
@@ -1080,10 +1098,12 @@ static int present_one(const pq_item *it) {
     r = vka_hung() ? VK_ERROR_DEVICE_LOST : vk.vkQueueSubmit(V.q, 1, &si, g_fr[k].fence);
     uint64_t th1 = now_ns();
     VkResult pr = r;
+    uint32_t id = vkft_id(it->ticket, it->cr_ticket, seq);
+    uint64_t want = 0, present = 0;
     if (!r) {
         // The image's desired present time, chosen here, after the waits above (the frame's timeline value, a gate, the queue lock) and the submission: chosen before them
         // it could be past already when presented (a wait of up to the gate's 30 ms on Turnip), and a failed submission advanced the next frame's time
-        uint64_t want = 0, period = (uint64_t)((it->hold > 0 ? it->hold : it->period) * 1e9);
+        uint64_t period = (uint64_t)((it->hold > 0 ? it->hold : it->period) * 1e9);
         // With frame generation every image gets a time too, at least one refresh after the one before: a game frame and its generated frames are handed over back to back,
         // and with their hold under 1.5 refreshes (4x at 25 fps: 10 ms) they went out untimed, two landed in one refresh and the compositor dropped one (on the Portal
         // about 48 of 105 a second, mostly generated frames, so the screen showed little more than the game's own rate)
@@ -1102,13 +1122,25 @@ static int present_one(const pq_item *it) {
                              g_fg_on ? VKA_ENV("DM_VK_FG_GRID", 1) : 0);
             want -= g_refresh_ns / 2;
         } else g_last_desired = 0;
-        VkPresentTimeGOOGLE pt = {(uint32_t)it->ticket, want};
+        VkPresentTimeGOOGLE pt = {id, want};
         VkPresentTimesInfoGOOGLE ptv = {VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE, .swapchainCount = 1, .pTimes = &pt};
         VkPresentInfoKHR pi = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, .pNext = V.display_timing ? &ptv : NULL, .waitSemaphoreCount = 1, .pWaitSemaphores = &g_sdone[idx], .swapchainCount = 1, .pSwapchains = &g_swap, .pImageIndices = &idx};
+        if (seq) present = now_ns();
         pr = vk.vkQueuePresentKHR(V.q, &pi);
     }
-    vka_qhold_add(0, th1 - th0); vka_qhold_add(1, now_ns() - th1);
+    uint64_t returned = now_ns();
+    vka_qhold_add(0, th1 - th0); vka_qhold_add(1, returned - th1);
     pthread_mutex_unlock(&V.qmu);
+    if (seq) {
+        if (V.display_timing && (pr == VK_SUCCESS || pr == VK_SUBOPTIMAL_KHR)) {
+            g_trace_ids[id >> 31][id % PRING] = (vkft_slot){id, seq, !it->ticket};
+        }
+        VLOG("fgtrace send seq=%llu swap=%llu game=%llu gen=%d refresh=%llu filled=%llu begin=%llu end=%llu acquire=%llu submit=%llu present=%llu returned=%llu want=%llu timing=%d result=%d",
+             (unsigned long long)seq, (unsigned long long)g_trace_swap, (unsigned long long)it->cr_ticket, !it->ticket,
+             (unsigned long long)g_refresh_ns, (unsigned long long)g_trace.filled, (unsigned long long)g_trace.begin,
+             (unsigned long long)g_trace.end, (unsigned long long)acquire_ns, (unsigned long long)th0,
+             (unsigned long long)present, (unsigned long long)returned, (unsigned long long)want, V.display_timing, pr);
+    }
     g_fr[k].held = im;
     if (!r) vka_ctl_shot_done(g_fr[k].fence);
     if (r == VK_ERROR_DEVICE_LOST || pr == VK_ERROR_DEVICE_LOST) vka_device_lost(r ? "the present's submission" : "vkQueuePresentKHR");
@@ -1132,13 +1164,17 @@ static void *present_main(void *arg) {
         double acquire_wait = g_fg_acquire_ns / 1e9;
         g_fg_acquire_ns = g_fg_gpu_ns = 0;
         pq_item it = g_pq[g_pq_read % PQ]; g_pq_read++;
-        double game_t = g_filled[it.ticket % PRING].n == it.ticket ? g_filled[it.ticket % PRING].ns / 1e9 : 0;
+        g_trace.filled = g_filled[it.ticket % PRING].n == it.ticket ? g_filled[it.ticket % PRING].ns : 0;
+        double game_t = g_trace.filled / 1e9;
         pthread_mutex_unlock(&g_pmu);
         vka_img *gen[VKA_FG_MAX]; double hold = 0, out_period = 0;   // frame generation: the images shown before this frame, each for hold seconds
         // (vka_fg_frame's work starts with a barrier: with DM_VK_PRESENT_ORDER it waits for the frame by the queue's order too, and its submission no longer blocks
         // the queue lock until the frame ends, which held the replay's next submissions back)
         vka_crumb_present_ctx(it.cr_ticket, it.frame, it.cr_fence);   // DM_VK_CRUMBS: the present's crumbs name it
+        g_trace.on = VKA_ENV("DM_VK_FG_TRACE", 0) != 0;
+        if (g_trace.on) g_trace.begin = now_ns();
         int ng = g_surf && !it.own ? vka_fg_frame(it.t.serial, it.has_crop ? it.crop : NULL, it.period, it.fence && present_order(it.fence) ? 0 : it.fence, (int)it.t.d.format, gen, &hold, &out_period, game_t, acquire_wait, game_wait) : 0;
+        if (g_trace.on) g_trace.end = now_ns();
         double game_period = it.period;
         g_fg_on = out_period > 0;
         if (out_period > 0) it.period = out_period;

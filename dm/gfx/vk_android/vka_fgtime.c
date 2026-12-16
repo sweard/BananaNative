@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
-// GPU time of frame generation (vka_framegen.c) and of the presents (vka_present.c), off by default: nothing is created, recorded or logged while DM_VK_FG_GPUTIME is unset.
+// GPU time of frame generation (vka_framegen.c) and of the presents (vka_present.c), off by default. DM_VK_FG_TRACE also uses the present queries.
 // DM_VK_FG_GPUTIME=<s> (live; 0 = off): GPU timestamps around the frame generation's command buffer (vka_framegen.c: after its leading full barrier and after its
 // trailing one) and around every present command buffer (vka_present.c: after a full barrier at its start and at its end), read back without waiting when the slot is
 // reused; one "fg gpu:" line every <s> seconds with mean / p50 / p95 ms by kind and the GPU ms a second. DM_VK_FG_GPUTIME_SPLIT=1 (live) adds timestamps after the
 // input copy and after the shared passes (copy / shared / generate split; each adds a drain of the queue).
 #if defined(__ANDROID__)
 #include "vka.h"
+#include "vka_fgtime.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,11 +19,18 @@ static const char *const g_tn[T_N] = {"frame generation", "copy", "shared", "gen
 static struct {
     int ok; VkQueryPool qp; double tick; PFN_vkCmdWriteTimestamp wr; PFN_vkCmdResetQueryPool rs; PFN_vkGetQueryPoolResults get;
     int fg_on[NFGS], fg_split[NFGS], fg_ng[NFGS], pr_on[NPRS], pr_gen[NPRS];
+    uint64_t seq[NPRS];
+    unsigned bits;
     float s[T_N][TS_RING]; uint32_t ns[T_N]; uint32_t ngen; double t0, sum[T_N];
 } T;
 static int t_init(void) {
     if (T.ok) return T.ok > 0;
     T.ok = -1;
+    uint32_t count = 16;
+    VkQueueFamilyProperties families[16];
+    vk.vkGetPhysicalDeviceQueueFamilyProperties(V.pd, &count, families);
+    if (V.qf >= count || !families[V.qf].timestampValidBits) { VLOG("fg gpu: no queue timestamps"); return 0; }
+    T.bits = families[V.qf].timestampValidBits;
     T.wr = (PFN_vkCmdWriteTimestamp)vk.vkGetDeviceProcAddr(V.dev, "vkCmdWriteTimestamp"); T.rs = (PFN_vkCmdResetQueryPool)vk.vkGetDeviceProcAddr(V.dev, "vkCmdResetQueryPool");
     T.get = (PFN_vkGetQueryPoolResults)vk.vkGetDeviceProcAddr(V.dev, "vkGetQueryPoolResults");
     PFN_vkCreateQueryPool create = (PFN_vkCreateQueryPool)vk.vkGetDeviceProcAddr(V.dev, "vkCreateQueryPool");
@@ -69,18 +77,37 @@ void vka_fgt_fg_done(unsigned k) {   // after the slot's fence: the last use's v
     if (T.fg_split[k]) { t_add(T_COPY, (double)(v[1] - v[0]) * ms); t_add(T_SHARED, (double)(v[2] - v[1]) * ms); t_add(T_GEN, (double)(v[3] - v[2]) * ms); }
     t_report();
 }
-void vka_fgt_pr_begin(VkCommandBuffer cb, unsigned k, int gen) {
+void vka_fgt_pr_begin(VkCommandBuffer cb, unsigned k, int gen, uint64_t seq) {
     k %= NPRS; T.pr_on[k] = 0;
-    if (t_iv() <= 0 || !t_init()) return;
-    T.rs(cb, T.qp, Q_PR0 + k * 2, 2); vka_barrier(cb); t_ts(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, Q_PR0 + k * 2);
-    T.pr_on[k] = 1; T.pr_gen[k] = gen;
+    int aggregate = t_iv() > 0;
+    if ((!seq && !aggregate) || !t_init()) return;
+    T.rs(cb, T.qp, Q_PR0 + k * 2, 2);
+    if (aggregate) vka_barrier(cb);
+    t_ts(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, Q_PR0 + k * 2);
+    T.pr_on[k] = aggregate ? 2 : 1; T.pr_gen[k] = gen; T.seq[k] = seq;
 }
-void vka_fgt_pr_end(VkCommandBuffer cb, unsigned k) { k %= NPRS; if (T.pr_on[k]) { vka_barrier(cb); t_ts(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, Q_PR0 + k * 2 + 1); } }
+void vka_fgt_pr_end(VkCommandBuffer cb, unsigned k) {
+    k %= NPRS;
+    if (!T.pr_on[k]) return;
+    if (T.pr_on[k] == 2) vka_barrier(cb);
+    t_ts(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, Q_PR0 + k * 2 + 1);
+}
 void vka_fgt_pr_done(unsigned k) {
     k %= NPRS; if (!T.pr_on[k]) return;
+    int aggregate = T.pr_on[k] == 2;
     T.pr_on[k] = 0; uint64_t v[2];
     if (T.get(V.dev, T.qp, Q_PR0 + k * 2, 2, sizeof v, v, 8, VK_QUERY_RESULT_64_BIT)) return;
-    t_add(T.pr_gen[k] ? T_PGEN : T_PGAME, (double)(v[1] - v[0]) * T.tick / 1e6);
+    double span = vkft_ticks(v[1], v[0], T.bits) * T.tick;
+    if (T.seq[k]) {
+        uint64_t ticks, host, done = 0;
+        if (vka_cal_now(&ticks, &host)) {
+            double age = vkft_ticks(ticks, v[1], T.bits) * T.tick;
+            if (age < host) done = host - (uint64_t)age;
+        }
+        VLOG("fgtrace gpu seq=%llu span=%.0f done=%llu", (unsigned long long)T.seq[k], span, (unsigned long long)done);
+    }
+    if (!aggregate) return;
+    t_add(T.pr_gen[k] ? T_PGEN : T_PGAME, span / 1e6);
     if (t_iv() > 0 && !T.ns[T_FG]) t_report();   // (frame generation off: the presents alone)
 }
 #endif
