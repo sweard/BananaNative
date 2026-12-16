@@ -1,0 +1,49 @@
+dm/gfx/vk_android/vela/fg_flow.hpp
+  s_c52d969b048e3f::t_5241bcbcafe22c 1-19
+android/VELA_TODO.md
+  s_c52d969b048e3f::t_01b6ef8a04f170 62-64
+  s_c52d969b048e3f::t_8a08f375d5c144 5,7,43-48,51
+  s_c52d969b048e3f::t_137b0da6460f42 11,52
+  s_c52d969b048e3f::t_7907dd758fbe46 49-50,53-61,65-68
+  s_805b7fc978cefe::t_4c23cb46f87e96 69
+dm/gfx/vk_android/vela/framegen.inc
+  s_c52d969b048e3f::t_5241bcbcafe22c 3,47,65,282-283
+dm/gfx/vk_android/vela/fg_passes.inc
+  s_c52d969b048e3f::t_5241bcbcafe22c 8-9,15-47,66,71,79,147-159,169-176,196
+scripts/build_vela_android.py
+  s_c52d969b048e3f::t_137b0da6460f42 45-46,52-53,71
+android/README.md
+  s_c52d969b048e3f::t_b2801ee24e298a 160-169
+dm/gfx/tests/t_vela_flow.cpp
+  s_c52d969b048e3f::t_b2801ee24e298a 1-25
+docs/env_switches.tsv
+  s_c52d969b048e3f::t_b2801ee24e298a 583
+docs/advanced_settings.tsv
+  s_c52d969b048e3f::t_cf2ba2e4b303ff 585
+dm/gfx/tests/Makefile
+  s_c52d969b048e3f::t_b2801ee24e298a 64-65
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1fed0cf6ca37608ba2710a7f350d29dc8249544d",
+  "prompts": {},
+  "sessions": {
+    "s_805b7fc978cefe": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a27d0e-ca01-7991-b1b3-3cb9cf533d52",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_c52d969b048e3f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27ca1-0090-7711-be19-f55b058ec423",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
