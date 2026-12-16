@@ -58,6 +58,25 @@ public final class FgChoiceJvmTest {
         Mem u = new Mem(); u.m.put("lsfg", true); u.m.put("lsfg_engine", 2);
         check(FgChoice.choice(u, g) == L, "an unknown engine: LSFG");
 
+        // Saved Vela engine IDs choose FG2 regardless of the retired preset.
+        Mem v = new Mem();
+        check(!FgChoice.vela(v, null) && !FgChoice.vela(v, g), "no Vela selection");
+        v.m.put("vela_fg", true);
+        check(FgChoice.vela(v, g), "legacy Vela default");
+        v.m.put("vela_fg@" + g, false);
+        for (int id : new int[] {1, 2}) {
+            v.m.put("vela_fg_model", id);
+            check(FgChoice.vela(v, null) && FgChoice.vela(v, o) && !FgChoice.vela(v, g), "Vela inheritance");
+            v.m.put("vela_fg_model@" + g, id);
+            check(FgChoice.vela(v, g) && FgChoice.choice(v, g) == OFF, "Vela selection keeps Off");
+            v.m.put("vela_fg_model@" + g, 0);
+            check(!FgChoice.vela(v, g), "local GPU selection");
+        }
+        v.m.put("vela_fg_model", 0);
+        check(!FgChoice.vela(v, o), "GPU overrides old Vela default");
+        v.m.put("vela_fg_model@" + g, 99);
+        check(!FgChoice.vela(v, g), "unknown Vela selection");
+
         // the overlay's word: the host's status, else the pick
         check(FgChoice.overlayWord("1 generating (Native FG)", L).equals("Native FG"), "status Native FG");
         check(FgChoice.overlayWord("2 on, Native FG is not available for this game: no fg_mv row", N).equals("LSFG"), "fallback reads LSFG");

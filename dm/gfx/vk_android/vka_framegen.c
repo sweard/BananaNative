@@ -388,35 +388,31 @@ static VkResult vela_fg_submit(VkCommandBuffer cb, VkFence fence) {
     return vka_submit_fence(cb, 0, fence, 0);
 }
 
-static int vela_fg(int selected, int changed, uint64_t serial, int format, const int *crop, double period, uint64_t fence, vka_img **gen,
+static int vela_fg(int changed, uint64_t serial, int format, const int *crop, double period, uint64_t fence, vka_img **gen,
                    double *hold, double *out_period, double game_t) {
     static vka_img *output;
     static VkImageView output_view;
     static uint64_t ticket;
     static double last;
-    static int failed[VELA_FG_COUNT], previous_plan = -1, previous_active = -1;
+    static int failed, previous_plan = -1, previous_active = -1;
     static unsigned idle_count;
-    const int plan = vela_requested_plan(VKA_ENV("DM_VELA_DISPATCH", VELA_AUTO), selected == VELA_FG_MLFI_FUSED);
-    static const char *const names[VELA_FG_COUNT] = {"", "MLFI FG2", "RIFE Quality", "MLFI Fused", "RIFE Ultra Fast", "RIFE Fast"};
-    if (selected <= 0 || selected >= VELA_FG_COUNT) { reason("%s", "Unknown Vela model"); vka_fps_fg(-1, 1); atomic_store(&g_state, -1); return 0; }
-    const char *model = names[selected];
-    int rife = selected == VELA_FG_RIFE_QUALITY || selected == VELA_FG_RIFE_ULTRA_FAST || selected == VELA_FG_RIFE_FAST;
+    const int plan = vela_requested_plan(VKA_ENV("DM_VELA_DISPATCH", VELA_AUTO));
+    const char *model = "MLFI FG2";
     if (changed || previous_plan != plan) {
         last = 0;
         ticket = 0;
-        failed[selected] = 0;
+        failed = 0;
         previous_plan = plan;
         previous_active = -1;
     }
     extern VkResult vka_tl_wait(VkSemaphore, uint64_t, uint64_t);
-    if (!V.vela_fg || (rife && !V.vela_rife) || failed[selected]) {
+    if (!V.vela_fg || failed) {
         atomic_store(&g_state, -1); vka_fps_fg(-1, 1); reason("%s", "Vela NPU unavailable"); return 0;
     }
     const vka_vela_api *api = vka_vela_get();
-    if (!api || (!api->interpolate_model && (selected > VELA_FG_RIFE_QUALITY || (rife && !api->interpolate_rife)))) { failed[selected] = 1; atomic_store(&g_state, -1); vka_fps_fg(-1, 1); reason("%s", "Vela HTP unavailable"); return 0; }
-    if (selected == VELA_FG_MLFI_FG2 && !api->mlfi_fg40) model = "MLFI";
-    if (!rife && (selected == VELA_FG_MLFI_FUSED || api->mlfi_fg40) && !V.vela_fg40) {
-        failed[selected] = 1; atomic_store(&g_state, -1); vka_fps_fg(-1, 1); reason("%s", "MLFI shader features unavailable"); return 0;
+    if (!api) { failed = 1; atomic_store(&g_state, -1); vka_fps_fg(-1, 1); reason("%s", "Vela HTP unavailable"); return 0; }
+    if (!V.vela_fg40) {
+        failed = 1; atomic_store(&g_state, -1); vka_fps_fg(-1, 1); reason("%s", "MLFI shader features unavailable"); return 0;
     }
     if (fence && vka_tl_wait(V.tl, fence, vka_hang_ns()) != VK_SUCCESS) return 0;
     vka_img *im = vka_tex_acquire(serial);
@@ -446,12 +442,6 @@ static int vela_fg(int selected, int changed, uint64_t serial, int format, const
     vk.vkGetPhysicalDeviceFormatProperties(V.pd, read_fmt, &props);
     if ((props.optimalTilingFeatures & needed) != needed) { last = 0; vka_tex_drop(im); return 0; }
     if (copy_fmt) {
-        if (!rife && !api->interpolate_format) {
-            VRED_ONCE("MLFI: the staged Vela bridge lacks window-format input");
-            reason("%s", "Vela bridge lacks window-format input");
-            atomic_store(&g_state, -1); vka_fps_fg(-1, 1);
-            last = 0; vka_tex_drop(im); return 0;
-        }
         static int told;
         if (!told++) VLOG("%s: copy window pixels in VkFormat %d from image format %d, crop %dx%d -> %ux%u",
                           model, read_fmt, im->f.vk, w, h, target.width, target.height);
@@ -468,19 +458,15 @@ static int vela_fg(int selected, int changed, uint64_t serial, int format, const
         VLOG("%s midpoint target %ux%u", model, target.width, target.height);
     }
     double interval = game_t-last;
-    // A bridge without the dispatch API understands only the old boolean flag.
     VelaFgInput input = {im->img, {{x,y,0},{x+w,y+h,1}}, ++ticket, last > 0 && interval > 0 && interval < 0.125,
-                         api->interpolate_dispatch ? plan : VELA_SERIAL_4, target, output->img, output_view};
+                         plan, target, output->img, output_view};
     last = game_t;
     VelaFgOutput out = {0};
     VelaDispatchStats stats = {0};
-    int ok = api->interpolate_dispatch ? api->interpolate_dispatch(selected, &input, copy_fmt, vela_fg_submit, &out, &stats) :
-             api->interpolate_model ? api->interpolate_model(selected, &input, copy_fmt, vela_fg_submit, &out) :
-             rife ? api->interpolate_rife(&input, copy_fmt, vela_fg_submit, &out) :
-             copy_fmt ? api->interpolate_format(&input, copy_fmt, vela_fg_submit, &out) : api->interpolate(&input, vela_fg_submit, &out);
+    int ok = api->interpolate_dispatch(VELA_FG_MLFI_FG2, &input, copy_fmt, vela_fg_submit, &out, &stats);
     vka_tex_drop(im);
     static const char *const plans[] = {"baseline", "A", "B", "C"};
-    int idle = api->interpolate_dispatch && ok == VELA_FG_IDLE;
+    int idle = ok == VELA_FG_IDLE;
     if (stats.inputs <= 1) idle_count = 0;
     idle_count += idle;
     int active = vela_dispatch(stats.active);
@@ -501,7 +487,7 @@ static int vela_fg(int selected, int changed, uint64_t serial, int format, const
                  stats.sr_calls ? stats.sr_ms / stats.sr_calls : 0.);
         }
     }
-    if (!ok) { failed[selected]=1; atomic_store(&g_state, -1); vka_fps_fg(-1, 1); reason("%s graph failed", model); return 0; }
+    if (!ok) { failed=1; atomic_store(&g_state, -1); vka_fps_fg(-1, 1); reason("%s graph failed", model); return 0; }
     char status[224], sr[32] = "", fg[32] = "", counts[112] = "";
     if (stats.sr_calls) snprintf(sr, sizeof sr, " · SR %.2f ms", stats.sr_ms / stats.sr_calls);
     if (stats.fg_calls || out.htp_ms > 0)
@@ -1041,6 +1027,13 @@ int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence
 #ifdef NX_LSFG
     static int prev_npu;
     int npu = on && DM_GAME_VELA_FG ? VKA_ENV("DM_VELA_FG", 0) : 0;
+    // Old live overrides used IDs 2 through 5 for other Vela presets.
+    if (npu >= 2 && npu <= 5) npu = VELA_FG_MLFI_FG2;
+    if (npu != VELA_FG_OFF && npu != VELA_FG_MLFI_FG2) {
+        prev_npu = VELA_FG_OFF;
+        vka_fps_npu_fg(0); vka_fps_fg(-1, 1);
+        reason("%s", "Unknown Vela model"); atomic_store(&g_state, -1); return 0;
+    }
     int changed = npu != prev_npu;
     prev_npu = npu;
     vka_fps_npu_fg(npu);
@@ -1049,7 +1042,7 @@ int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence
         lsfg_release(); mv_release(); vka_fgmv_teardown();
         int lim = &nxhost_fps_limit_get ? nxhost_fps_limit_get() : 0;
         if (lim > 0 && period < 1.0 / lim) period = 1.0 / lim;
-        return vela_fg(npu, changed, serial, format, crop, period, fence, gen, hold, out_period, game_t);
+        return vela_fg(changed, serial, format, crop, period, fence, gen, hold, out_period, game_t);
     }
 #endif
     if (!on) {

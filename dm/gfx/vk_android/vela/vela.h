@@ -39,14 +39,9 @@ extern "C" {
 #endif
 int vela_init(VkInstance, VkPhysicalDevice, VkDevice, uint32_t, PFN_vkGetInstanceProcAddr, PFN_vkGetDeviceProcAddr, const char *);
 int vela_upscale(const VelaScene *, VkCommandBuffer *, VelaFlush, VkImageView *, double *);
-int vela_interpolate(const VelaFgInput *, VelaFgSubmit, VelaFgOutput *);
 // A defined format reinterprets the crop's bytes in the window format before scaling.
-enum { VELA_FG_OFF, VELA_FG_MLFI_FG2, VELA_FG_RIFE_QUALITY, VELA_FG_MLFI_FUSED,
-       VELA_FG_RIFE_ULTRA_FAST, VELA_FG_RIFE_FAST, VELA_FG_COUNT };
+enum { VELA_FG_OFF, VELA_FG_MLFI_FG2 };
 int vela_interpolate_dispatch(int, const VelaFgInput *, VkFormat, VelaFgSubmit, VelaFgOutput *, VelaDispatchStats *);
-int vela_interpolate_model(int, const VelaFgInput *, VkFormat, VelaFgSubmit, VelaFgOutput *);
-int vela_interpolate_rife(const VelaFgInput *, VkFormat, VelaFgSubmit, VelaFgOutput *);
-int vela_interpolate_format(const VelaFgInput *, VkFormat, VelaFgSubmit, VelaFgOutput *);
 #ifdef __cplusplus
 }
 #endif

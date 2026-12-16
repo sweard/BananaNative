@@ -1550,8 +1550,7 @@
     <string name="vela_dispatch_a">A · 並行 · 4 / 4</string>
     <string name="vela_dispatch_b">B · 並行 · 4 / 2</string>
     <string name="vela_dispatch_c">C · 循序 · 4 / 2</string>
-    <string name="vela_model">模型（固定 2×）</string>
-    <string name="vela_model_experimental">模型（固定 2×，此遊戲尚待驗證）</string>
+    <string name="vela_fg2">MLFI FG2</string>
     <string name="vela_fg">Vela NPU 2× (%1$s)</string>
     <string name="vela_fg_experimental">Vela NPU 2× (%1$s, 尚待驗證)</string>
     <string name="vela_sr">FSR 4 (NPU)</string>

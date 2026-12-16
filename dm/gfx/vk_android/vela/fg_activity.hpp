@@ -53,12 +53,4 @@ struct FgActivity {
         // The 480x270 grid contributes at most 33,048,000 to the sum.
         return mlfi_diff>0.22f*255*width*height && !horizontal_pan();
     }
-
-    bool scene_cut(const uint32_t *s,int pixels) const {
-        const float norm=1.0f/(255*pixels);
-        const float dy=s[0]*norm, weber=s[1]*norm, luma=s[2]*norm, high=float(s[3])/pixels;
-        const bool candidate=dy>0.22f*(luma<0.18f ? 0.55f+2.5f*luma : 1.0f) ||
-            (weber>0.50f && dy>0.045f && high>0.40f) || (high>0.68f && dy>0.08f);
-        return candidate && !horizontal_pan();
-    }
 };

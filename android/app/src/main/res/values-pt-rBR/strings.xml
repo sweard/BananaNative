@@ -1572,8 +1572,7 @@
     <string name="vela_dispatch_a">A · Simultâneo · 4 / 4</string>
     <string name="vela_dispatch_b">B · Simultâneo · 4 / 2</string>
     <string name="vela_dispatch_c">C · Em série · 4 / 2</string>
-    <string name="vela_model">Modelo (2× fixo)</string>
-    <string name="vela_model_experimental">Modelo (2× fixo, experimental para este jogo)</string>
+    <string name="vela_fg2">MLFI FG2</string>
     <string name="vela_fg">Vela NPU 2× (%1$s)</string>
     <string name="vela_fg_experimental">Vela NPU 2× (%1$s, experimental)</string>
     <string name="vela_sr">FSR 4 (NPU)</string>

@@ -8,15 +8,7 @@ import tempfile
 
 SOURCE = Path(__file__).resolve().parents[1] / 'dm/gfx/vk_android/vela'
 MLFI_MODEL = 'mlfi_fg2_192_s160_3lvl_u8.bin'
-RIFE_MODEL = 'rife415_lite_288x160_pyr_gs16_b23.bin'
-
-
-FUSED_MODEL = 'mlfi_fused_320_w8a8.bin'
-RIFE_EXTRA = {
-    'ultra_fast': ('rife415_lite_224x128_pyr_gs16_b23.bin', 'af7ba127bdb99ad3cd2c2ef9e8f3d7c4c5aa25534ff78838422f96dce12cb002'),
-    'fast': ('rife415_lite_256x160_pyr_gs16_b23.bin', 'da5b904d8c33443b8596ebc9594b8b4ff943274298c7525a459b0da45ea429c7'),
-}
-
+MLFI_DIGEST = 'c5ef16bf1719abbc97d68aed1193d1693992a159cc9e95f722e98bd30a1d3b3f'
 
 # Package 40 fsr4.wpack compiled for SM8850 using the OEM QNN HTP backend.
 SR_MODELS = {
@@ -34,44 +26,36 @@ def verify_graph(graph, digest):
         raise ValueError(f'Unexpected Package 40 v81 graph: {graph.name}')
 
 
-def stage_framegen(source, graph, target, compiler, model):
-    """Stage only the SDR 2x optical-flow path from Vela v0.28.0."""
-    # Android uses two-frame interpolation without the optional splat work buffer.
-    shaders = {
-        'pack_mlfi_qrgb': ('6cb28cff364b3504224b0ffb907c884bc38bab7a9c2162fde8daa2fe4748c378', '0:0'),
-        'pack_rife': ('e6b7fd5711f9ba0e534243f29c96587c5d0441184b74e728254c460514454a56', '0:0 1:0'),
-        'decode_mlfi_s1': ('a7547017fdeb2fc88f76f76a605c2461318075373ef26920ee6fa6befe4883db', '0:0 1:0'),
-        'decode_rife': ('c40dc7154f48a8bc1d317f6d00662497efb5feeade930f63c15bfcbaa6a042df', ''),
-        'decode_rife_hires': ('b59427076bd21b68ce5530ad69303b052b584ccca433311954bcc924c87d94d4', ''),
-        'edge_snap480': ('69927bd32f676572c4113af353e85d217859c609bbd2fc6aadc24eea3706a5dc', ''),
-        'warp_mlfi': ('ac8c3cb5088ae500292272ae6c3f6cd601b55c8d646682e99e2eb6c6020920a9', '0:1 1:0 2:1 3:1 4:0'),
-    }
-    digest = '860048601760ffb329f37e7cd37c3ee028cdc53fc79796beeb6aa460bb24b071'
-    if model != RIFE_MODEL:
-        digest = 'c5ef16bf1719abbc97d68aed1193d1693992a159cc9e95f722e98bd30a1d3b3f'
-        # The RIFE stage is always built first and supplies the shared edge pass.
-        del shaders['pack_rife'], shaders['decode_rife'], shaders['decode_rife_hires'], shaders['edge_snap480']
-        shaders.update({
-            'pack_mlfi_fused': ('bc6d95de60e2cfa430304b10349b2eafd51985cdf1cef8e315b8cde4dfbe5b05', '0:0'),
-            'decode_mlfi_s3': ('ef4b14eedef5dc8489a3340eebf5e72243093334af0dcde93d7c3c914e278a9a', ''),
-            'warp_mlfi': (shaders['warp_mlfi'][0], f'0:0 1:0 2:{int(model == MLFI_MODEL)} 3:1 4:0'),
-        })
-    if model == FUSED_MODEL:
-        digest = 'e5405c61769e3b3f818eeeacca2e28f6b37bd094aff45df9a80081984118cc7a'
-    verify_graph(graph, digest)
+# FG2 packs both frames into one tensor with Vela's shared fused input shader.
+FG_SHADERS = {
+    'pack_mlfi_qrgb': ('6cb28cff364b3504224b0ffb907c884bc38bab7a9c2162fde8daa2fe4748c378', '0:0'),
+    'pack_mlfi_fused': ('bc6d95de60e2cfa430304b10349b2eafd51985cdf1cef8e315b8cde4dfbe5b05', '0:0'),
+    'decode_mlfi_s1': ('a7547017fdeb2fc88f76f76a605c2461318075373ef26920ee6fa6befe4883db', '0:0 1:0'),
+    'decode_mlfi_s3': ('ef4b14eedef5dc8489a3340eebf5e72243093334af0dcde93d7c3c914e278a9a', ''),
+    'edge_snap480': ('69927bd32f676572c4113af353e85d217859c609bbd2fc6aadc24eea3706a5dc', ''),
+    'warp_mlfi': ('ac8c3cb5088ae500292272ae6c3f6cd601b55c8d646682e99e2eb6c6020920a9', '0:0 1:0 2:1 3:1 4:0'),
+}
+
+
+def stage_framegen(source, graph, fg, compiler):
+    """Stage Vela v0.28.0 SDR 2x interpolation for MLFI FG2."""
+    target = fg / 'mlfi'
     target.mkdir(parents=True, exist_ok=True)
+    activity = fg / 'activity.spv'
+    subprocess.run([compiler, '--target-env=vulkan1.2', '-O', SOURCE / 'fg_activity.comp', '-o', activity], check=True)
+    subprocess.run([compiler.with_name('spirv-val'), '--target-env', 'vulkan1.2', activity], check=True)
     with tempfile.TemporaryDirectory() as tmp:
         intermediate = Path(tmp) / 'shader.spv'
-        for name, (digest, constants) in shaders.items():
+        for name, (digest, constants) in FG_SHADERS.items():
             src = source / 'npu-layer/npufg/shaders' / (name + '.comp')
             if hashlib.sha256(src.read_bytes()).hexdigest() != digest:
                 raise ValueError(f'Unexpected Vela v0.28.0 shader: {name}')
             subprocess.run([compiler, '--target-env=vulkan1.2', '-O', src, '-o', intermediate], check=True)
             specialize = ['--set-spec-const-default-value', constants, '--freeze-spec-const', '--fold-spec-const-op-composite'] if constants else []
-            spv = (target.parent if name == 'edge_snap480' else target) / (name + '.spv')
+            spv = (fg if name == 'edge_snap480' else target) / (name + '.spv')
             subprocess.run([compiler.with_name('spirv-opt'), *specialize, '-O', intermediate, '-o', spv], check=True)
             subprocess.run([compiler.with_name('spirv-val'), '--target-env', 'vulkan1.2', spv], check=True)
-    shutil.copy2(graph, target / model)
+    shutil.copy2(graph, target / MLFI_MODEL)
 
 
 def main():
@@ -79,21 +63,15 @@ def main():
     for name in ('ndk', 'vulkan-headers', 'vela-provider', 'qnn-sdk', 'runtime', 'out'):
         parser.add_argument('--' + name, type=Path, required=True)
     parser.add_argument('--models', type=Path, help='Package 40 SM8850 SR graphs compiled from fsr4.wpack (defaults to runtime/fsr4)')
-    parser.add_argument('--rife-source', type=Path, help='Vela v0.28.0 checkout for optional RIFE 2x')
-    parser.add_argument('--rife-graph', type=Path, help='Package 40 HTP v81 RIFE 4.15 Lite 288x160 graph')
-    parser.add_argument('--mlfi-graph', type=Path, help='Package 40 HTP v81 MLFI FG2 Fast 192x112 graph')
-    parser.add_argument('--mlfi-fused-graph', type=Path, help='Package 40 MLFI Fused 320x180 graph')
-    for tier in RIFE_EXTRA:
-        parser.add_argument('--rife-' + tier.replace('_', '-') + '-graph', type=Path)
+    parser.add_argument('--mlfi-graph', type=Path, required=True, help='Package 40 HTP v81 MLFI FG2 192x112 graph')
     args = parser.parse_args()
-    if args.mlfi_fused_graph and not args.mlfi_graph:
-        parser.error('--mlfi-fused-graph requires --mlfi-graph')
-    if any(getattr(args, 'rife_' + tier + '_graph') for tier in RIFE_EXTRA) and not args.rife_graph:
-        parser.error('Extra RIFE graphs require --rife-graph')
-    if args.mlfi_graph and not args.rife_source:
-        parser.error('--mlfi-graph requires the v0.28.0 shader source')
-    if bool(args.rife_source) != bool(args.rife_graph):
-        parser.error('--rife-source and --rife-graph must be supplied together')
+    verify_graph(args.mlfi_graph, MLFI_DIGEST)
+    fg = args.out / 'assets/vela/fg'
+    # Do not silently package files left by a previous multi-model build.
+    allowed = {fg / 'mlfi' / MLFI_MODEL, fg / 'activity.spv', fg / 'edge_snap480.spv'}
+    allowed.update(fg / 'mlfi' / (name + '.spv') for name in FG_SHADERS if name != 'edge_snap480')
+    if any(p.is_file() and p not in allowed for p in fg.rglob('*')):
+        parser.error('Unexpected frame generation assets. Use a fresh --out directory for MLFI FG2.')
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         vendor = work / 'vendor'
@@ -122,14 +100,6 @@ def main():
     for name, digest in SR_MODELS.items():
         verify_graph(models / name, digest)
         shutil.copy2(models / name, payload)
-    fg = payload / 'fg'
-    if args.mlfi_graph:
-        if (fg / 'mlfi_fused.bin').exists():
-            parser.error('Use a fresh stage to replace legacy MLFI')
-    else:
-        if (fg / 'mlfi').exists():
-            parser.error('Use a fresh stage for legacy MLFI')
-        shutil.copytree(args.runtime / 'fsr4/fg', fg, dirs_exist_ok=True)
     source = args.vela_provider / 'vela_assets/fsr411/general'
     for capacity in ('1080', '2160'):
         for tier in ('performance', 'ultraperf'):
@@ -141,28 +111,7 @@ def main():
                 for name in ('pass-27.spv', 'pass-28.spv'):
                     shutil.copy2(source / '1080' / tier / name, target)
     glslc = next((args.ndk / 'shader-tools').glob('*/glslc'))
-    rife = payload / 'fg/rife'
-    if args.rife_source:
-        fg.mkdir(exist_ok=True)
-        activity = fg / 'activity.spv'
-        subprocess.run([glslc, '--target-env=vulkan1.2', '-O', SOURCE / 'fg_activity.comp', '-o', activity], check=True)
-        subprocess.run([glslc.with_name('spirv-val'), '--target-env', 'vulkan1.2', activity], check=True)
-        stage_framegen(args.rife_source, args.rife_graph, rife, glslc, RIFE_MODEL)
-        if args.mlfi_graph:
-            stage_framegen(args.rife_source, args.mlfi_graph, fg / 'mlfi', glslc, MLFI_MODEL)
-        if args.mlfi_fused_graph:
-            stage_framegen(args.rife_source, args.mlfi_fused_graph, fg / 'mlfi_fused', glslc, FUSED_MODEL)
-        for tier, (name, digest) in RIFE_EXTRA.items():
-            graph = getattr(args, 'rife_' + tier + '_graph')
-            if graph:
-                verify_graph(graph, digest)
-                shutil.copy2(graph, rife / name)
-            elif (rife / name).exists():
-                parser.error('Use a fresh stage when removing a RIFE model')
-        if not args.mlfi_fused_graph and (fg / 'mlfi_fused').exists():
-            parser.error('Use a fresh stage when removing MLFI Fused')
-    elif rife.exists():
-        parser.error('Use a fresh output directory for a stage without RIFE')
+    stage_framegen(args.vela_provider.parent, args.mlfi_graph, fg, glslc)
     subprocess.run([glslc, '--target-env=vulkan1.2', '-O', SOURCE / 'tensor_tile.comp',
                     '-o', payload / 'tensor_tile.spv'], check=True)
 

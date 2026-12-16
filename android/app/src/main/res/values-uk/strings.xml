@@ -1583,8 +1583,7 @@
     <string name="vela_dispatch_a">A · Паралельно · 4 / 4</string>
     <string name="vela_dispatch_b">B · Паралельно · 4 / 2</string>
     <string name="vela_dispatch_c">C · Послідовно · 4 / 2</string>
-    <string name="vela_model">Модель (фіксовані 2×)</string>
-    <string name="vela_model_experimental">Модель (фіксовані 2×, експериментальна для цієї гри)</string>
+    <string name="vela_fg2">MLFI FG2</string>
     <string name="vela_fg">Vela NPU 2× (%1$s)</string>
     <string name="vela_fg_experimental">Vela NPU 2× (%1$s, експериментально)</string>
     <string name="vela_sr">FSR 4 (NPU)</string>

@@ -2,11 +2,11 @@
 
 Updated 2026-12-16 · SM8850 / HTP v81 · Vela v0.28.0 · Baseline commit `a2a2acb5`
 
-**Current status** — [Phase 5B on device](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-5b-device-results) confirmed one fewer queue submission per SR frame with the direct fence. Neither switch gave a repeatable 1% low gain. Keep the [Phase 5 midpoint allowance](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-5-device-results), the [verified scheduling and decoder choices](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-3d-device-results) and [both pacing defaults](../dm/games/04007EF01F8AE000/README.md#vela-0280-cadence-follow-up). All five frame generation (FG) and six super-resolution (SR) graphs are unchanged.
+**Current status** — [Phase 5B on device](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-5b-device-results) confirmed one fewer queue submission per SR frame with the direct fence. Neither switch gave a repeatable 1% low gain. Keep the [Phase 5 midpoint allowance](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-5-device-results), the [verified scheduling and decoder choices](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-3d-device-results) and [both pacing defaults](../dm/games/04007EF01F8AE000/README.md#vela-0280-cadence-follow-up). MLFI FG2 is now the only Vela frame generation (FG) model. Its graph and all six super-resolution (SR) graphs are unchanged. Earlier multi-model test results below describe previous builds.
 
-**Next run** — Use Turnip v27.0.0-R3 as the primary driver on a virtual display with Fire Emblem Fortune's Weave. Keep Mainline v32 for comparison with 3B and the system driver for short compatibility checks. Keep the current five presets, 2× interpolation, Auto dispatch and serial fallback. Leave both new Ultra models on hold.
+**Next run** — Use Turnip v27.0.0-R3 as the primary driver on a virtual display with Fire Emblem Fortune's Weave. Keep Mainline v32 for comparison with 3B and the system driver for short compatibility checks. Use MLFI FG2 at 2× with Auto (plan B) and serial fallback. Check upgrades from prior Vela selections and switching to Native FG, LSFG and Off.
 
-**Order** — Skip all remaining phase 3 work. Phase 4 stays on hold. In phase 5, isolate the game-thread and replay spikes around turns before comparing latency modes at 2×. Follow with phase 6A using the phase 2 scheduling profiles. Defer low-motion policies, higher multipliers and system-driver tuning.
+**Order** — Skip all remaining phase 3 work. Phase 4 is retired. In phase 5, isolate the game-thread and replay spikes around turns before comparing latency modes at 2×. Follow with phase 6A using the phase 2 scheduling profiles. Defer low-motion policies, higher multipliers and system-driver tuning.
 
 ## 1. Upgrade and restore scheduling · Complete
 
@@ -45,7 +45,7 @@ Phase 3E covers longer pauses and visual artifacts. Idle energy remains unmeasur
 ## 3B. Select the optical flow path by model · First device comparison complete
 
 - [x] **P0** Run `edge_snap480` after the 480×270 decode for MLFI FG2, MLFI Fused and RIFE Quality. The edge pass corrected an injected displacement and preserved uniform and zero motion.
-- [x] **P0** Support `decode_rife_hires` at 224×128 for RIFE Ultra Fast and 256×160 for RIFE Fast. Pass the actual flow dimensions to the warp shader. The [selection tests](../dm/gfx/tests/t_vela_flow.cpp) cover all five models.
+- [x] **P0** Support `decode_rife_hires` at 224×128 for RIFE Ultra Fast and 256×160 for RIFE Fast. Pass the actual flow dimensions to the warp shader. Selection tests covered the five models shipped at the time.
 - [x] **P1** Retain the original 480×270 decoder. All 150 fallback checks passed across a forced override (`DM_VELA_FLOW=0`), either shader missing, invalid shader headers, pipeline creation failure and native image allocation failure.
 - [x] **P1** Check the packaged shaders and all 11 model hashes. Standard cases passed 75/75, stress cases 100/100, direct flow checks 17/17 and idle, motion, cut and reset sequences 345/345. Host dispatch tests covered all four plans.
 - [x] **P1** Diagnose the fast RIFE presets offscreen and retain both paths for device comparisons.
@@ -73,7 +73,7 @@ The tests used synthetic flow and masks. With a mask derived from the known midp
 
 - [x] **P0** Measure MLFI frame differences in the activity shader before inference. Reuse the horizontal-pan check and keep the QNN scalar bound without reading it back. The 720p sequence passed 175/175 steps in each flow mode, including hard cuts, both pan directions, exact holds and a checkerboard pan. QNN calls were simulated. The shader made the cut decisions.
 - [x] **P1** Resolve Auto (`DM_VELA_DISPATCH=-1` or unset) to A for Fused and B otherwise. Preserve manual plans, per-game inheritance and serial fallback.
-- [x] **P1** Use Vela v0.28.0's 480×270 `decode_mlfi_s1` for Fast and Ultra Fast by default. Keep Edge Snap for the other three models. In [flow selection](../dm/gfx/vk_android/vela/fg_flow.hpp), `Legacy` refers to this 480×270 path. Every mode uses the updated `warp_mlfi`. Set `DM_VELA_FLOW=2` for upstream routing or `0` for the 480×270 path alone.
+- [x] **P1** Use Vela v0.28.0's 480×270 `decode_mlfi_s1` for Fast and Ultra Fast by default. Keep Edge Snap for the other three models. In [flow selection](../dm/gfx/vk_android/vela/fg_flow.hpp), `Legacy` refers to this 480×270 path. Every mode uses the updated `warp_mlfi`. These tests used `DM_VELA_FLOW=2` for upstream routing and `0` for the 480×270 path alone.
 - [x] **P0** Repeat the 24 MLFI hard cuts across both 3B drivers and paths. Check current-frame copies without FG inference, the 56 MLFI pans, history invalidation and immediate recovery. Recheck RIFE, stills and small HUD changes.
 - [x] Switch between Fused, FG2 and RIFE during play under Auto. Verify host overrides, serial fallback on injected rejection and recovery. Compare the fast RIFE presets with upstream using matched inputs.
 - [x] Verify the launcher UI. With global A, a game with its own FG preset and no dispatch key inherited A. Baseline, C and B wrote only the game dispatch key. After changing global A to C and restarting, the game still showed B. Explicit Auto stored −1. Using the settings defaults removed the game override and the dialog showed C. The original preferences were restored byte for byte.
@@ -101,10 +101,9 @@ The tests used synthetic flow and masks. With a mask derived from the known midp
 
 Power-source validation and matched long runs for Fused, FG2 and Ultra Fast were skipped. USB net current and zero-valued rail samples cannot establish energy per displayed frame. Sustained frame rates and thermal throttling remain unverified.
 
-## 4. Add RIFE Ultra · P1 · On hold
+## 4. Additional Vela models · Retired
 
-- [ ] Compile the Package 42 448×256 and 576×320 graphs for HTP v81. Adapt tensor allocation and flow decoding. Preserve the existing five presets.
-- [ ] Compare both new presets with RIFE Quality for detail, ghosting, memory, frame time and power. Repeat the pan and cut tests before recommending either preset.
+The FG2-only scope supersedes the RIFE Ultra evaluation and dynamic model selection. Keep Native FG, LSFG and their settings available.
 
 ## 5. Improve 120 Hz pacing and evaluate latency modes · P1
 
@@ -116,8 +115,9 @@ Power-source validation and matched long runs for Fused, FG2 and Ultra Fast were
 - [x] **5B** Bound the [increase in original frame handoff time](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-5b-submission-timing) using the Phase 5 NVN summaries. Add [per-ticket diagnostics](README.md#frame-presentation-diagnostics) for the FPS tick, game CPU, enqueue, replay, queue waits, SR and reporting.
 - [x] Attach the SR input fence to its Vulkan part and publish ready tickets before performance reporting with Vela SR. Keep independent controls. Offscreen checks passed for 256 Vulkan readbacks, 18 failure cases, 4 ordinary splits, 48 reporting cases, 175 FG cases, 525 sequence cases, 4 K2 cases and 60 timestamp pairs. HTP execution was simulated.
 - [x] **5B device** Compare all four combinations of `DM_VK_FSR4_DIRECT_FENCE` and `DM_VK_FG_POST_STATS` in both orders with and without per-image tracing. Keep FG2 plan B, Turnip R3 and `DM_VK_FG_LEAD_120=1` at verified 120 Hz. Compare both controls off with both on during longer stick holds. See the [device results](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-5b-device-results).
+- [x] **FG2-only build** Remove the other four graphs, their shader paths and the preset controls. Verify the seven retained graph hashes, Auto and manual plans, prior Vela selections and [flow fallback](../dm/gfx/tests/t_vela_flow.cpp). The packaged shaders passed 35/35 grid cases and 5/5 missing-Edge-Snap cases. Both flow paths passed 175/175 sequence steps each with simulated HTP calls. Device verification is pending.
 - [ ] **5C** Trace game-thread CPU and guest waits before the FPS tick, then the first and last replay submissions for the same ticket. Check the 250–350 ms interval after direction changes against longer holds and vary the sampling offset. Distinguish delayed game work from replay backlog before tuning either.
-- [ ] Use 00 (both off) as the timing reference and 10 (direct fence only) as the first candidate for repeated trace-off comparisons at matched temperatures. Recheck 1% lows, three- and four-or-more-refresh gaps, p99 handoff and original latency before choosing defaults. The installed test build still starts with both switches on.
+- [ ] Use 00 (both off) as the timing reference and 10 (direct fence only) as the first candidate for repeated trace-off comparisons at matched temperatures. Recheck 1% lows, three- and four-or-more-refresh gaps, p99 handoff and original latency before choosing defaults. The Phase 5B test build starts with both switches on.
 - [ ] Evaluate Instant, Fast and Max Smooth at 2×. Compare input-to-display latency, missed presents and frame pacing at matched refresh rates. Keep latency selection independent of NPU scheduling.
 
 ## 6A. Evaluate adaptive scheduling · P1
@@ -127,7 +127,6 @@ Power-source validation and matched long runs for Fused, FG2 and Ultra Fast were
 ## 6B. Evaluate low-motion policies · P2
 
 - [ ] Preserve tiny HUD updates and slow camera motion. Measure the savings over exact-repeat detection before changing thresholds.
-- [ ] Compare dynamic model selection against fixed presets under varying frame budgets and thermal load. Check for repeated switching, visual discontinuities and changes in power.
 
 ## 7. Evaluate 3× and 4× generation · P2
 

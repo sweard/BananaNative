@@ -391,7 +391,6 @@ static int init_once(void) {
     V.vela_fg40 = V.vela_fg && f12.shaderFloat16 && f2.features.shaderInt16 &&
                   f2.features.shaderStorageImageExtendedFormats && f2.features.shaderStorageImageWriteWithoutFormat &&
                   (p11.subgroupSupportedStages & VK_SHADER_STAGE_COMPUTE_BIT) && (p11.subgroupSupportedOperations & fg_ops) == fg_ops;
-    V.vela_rife = V.vela_fg40 && (p11.subgroupSupportedOperations & VK_SUBGROUP_FEATURE_ARITHMETIC_BIT);
     V.subgroup_stages = p11.subgroupSupportedStages; V.subgroup_ops = p11.subgroupSupportedOperations;
     V.tb_align_u = (uint32_t)p13.uniformTexelBufferOffsetAlignmentBytes; V.tb_single_u = p13.uniformTexelBufferOffsetSingleTexelAlignment != 0;
     V.tb_align_s = (uint32_t)p13.storageTexelBufferOffsetAlignmentBytes; V.tb_single_s = p13.storageTexelBufferOffsetSingleTexelAlignment != 0;

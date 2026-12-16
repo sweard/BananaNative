@@ -1,4 +1,4 @@
-// Android HTP v81 interpolation. Both model families use the present thread's window history.
+// Android HTP v81 interpolation. MLFI FG2 uses the present thread's window history.
 #include "fg_activity.hpp"
 #include "fg_flow.hpp"
 namespace {
@@ -84,15 +84,6 @@ struct FgPass {
 
 #include "fg_passes.inc"
 
-struct FgModel { const char *graph, *directory, *label; uint32_t width,height; };
-static constexpr FgModel fg_models[VELA_FG_COUNT]={
-    {}, {"mlfi_fg2_192_s160_3lvl_u8","mlfi","MLFI FG2",192,112},
-    {"rife415_lite_288x160_pyr_gs16_b23","rife","RIFE Quality",288,160},
-    {"mlfi_fused_320_w8a8","mlfi_fused","MLFI Fused",320,180},
-    {"rife415_lite_224x128_pyr_gs16_b23","rife","RIFE Ultra Fast",224,128},
-    {"rife415_lite_256x160_pyr_gs16_b23","rife","RIFE Fast",256,160}
-};
-
 struct Framegen {
     Runtime &sr;
     std::vector<uint8_t> model;
@@ -101,35 +92,30 @@ struct Framegen {
     Qnn_GraphHandle_t graph{};
     Qnn_Tensor_t input{}, outputs[3]{};
     Runtime::Shared packed, flow_words, weights_words, cut_value;
-    Image history[2]{}, flow{}, weights{}, window_crop{};
-    FgPass pack, decode_flow, decode_weights, warp;
+    Image history[2]{}, window_crop{};
     VkSampler sampler{};
     VkCommandPool pool{};
     VkCommandBuffer cb{};
     VkFence fence{};
     uint64_t previous_ticket{};
-    uint32_t input_width{},input_height{};
+    static constexpr uint32_t input_width=192, input_height=112;
+    static constexpr const char *graph_name="mlfi_fg2_192_s160_3lvl_u8";
     bool pending{};
     VkImage last_midpoint{};
-    int selected;
     int requested{-1};
     bool configured{};
-    bool rife;
     Qnn_MemHandle_t registered[4]{};
     unsigned registered_count{};
-    bool modern{};
     VelaFgPasses passes;
 
-    Framegen(Runtime &runtime, int id):sr(runtime),selected(id),
-        rife(id!=VELA_FG_MLFI_FG2 && id!=VELA_FG_MLFI_FUSED) {}
+    explicit Framegen(Runtime &runtime):sr(runtime) {}
 
     ~Framegen() {
         // The present thread waits for the final submission before replacing a model.
         vkDestroyCommandPool(sr.dev,pool,nullptr);
         vkDestroyFence(sr.dev,fence,nullptr);
         passes.destroy(sr.dev);
-        for(auto pass : {&pack,&decode_flow,&decode_weights,&warp}) pass->destroy(sr.dev);
-        for(auto im : {&history[0],&history[1],&flow,&weights,&window_crop}) fsr4core::destroy_image(sr.dev,*im);
+        for(auto im : {&history[0],&history[1],&window_crop}) fsr4core::destroy_image(sr.dev,*im);
         vkDestroySampler(sr.dev,sampler,nullptr);
         std::lock_guard lock(sr.htp.gate);
         if(registered_count) sr.q.memDeRegister(registered,registered_count);
@@ -189,23 +175,9 @@ struct Framegen {
            info->contextBinaryInfoV3.numGraphs!=1) throw std::runtime_error("unexpected FSR4 FG context");
         const auto &g=info->contextBinaryInfoV3.graphs[0];
         if(g.version!=QNN_SYSTEM_CONTEXT_GRAPH_INFO_VERSION_3 || g.graphInfoV3.numGraphInputs!=1 ||
-           g.graphInfoV3.numGraphOutputs!=(rife ? 2u : 3u) || !g.graphInfoV3.graphName)
+           g.graphInfoV3.numGraphOutputs!=3 || !g.graphInfoV3.graphName)
             throw std::runtime_error("unexpected FSR4 FG graph");
-        const std::string_view name=g.graphInfoV3.graphName;
-        uint32_t weights_height=0;
-        if(modern) {
-            const auto &spec=fg_models[selected];
-            if(name!=spec.graph) throw std::runtime_error("unexpected Package 40 FG graph name");
-            input_width=spec.width;
-            input_height=weights_height=spec.height;
-        } else if(name=="mlfi_fused_320_w8a8") {
-            input_width=320;
-            input_height=weights_height=180;
-        } else if(name=="mlfi_fused_w8a16") {
-            input_width=480;
-            input_height=270;
-            weights_height=272;
-        } else throw std::runtime_error("unsupported FSR4 FG graph name");
+        if(std::strcmp(g.graphInfoV3.graphName,graph_name)) throw std::runtime_error("unexpected MLFI FG2 graph name");
         auto restore=[&] {
             QCHECK(sr.q.contextCreateFromBinary(sr.backend_handle,sr.device_handle,nullptr,
                                                model.data(),model.size(),&context,nullptr));
@@ -225,51 +197,20 @@ struct Framegen {
         }
         input=g.graphInfoV3.graphInputs[0];
         std::copy_n(g.graphInfoV3.graphOutputs,g.graphInfoV3.numGraphOutputs,outputs);
-        if(rife) {
-            register_tensor(input,packed,"img01t",{1,input_height,input_width,7},QNN_DATATYPE_UFIXED_POINT_8);
-            register_tensor(outputs[0],weights_words,"mask_u8",{1,input_height,input_width,1},QNN_DATATYPE_UFIXED_POINT_8);
-            register_tensor(outputs[1],flow_words,"flow_px",{1,input_height,input_width,4});
-            return;
-        }
-        if(modern && selected==VELA_FG_MLFI_FG2) {
-            register_tensor(input,packed,"img01",{1,input_height,input_width,6},QNN_DATATYPE_UFIXED_POINT_8);
-            register_tensor(outputs[0],weights_words,"weights5",{1,input_height,input_width,5},QNN_DATATYPE_UFIXED_POINT_8);
-            register_tensor(outputs[1],flow_words,"flow_px",{1,90,160,4});
-            register_tensor(outputs[2],cut_value,"mean_dy",{1,1,1,1});
-            return;
-        }
-        register_tensor(input,packed,"img01",{1,input_height,input_width,6});
-        register_tensor(outputs[0],flow_words,"flow_px",{1,135,240,4});
-        register_tensor(outputs[1],cut_value,"mean_dy",{1,1,1,1});
-        register_tensor(outputs[2],weights_words,"weights5",{1,weights_height,input_width,5});
+        register_tensor(input,packed,"img01",{1,input_height,input_width,6},QNN_DATATYPE_UFIXED_POINT_8);
+        register_tensor(outputs[0],weights_words,"weights5",{1,input_height,input_width,5},QNN_DATATYPE_UFIXED_POINT_8);
+        register_tensor(outputs[1],flow_words,"flow_px",{1,90,160,4});
+        register_tensor(outputs[2],cut_value,"mean_dy",{1,1,1,1});
     }
 
     void init(int threads) {
-        const auto path=sr.capture_root/"fg";
-        const auto &spec=fg_models[selected];
-        const auto directory=path/spec.directory;
-        modern=selected!=VELA_FG_MLFI_FG2 || std::filesystem::is_directory(directory);
-        open_graph(modern ? directory/(std::string(spec.graph)+".bin") : path/"mlfi_fused.bin",threads);
-        constexpr auto sample=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        constexpr auto buffer=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-        constexpr auto store=VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-        if(modern) passes.init(sr,directory,rife,selected==VELA_FG_MLFI_FG2,input_width,input_height);
-        else {
-            pack.init(sr.dev,path/"pack_mlfi_fused.spv",{sample,sample,buffer},2*sizeof(uint32_t));
-            decode_flow.init(sr.dev,path/"decode_mlfi_s1.spv",{buffer,store});
-            decode_weights.init(sr.dev,path/"decode_mlfi_s3.spv",{buffer,store},2*sizeof(int32_t));
-            warp.init(sr.dev,path/"warp_mlfi.spv",{sample,sample,sample,sample,store,sample},5*sizeof(uint32_t));
-        }
+        const auto directory=sr.capture_root/"fg/mlfi";
+        open_graph(directory/(std::string(graph_name)+".bin"),threads);
+        passes.init(sr,directory,input_width,input_height);
         VkSamplerCreateInfo sampler_info{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
         sampler_info.minFilter=sampler_info.magFilter=VK_FILTER_LINEAR;
         sampler_info.addressModeU=sampler_info.addressModeV=sampler_info.addressModeW=VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
         check(vkCreateSampler(sr.dev,&sampler_info,nullptr,&sampler),"FG sampler");
-        if(!modern) {
-            flow=fsr4core::create_image(sr.pd,sr.dev,240,135,VK_FORMAT_R16G16B16A16_SFLOAT,
-                                       VK_IMAGE_USAGE_STORAGE_BIT|VK_IMAGE_USAGE_SAMPLED_BIT);
-            weights=fsr4core::create_image(sr.pd,sr.dev,input_width,input_height,VK_FORMAT_R16G16B16A16_SFLOAT,
-                                          VK_IMAGE_USAGE_STORAGE_BIT|VK_IMAGE_USAGE_SAMPLED_BIT);
-        }
         VkCommandPoolCreateInfo pool_info{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,nullptr,
             VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,sr.family};
         check(vkCreateCommandPool(sr.dev,&pool_info,nullptr,&pool),"FG command pool");
@@ -278,7 +219,7 @@ struct Framegen {
         check(vkAllocateCommandBuffers(sr.dev,&cmd_info,&cb),"FG command buffer");
         VkFenceCreateInfo fence_info{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
         check(vkCreateFence(sr.dev,&fence_info,nullptr,&fence),"FG fence");
-        log((std::string("Vela HTP v81: loaded ") + (modern ? spec.label : "MLFI") + " " + std::to_string(input_width) +
+        log((std::string("Vela HTP v81: loaded MLFI FG2 ") + std::to_string(input_width) +
              "x" + std::to_string(input_height) + " flow=" + passes.flow.name() + " " +
              std::to_string(passes.flow.width) + "x" + std::to_string(passes.flow.height)).c_str());
     }
@@ -363,7 +304,7 @@ struct Framegen {
                 im=fsr4core::create_image(sr.pd,sr.dev,fg_width,fg_height,fg_format,
                                           VK_IMAGE_USAGE_TRANSFER_DST_BIT|VK_IMAGE_USAGE_SAMPLED_BIT);
             }
-            if(modern) passes.resize(sr,fg_width,fg_height);
+            passes.resize(sr,fg_width,fg_height);
             previous_ticket=0;
             last_midpoint=VK_NULL_HANDLE;
         }
@@ -380,13 +321,10 @@ struct Framegen {
         transition(current,VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
         copy_window(frame,copy_format,current);
         transition(current,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,read);
-        if(modern) passes.pack_luma(sr,cb,current,sampler,frame.ticket%2);
+        passes.pack_luma(sr,cb,current,sampler,frame.ticket%2);
         if(pair) {
-            const uint32_t extent[]{input_width,input_height};
             ownership(packed,VK_ACCESS_SHADER_WRITE_BIT,true);
-            if(modern) passes.pack_pair(sr,cb,previous,current,sampler,packed);
-            else pack.record(cb,input_width,input_height,{FgResource::sample(previous,sampler),FgResource::sample(current,sampler),
-                        FgResource::storage(packed)},extent,sizeof(extent));
+            passes.pack_pair(cb,previous,current,sampler,packed);
             ownership(packed,VK_ACCESS_SHADER_WRITE_BIT,false);
         }
         send(submit);
@@ -396,16 +334,15 @@ struct Framegen {
         if(!pair) { passes.has_prior=false; return; }
         // Keep the new history image and luma for immediate wake-up, but never
         // reuse flow or HUD state from before the pause.
-        if(modern && passes.is_static()) {
+        if(passes.is_static()) {
             status.idle=true;
             passes.has_prior=false;
             return;
         }
-        // Both current graph families can reject cuts at the existing pack fence.
         // Keep mean_dy bound as a required QNN output without a CPU readback.
-        const bool cut=modern && passes.scene_cut();
+        const bool cut=passes.scene_cut();
         if(!cut) {
-            status.ran=sr.execute_graph(true,graph,&input,outputs,rife ? 2 : 3,timing,modern || input_width==320);
+            status.ran=sr.execute_graph(true,graph,&input,outputs,3,timing,true);
             out.htp_queue_ms=timing.queue_ms;
             out.htp_ms=timing.graph_ms;
             if(!status.ran) { passes.has_prior=false; out.busy=1; return; }
@@ -414,33 +351,14 @@ struct Framegen {
 
         begin();
         transition(midpoint,last_midpoint==midpoint.image ? general : VK_IMAGE_LAYOUT_UNDEFINED,general);
-        if(modern) {
-            if(!cut) {
-                ownership(flow_words,VK_ACCESS_SHADER_READ_BIT,true);
-                ownership(weights_words,VK_ACCESS_SHADER_READ_BIT,true);
-                passes.decode(sr,cb,frame.ticket%2,current,sampler,flow_words,weights_words);
-                ownership(flow_words,VK_ACCESS_SHADER_READ_BIT,false);
-                ownership(weights_words,VK_ACCESS_SHADER_READ_BIT,false);
-            }
-            passes.synthesize(sr,cb,previous,current,sampler,midpoint,cut);
-        } else {
+        if(!cut) {
             ownership(flow_words,VK_ACCESS_SHADER_READ_BIT,true);
             ownership(weights_words,VK_ACCESS_SHADER_READ_BIT,true);
-            transition(flow,VK_IMAGE_LAYOUT_UNDEFINED,general);
-            transition(weights,VK_IMAGE_LAYOUT_UNDEFINED,general);
-            decode_flow.record(cb,240,135,{FgResource::storage(flow_words),FgResource::store(flow)});
-            const uint32_t weight_size[]{input_width,input_height};
-            decode_weights.record(cb,input_width/2,input_height,{FgResource::storage(weights_words),FgResource::store(weights)},
-                                  weight_size,sizeof(weight_size));
+            passes.decode(sr,cb,frame.ticket%2,current,sampler,flow_words,weights_words);
             ownership(flow_words,VK_ACCESS_SHADER_READ_BIT,false);
             ownership(weights_words,VK_ACCESS_SHADER_READ_BIT,false);
-            transition(flow,general,read);
-            transition(weights,general,read);
-            const struct { int32_t width,height,swap_rb,flags; float t; } params{int32_t(fg_width),int32_t(fg_height),0,0,0.5f};
-            warp.record(cb,fg_width,fg_height,{FgResource::sample(previous,sampler),FgResource::sample(current,sampler),
-                        FgResource::sample(flow,sampler),FgResource::sample(weights,sampler),FgResource::store(midpoint),
-                        FgResource::sample(weights,sampler)},&params,sizeof(params));
         }
+        passes.synthesize(sr,cb,previous,current,sampler,midpoint,cut);
         transition(midpoint,general,general);
         send(submit);
         last_midpoint=midpoint.image;
@@ -456,7 +374,7 @@ int vela_interpolate_dispatch(int selected,const VelaFgInput *input,VkFormat cop
                               VelaFgOutput *output,VelaDispatchStats *stats) {
     static Framegen *fg{};  // Lifetime of the game; replaced only on its present thread.
     Runtime *active=runtime.load();
-    if(!active || selected<=0 || selected>=VELA_FG_COUNT) return 0;
+    if(!active || selected!=VELA_FG_MLFI_FG2) return 0;
     const int plan=vela_dispatch(input->dispatch);
     HtpDispatch::Frame status;
     HtpDispatch::Sample timing;
@@ -464,13 +382,13 @@ int vela_interpolate_dispatch(int selected,const VelaFgInput *input,VkFormat cop
     try {
         // QNN cannot change HVX threads after first execution. Drain GPU users
         // of the old graph's buffers before freeing and restoring its context.
-        if(fg && (fg->selected!=selected || vela_fg_threads(fg->requested)!=vela_fg_threads(plan))) {
+        if(fg && vela_fg_threads(fg->requested)!=vela_fg_threads(plan)) {
             fg->wait();
             delete fg;
             fg=nullptr;
         }
         if(!fg) {
-            auto candidate=std::make_unique<Framegen>(*active,selected);
+            auto candidate=std::make_unique<Framegen>(*active);
             candidate->init(vela_fg_threads(plan));
             fg=candidate.release();
         }
@@ -487,25 +405,4 @@ int vela_interpolate_dispatch(int selected,const VelaFgInput *input,VkFormat cop
     *stats=active->htp.finish(status,ok,output->busy,output->pack_ms,timing);
     output->htp_overlaps=stats->overlaps;
     return ok && status.idle ? VELA_FG_IDLE : int(ok);
-}
-
-extern "C" __attribute__((visibility("default")))
-int vela_interpolate_model(int selected,const VelaFgInput *input,VkFormat copy_format,VelaFgSubmit submit,VelaFgOutput *output) {
-    VelaDispatchStats stats{};
-    return vela_interpolate_dispatch(selected,input,copy_format,submit,output,&stats)!=0;
-}
-
-extern "C" __attribute__((visibility("default")))
-int vela_interpolate_rife(const VelaFgInput *input,VkFormat format,VelaFgSubmit submit,VelaFgOutput *output) {
-    return vela_interpolate_model(VELA_FG_RIFE_QUALITY,input,format,submit,output);
-}
-
-extern "C" __attribute__((visibility("default")))
-int vela_interpolate_format(const VelaFgInput *input,VkFormat format,VelaFgSubmit submit,VelaFgOutput *output) {
-    return vela_interpolate_model(VELA_FG_MLFI_FG2,input,format,submit,output);
-}
-
-extern "C" __attribute__((visibility("default")))
-int vela_interpolate(const VelaFgInput *input,VelaFgSubmit submit,VelaFgOutput *output) {
-    return vela_interpolate_format(input,VK_FORMAT_UNDEFINED,submit,output);
 }

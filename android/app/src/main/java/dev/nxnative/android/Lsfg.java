@@ -21,8 +21,8 @@ import java.util.List;
  * Lossless Scaling frame generation (LSFG): the user's own Lossless.dll and the settings. The DLL is never part of the APK: the launcher looks for it in a few known places on
  * the phone's storage (it has All files access), takes the first it finds, and keeps a copy in the app's private files; the user can also pick it by hand. The host reads
  * the copy (DM_LSFG_DLL) and the settings (DM_LSFG*), and takes changes made while the game runs through Native.frameGenSet.
- * Frame generation is one choice (FgChoice and the optional Vela models), each game's own else the main screen's: Off, Native FG (the host's own motion-vector engine, DM_FG_MENU=mv: no
- * DLL, in every build) or LSFG, plus MLFI and RIFE on supported Vela builds. The LSFG options show only with LSFG. Native FG runs on a game whose profile has the fg_mv row; on any other game the host runs
+ * Frame generation is one choice (FgChoice and optional Vela FG2), each game's own else the main screen's: Off, Native FG (the host's own motion-vector engine, DM_FG_MENU=mv: no
+ * DLL, in every build) or LSFG, plus MLFI FG2 on supported Vela builds. The LSFG options show only with LSFG. Native FG runs on a game whose profile has the fg_mv row; on any other game the host runs
  * LSFG with these LSFG settings (and the DLL), so the DLL's place shows with Native FG too. An env.txt DM_FG_ENGINE line wins over it (the host).
  * A build without LSFG (-PnxLsfg=false, BuildConfig.NX_LSFG false) offers Off and Native FG only, and reads any engine saved as Native FG.
  */
@@ -59,19 +59,16 @@ final class Lsfg {
     private static SharedPreferences prefs(Context c) { return Prefs.of(c); }
     // The settings: the main screen's defaults (Settings › Frame generation: "lsfg", "lsfg_mult", ...), then each game's own value of each (Game settings › Frame
     // generation, the in-game panel: "<key>@<title ID>"). A game without its own value takes the default; titleId null reads and writes the defaults
-    static final String[] KEYS = {"lsfg", "lsfg_mult", "lsfg_target", "lsfg_flow", "vela_fg", "vela_fg_model", "vela_mlfi_preset", "vela_rife_preset", VelaNpu.DISPATCH_KEY, "lsfg_quality", FgChoice.KEY};
+    static final String[] KEYS = {"lsfg", "lsfg_mult", "lsfg_target", "lsfg_flow", "vela_fg", "vela_fg_model", VelaNpu.DISPATCH_KEY, "lsfg_quality", FgChoice.KEY};
     private static String key(String k, String titleId) { return OwnSetting.key(k, titleId); }
     private static boolean bool(Context c, String k, String titleId, boolean d) { return OwnSetting.bool(Prefs.store(prefs(c)), k, titleId, d); }
     private static int num(Context c, String k, String titleId, int d) { return OwnSetting.num(Prefs.store(prefs(c)), k, titleId, d); }
     static boolean on(Context c) { return on(c, null); }
     static boolean on(Context c, String titleId) { return bool(c, "lsfg", titleId, false); }
-    // Menu IDs only. Keep the saved Vela engine separate from FgChoice.NATIVE (both used 1).
-    private static final int MLFI = 2, RIFE = 3;
+    private static final int FG2 = 2;   // Menu ID only. The host and the Vela preference use 1.
     static int engine(Context c, String titleId) {
         if (!BuildConfig.NX_LSFG) return FgChoice.NATIVE;
-        int vela = VelaNpu.engine(c, titleId);
-        if (vela == VelaNpu.MLFI) return MLFI;
-        if (vela == VelaNpu.RIFE) return RIFE;
+        if (VelaNpu.fg(c, titleId)) return FG2;
         return FgChoice.engine(Prefs.store(prefs(c)), titleId);
     }
     static int choice(Context c, String titleId) { int ch = FgChoice.choice(Prefs.store(prefs(c)), titleId); return ch == FgChoice.OFF ? ch : engine(c, titleId); }
@@ -80,9 +77,8 @@ final class Lsfg {
     static void pick(Context c, String titleId, int choice) {
         SharedPreferences.Editor e = prefs(c).edit();
         if (choice != FgChoice.OFF && VelaNpu.offersFg(titleId)) {
-            int vela = choice == MLFI ? VelaNpu.MLFI : choice == RIFE ? VelaNpu.RIFE : VelaNpu.LSFG;
-            e.putInt(key("vela_fg_model", titleId), vela);
-            if (vela != VelaNpu.LSFG) choice = FgChoice.LSFG;
+            e.putInt(key("vela_fg_model", titleId), choice == FG2 ? 1 : 0);
+            if (choice == FG2) choice = FgChoice.LSFG;
         }
         for (FgChoice.Op o : FgChoice.pick(titleId, choice)) { if (o.value instanceof Boolean) e.putBoolean(o.key, (Boolean) o.value); else e.putInt(o.key, (Integer) o.value); }
         e.commit();
@@ -106,7 +102,7 @@ final class Lsfg {
     /** A row's value: Off, Native FG, or On with LSFG's multiplier (or the target rate) */
     static String label(Context c, String titleId) {
         if (!on(c, titleId)) return Tx.s(R.string.game_off);
-        if (VelaNpu.fg(c, titleId)) return VelaNpu.fgLabel(titleId, VelaNpu.fgModel(c, titleId));
+        if (VelaNpu.fg(c, titleId)) return VelaNpu.fgLabel(titleId);
         if (nativeFg(c, titleId)) return Tx.s(R.string.game_fg_native);
         int t = target(c, titleId);
         return t > 0 ? Tx.s(R.string.game_lsfg_on_target, t) : Tx.s(R.string.home_on_multiplier, multiplier(c, titleId));
@@ -203,16 +199,16 @@ final class Lsfg {
         head.setText(Tx.s(R.string.settings_frame_generation));
         head.setPadding(0, 24, 0, 0);
         box.addView(head);
-        LinearLayout opts = new LinearLayout(c), fixed = new LinearLayout(c), presets = new LinearLayout(c);
-        opts.setOrientation(LinearLayout.VERTICAL); fixed.setOrientation(LinearLayout.VERTICAL); presets.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout opts = new LinearLayout(c), fixed = new LinearLayout(c), plansBox = new LinearLayout(c);
+        opts.setOrientation(LinearLayout.VERTICAL); fixed.setOrientation(LinearLayout.VERTICAL); plansBox.setOrientation(LinearLayout.VERTICAL);
         TextView help = new TextView(c), st = new TextView(c);
         Runnable vis = () -> {
             int ch = choice(c, titleId);
-            boolean npu = ch == MLFI || ch == RIFE;
+            boolean npu = ch == FG2;
             opts.setVisibility(ch == FgChoice.LSFG ? View.VISIBLE : View.GONE);
             fixed.setVisibility(target(c, titleId) == 0 ? View.VISIBLE : View.GONE);
             help.setVisibility(ch == FgChoice.NATIVE ? View.VISIBLE : View.GONE);
-            presets.setVisibility(npu ? View.VISIBLE : View.GONE);
+            plansBox.setVisibility(npu ? View.VISIBLE : View.GONE);
             // In game the host supplies status for every engine. Elsewhere this line describes the DLL.
             st.setVisibility(ch != FgChoice.OFF && (!npu || c instanceof GameActivity) ? View.VISIBLE : View.GONE);
         };
@@ -221,53 +217,30 @@ final class Lsfg {
                 if (c instanceof GameActivity) VelaNpu.push(c, titleId);
                 apply.run();
             };
-            Runnable showPresets = () -> {
-                presets.removeAllViews();
-                int engine = VelaNpu.engine(c, titleId);
-                if (engine == VelaNpu.LSFG) return;
-                TextView header = new TextView(c);
-                Profile profile = titleId == null ? null : Profile.of(titleId);
-                header.setText(Tx.s(profile != null && !profile.velaFg.equals("1") ?
-                                    R.string.vela_model_experimental : R.string.vela_model));
-                presets.addView(header);
-                int[] models = VelaNpu.models(engine);
-                String[] names = new String[models.length];
-                for (int i = 0; i < models.length; i++) names[i] = VelaNpu.modelName(models[i]);
-                RadioGroup tiers = choice(c, models, VelaNpu.preset(c, titleId, engine), names, model -> {
-                    prefs(c).edit().putInt(key(VelaNpu.presetKey(engine), titleId), model).commit();
-                    update.run();
-                });
-                tiers.setOrientation(LinearLayout.VERTICAL);
-                presets.addView(tiers);
-                TextView dispatch = new TextView(c);
-                dispatch.setText(Tx.s(R.string.vela_dispatch));
-                dispatch.setPadding(0, 12, 0, 0);
-                presets.addView(dispatch);
-                int[] plans = {VelaNpu.AUTO, VelaNpu.BASELINE, VelaNpu.PLAN_A, VelaNpu.PLAN_B, VelaNpu.PLAN_C};
-                String[] modes = {Tx.s(R.string.game_auto), Tx.s(R.string.vela_dispatch_base),
-                                  Tx.s(R.string.vela_dispatch_a), Tx.s(R.string.vela_dispatch_b), Tx.s(R.string.vela_dispatch_c)};
-                RadioGroup scheduling = choice(c, plans, VelaNpu.dispatch(c, titleId), modes, plan -> {
-                    prefs(c).edit().putInt(key(VelaNpu.DISPATCH_KEY, titleId), plan).commit();
-                    update.run();
-                });
-                scheduling.setOrientation(LinearLayout.VERTICAL);
-                presets.addView(scheduling);
-            };
-            boolean rife = VelaNpu.models(VelaNpu.RIFE).length > 0;
-            int[] engines = rife ? new int[]{FgChoice.OFF, FgChoice.NATIVE, FgChoice.LSFG, MLFI, RIFE}
-                                 : new int[]{FgChoice.OFF, FgChoice.NATIVE, FgChoice.LSFG, MLFI};
+            int[] engines = {FgChoice.OFF, FgChoice.NATIVE, FgChoice.LSFG, FG2};
             String[] labels = {Tx.s(R.string.game_off), Tx.s(R.string.game_fg_native), Tx.s(R.string.game_fg_lsfg),
-                               VelaNpu.engineName(VelaNpu.MLFI), VelaNpu.engineName(VelaNpu.RIFE)};
+                               VelaNpu.fgLabel(titleId)};
             RadioGroup backends = choice(c, engines, choice(c, titleId), labels, v -> {
                 pick(c, titleId, v);
-                showPresets.run();
                 vis.run();
                 update.run();
             });
             backends.setOrientation(LinearLayout.VERTICAL);
             box.addView(backends);
-            box.addView(presets);
-            showPresets.run();
+            TextView dispatch = new TextView(c);
+            dispatch.setText(Tx.s(R.string.vela_dispatch));
+            dispatch.setPadding(0, 12, 0, 0);
+            plansBox.addView(dispatch);
+            int[] plans = {VelaNpu.AUTO, VelaNpu.BASELINE, VelaNpu.PLAN_A, VelaNpu.PLAN_B, VelaNpu.PLAN_C};
+            String[] modes = {Tx.s(R.string.game_auto), Tx.s(R.string.vela_dispatch_base),
+                              Tx.s(R.string.vela_dispatch_a), Tx.s(R.string.vela_dispatch_b), Tx.s(R.string.vela_dispatch_c)};
+            RadioGroup scheduling = choice(c, plans, VelaNpu.dispatch(c, titleId), modes, plan -> {
+                prefs(c).edit().putInt(key(VelaNpu.DISPATCH_KEY, titleId), plan).commit();
+                update.run();
+            });
+            scheduling.setOrientation(LinearLayout.VERTICAL);
+            plansBox.addView(scheduling);
+            box.addView(plansBox);
         } else if (BuildConfig.NX_LSFG)
             box.addView(choice(c, new int[]{FgChoice.OFF, FgChoice.NATIVE, FgChoice.LSFG}, choice(c, titleId),
                                new String[]{Tx.s(R.string.game_off), Tx.s(R.string.game_fg_native), Tx.s(R.string.game_fg_lsfg)}, v -> { pick(c, titleId, v); vis.run(); apply.run(); }));

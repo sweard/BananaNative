@@ -1561,8 +1561,7 @@
     <string name="vela_dispatch_a">A · Eş zamanlı · 4 / 4</string>
     <string name="vela_dispatch_b">B · Eş zamanlı · 4 / 2</string>
     <string name="vela_dispatch_c">C · Sıralı · 4 / 2</string>
-    <string name="vela_model">Model (sabit 2×)</string>
-    <string name="vela_model_experimental">Model (sabit 2×, bu oyun için deneysel)</string>
+    <string name="vela_fg2">MLFI FG2</string>
     <string name="vela_fg">Vela NPU 2× (%1$s)</string>
     <string name="vela_fg_experimental">Vela NPU 2× (%1$s, deneysel)</string>
     <string name="vela_sr">FSR 4 (NPU)</string>

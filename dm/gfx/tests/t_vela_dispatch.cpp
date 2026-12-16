@@ -59,14 +59,11 @@ static void check_fallback(int plan, int serial, bool fg) {
 }
 
 int main() {
-    assert(vela_requested_plan(VELA_AUTO,true)==VELA_CONCURRENT_4);
-    assert(vela_requested_plan(VELA_AUTO,false)==VELA_CONCURRENT_2);
-    for(bool fused : {false,true}) {
-        for(int plan=0;plan<VELA_DISPATCH_COUNT;++plan)
-            assert(vela_requested_plan(plan,fused)==plan);
-        assert(vela_requested_plan(VELA_DISPATCH_COUNT,fused)==VELA_SERIAL_4);
-    }
-    std::puts("Automatic Fused A, other presets B, explicit overrides and invalid plan fallback PASS");
+    assert(vela_requested_plan(VELA_AUTO)==VELA_CONCURRENT_2);
+    for(int plan=0;plan<VELA_DISPATCH_COUNT;++plan)
+        assert(vela_requested_plan(plan)==plan);
+    assert(vela_requested_plan(VELA_DISPATCH_COUNT)==VELA_SERIAL_4);
+    std::puts("Automatic FG2 plan B, explicit overrides and invalid plan fallback PASS");
     check_plan(0,false,4);
     check_plan(1,true,4);
     check_plan(2,true,2);
@@ -81,7 +78,7 @@ int main() {
         assert(h.active==VELA_SERIAL_4);
     }
     h.finish({},true,false,1,{});
-    h.finish({true,true,false},true,false,1,{});  // RIFE cut before inference
+    h.finish({true,true,false},true,false,1,{});  // FG2 cut before inference
     h.finish({true,true,false},true,false,1,{}); // MLFI cut before inference
     h.finish({true,false,false},false,false,1,{});
     VelaDispatchStats s{};

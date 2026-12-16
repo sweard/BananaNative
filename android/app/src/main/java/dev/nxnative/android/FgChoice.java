@@ -37,6 +37,17 @@ final class FgChoice {
     /** OFF, or the engine */
     static int choice(OwnSetting.Store s, String titleId) { return on(s, titleId) ? engine(s, titleId) : OFF; }
 
+    // Vela used a separate engine key (1 and 2) and per-engine presets. Both
+    // saved engines now use FG2. The shared on/off switch still takes precedence.
+    static boolean vela(OwnSetting.Store s, String titleId) {
+        int global = s.num("vela_fg_model", s.bool("vela_fg", false) ? 1 : 0);
+        if (titleId == null) return global == 1 || global == 2;
+        String old = OwnSetting.key("vela_fg", titleId);
+        int inherited = s.has(old) ? (s.bool(old, false) ? 1 : 0) : global;
+        int choice = s.num(OwnSetting.key("vela_fg_model", titleId), inherited);
+        return choice == 1 || choice == 2;
+    }
+
     /** The writes for a pick (OFF or an engine) of a game (titleId null: the main screen's default) */
     static List<Op> pick(String titleId, int choice) {
         List<Op> ops = new ArrayList<>();

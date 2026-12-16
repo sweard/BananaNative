@@ -1,6 +1,6 @@
 #version 450
 
-// Compare RGB before either model runs. Sample the same grid on both frames so
+// Compare RGB before MLFI FG2 runs. Sample the same grid on both frames so
 // even isolated HUD changes can wake FG. Ignore alpha in the SDR window.
 layout(local_size_x=16, local_size_y=8) in;
 layout(binding=0) uniform sampler2D previous;
@@ -10,7 +10,6 @@ layout(binding=2, std430) buffer Activity {
     uint mlfiDiff;
     uint rowPairs[];
 } activity;
-layout(push_constant) uniform Params { uint rife; } pc;
 
 shared uint moving;
 shared uint diff;
@@ -30,11 +29,9 @@ void main() {
 
         // MLFI's graph scalar saturates below the cut threshold on HTP v81.
         // Measure SDR luma and strong color changes before graph quantization.
-        if (pc.rife == 0) {
-            float dy = abs(dot(a-b, vec3(0.299, 0.587, 0.114)));
-            float chroma = 0.5 * max(max(delta.r, delta.g), delta.b);
-            atomicAdd(diff, uint(max(dy, chroma) * 255.0 + 0.5));
-        }
+        float dy = abs(dot(a-b, vec3(0.299, 0.587, 0.114)));
+        float chroma = 0.5 * max(max(delta.r, delta.g), delta.b);
+        atomicAdd(diff, uint(max(dy, chroma) * 255.0 + 0.5));
         // Keep 16 scanlines for the CPU to check only on suspected cuts.
         if (p.y % 17 == 8) {
             uint i = (p.y / 17 * 480 + p.x) * 2;
@@ -45,6 +42,6 @@ void main() {
     barrier();
     if (gl_LocalInvocationIndex == 0 && moving != 0) {
         atomicOr(activity.changed, 1u);
-        if (pc.rife == 0) atomicAdd(activity.mlfiDiff, diff);
+        atomicAdd(activity.mlfiDiff, diff);
     }
 }

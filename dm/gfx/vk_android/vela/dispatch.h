@@ -7,8 +7,8 @@ static inline int vela_dispatch(int id) {
     return id >= 0 && id < VELA_DISPATCH_COUNT ? id : VELA_SERIAL_4;
 }
 // Resolve the policy before entering the bridge. Explicit plans always win.
-static inline int vela_requested_plan(int id, int fused) {
-    if (id == VELA_AUTO) return fused ? VELA_CONCURRENT_4 : VELA_CONCURRENT_2;
+static inline int vela_requested_plan(int id) {
+    if (id == VELA_AUTO) return VELA_CONCURRENT_2;
     return vela_dispatch(id);
 }
 static inline int vela_concurrent(int id) {

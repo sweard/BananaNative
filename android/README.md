@@ -125,7 +125,7 @@ Linux can build the stage with Zsh, the .NET 10 SDK and the Linux Android NDK. S
 
 See the [Vela NPU TODO](VELA_TODO.md) for the offscreen baseline, device comparisons and remaining work.
 
-The Android bridge uses the Vulkan provider and SDR 2× frame generation shaders from [Vela v0.28.0](https://github.com/zrprod9-cmyk/vela/tree/v0.28.0) (`52c97e3`). Pass that checkout's `provider/` to `--vela-provider` and the checkout root to `--rife-source`. Android retains the six FSR 4.1.1 graphs and five MLFI/RIFE graphs from [NPU Package 40](https://github.com/zrprod9-cmyk/vela/releases/tag/v0.25.1) for SM8850. The Android bridge handles history, queue submission and presentation. Extract `packs/fsr4.wpack` from `vela-npu-user-40.tar.zst`. Compile each of the six graph names listed in [the staging script](../scripts/build_vela_android.py) with the Package 40 Android graph compiler and the X9U's OEM QNN HTP backend:
+The Android bridge uses the Vulkan provider and SDR 2× frame generation shaders from [Vela v0.28.0](https://github.com/zrprod9-cmyk/vela/tree/v0.28.0) (`52c97e3`). Pass that checkout's `provider/` to `--vela-provider`. The staging script reads the FG2 shader sources from the sibling `npu-layer/npufg/shaders/` directory. Android uses the six FSR 4.1.1 graphs and the MLFI FG2 graph from [NPU Package 40](https://github.com/zrprod9-cmyk/vela/releases/tag/v0.25.1) for SM8850. The Android bridge handles history, queue submission and presentation. Extract `packs/fsr4.wpack` from `vela-npu-user-40.tar.zst`. Compile each of the six graph names listed in [the staging script](../scripts/build_vela_android.py) with the Package 40 Android graph compiler and the X9U's OEM QNN HTP backend:
 
 ```sh
 export ADSP_LIBRARY_PATH=/odm/lib/rfsa/adsp
@@ -136,36 +136,29 @@ vela-npu-compile --wpack fsr4.wpack --graph "$graph" --out "$graph.bin" \
   --soc-model 660 --lib /odm/lib64/libQnnHtp.so
 ```
 
-Pass the directory containing the six binaries to `--models`. The staging script checks their SHA-256 digests before packaging them. The five MLFI and RIFE graphs use the separate frame-generation arguments shown by `--help`.
+Pass the directory containing the six SR binaries to `--models` and the 192×112 `mlfi_fg2_192_s160_3lvl_u8.bin` to `--mlfi-graph`. The staging script checks all seven graph digests. Use a fresh `--out` directory when upgrading from a multi-model stage. Gradle checks the FG2 asset list before packaging. The `pack_mlfi_fused` shader packs both input frames for FG2.
 
-[NPU Package 42](https://github.com/zrprod9-cmyk/vela/releases/tag/v0.28.0) has a byte-identical `fsr4.wpack`. For the five Android frame generation graphs, the decoded weights, quantization parameters and operations also match Package 40. Their default HVX thread count changed from 4 to 2. The SM8850 build keeps the existing four-thread binaries. When compiling these graphs from Package 42, pass `--hvx-threads 4` to preserve that setting. The two additional RIFE Ultra graphs are outside this build.
+[NPU Package 42](https://github.com/zrprod9-cmyk/vela/releases/tag/v0.28.0) has a byte-identical `fsr4.wpack`. The FG2 weights, quantization parameters and operations also match Package 40. The SM8850 build keeps the existing four-thread binaries. When compiling FG2 from Package 42, pass `--hvx-threads 4` to preserve that setting.
 
-Select MLFI or RIFE under **Frame generation** to set NPU scheduling in the defaults, game settings or in-game panel. A game inherits the global choice until it has its own selection. **Auto** follows the current preset, including live changes. It selects A for MLFI Fused and B for the other four presets. Previously saved explicit plans still apply. Select Auto to restore per-model scheduling. The live switch is `DM_VELA_DISPATCH`.
+Select **MLFI FG2** under **Frame generation** in the defaults, game settings or in-game panel. Previous Vela selections use FG2 automatically. Off, Native FG, LSFG and the game's own settings retain their previous behavior. **Auto** uses plan B. Manual plans still apply and a game inherits the global plan until it has its own selection. The live switch is `DM_VELA_DISPATCH`.
 
 | Value | Plan | Host scheduling | HVX threads (SR / FG) |
 |---|---|---|---|
-| -1 or unset | Auto | Concurrent | 4 / 4 for Fused, 4 / 2 otherwise |
+| -1 or unset | Auto | Concurrent | 4 / 2 |
 | 0 | Baseline | Serial | 4 / 4 |
 | 1 | A | Concurrent | 4 / 4 |
 | 2 | B | Concurrent | 4 / 2 |
 | 3 | C | Serial | 4 / 2 |
 
-The replay thread can submit SR for a later frame while the present thread runs FG on an earlier pair. A change of plan starts a fresh pair history. A change of FG thread count also drains the old graph and restores the context. For B and C the bridge requests two HVX threads through QNN before the first FG execution. A rejected override restores the original graph and uses the baseline. On a recoverable dispatch rejection, A falls back to baseline and B to C. FG waits up to 8 ms for the serial lock on the five staged models, then skips that pair if SR is still busy.
+The replay thread can submit SR for a later frame while the present thread runs FG on an earlier pair. A change of plan starts a fresh pair history. A change of FG thread count also drains the old graph and restores the context. For B and C the bridge requests two HVX threads through QNN before the first FG execution. A rejected override restores the original graph and uses the baseline. On a recoverable dispatch rejection, A falls back to baseline and B to C. FG waits up to 8 ms for the serial lock, then skips that pair if SR is still busy.
 
 The in-game status shows requested and active plans, SR/FG thread settings, mean SR and FG graph times, generated/eligible pairs, idle pairs, busy skips, cuts and host overlaps. The Vela log summarizes up to 120 inputs at a time. Set `DM_FG_TIMINGS=1` for per-input logging. The skip rate counts busy, cut and failed pairs against adjacent pairs, excluding history warm-up and intentional idle pauses. Queue and graph times are host averages in ms, with SR measured per graph call (a frame may use multiple tiles). `host_overlaps` counts overlapping host calls. Confirm actual HTP parallelism, power and throughput on the target device.
 
-All five presets compare RGB on a 480×270 grid during input packing. RIFE also checks its model-resolution luma statistics. A still pair puts FG in `paused` state and increments `idle`. The game frame is presented directly. Packing and history updates continue, so the first changed pair can run inference with fresh flow and HUD history. SR scheduling is unchanged.
+FG2 compares RGB on a 480×270 grid during input packing. A still pair puts FG in `paused` state and increments `idle`. The game frame is presented directly. Packing and history updates continue, so the first changed pair can run inference with fresh flow and HUD history. SR scheduling is unchanged.
 
-Both families check for cuts before FG inference. RIFE uses its input-packing statistics. MLFI uses the mean of the larger of the absolute SDR luma difference and half the maximum channel difference on the 480×270 grid. This avoids relying on the graph's limited-range `mean_dy` output. A value above 0.22 triggers the motion check. For either family, a common horizontal shift of up to 5% of the picture width that aligns most of 16 scanlines allows interpolation through a pan. A confirmed cut copies the current frame and clears flow and HUD history.
+FG2 checks for cuts before inference. It uses the mean of the larger of the absolute SDR luma difference and half the maximum channel difference on the 480×270 grid. This avoids relying on the graph's limited-range `mean_dy` output. A value above 0.22 triggers the motion check. A common horizontal shift of up to 5% of the picture width that aligns most of 16 scanlines allows interpolation through a pan. A confirmed cut copies the current frame and clears flow and HUD history.
 
-The Vela bridge selects optical flow separately from NPU scheduling. The initialization log reports the active flow path and dimensions.
-
-| FG preset | Flow path | Field size |
-|---|---|---|
-| MLFI FG2, MLFI Fused, RIFE Quality | `decode_mlfi_s1` followed by `edge_snap480` | 480×270 |
-| RIFE Ultra Fast, RIFE Fast | `decode_mlfi_s1` without Edge Snap | 480×270 |
-
-Set `DM_VELA_FLOW` before launch. Use `0` to force the original 480×270 decoder without Edge Snap on every model. Unset the override or use `1` for the automatic choices above. Use `2` to compare Vela v0.28.0's `decode_rife_hires` on Ultra Fast (224×128) and Fast (256×160), retaining Edge Snap on the other three presets. If an optional path fails during setup, the affected preset falls back to the original decoder. Luma stays at 480×270 and masks keep their model-specific dimensions.
+FG2 uses `decode_mlfi_s1` followed by `edge_snap480` on a 480×270 field, with a 192×112 mask. Set `DM_VELA_FLOW=0` before launch to use the decoder alone. If Edge Snap setup fails, the bridge falls back to the decoder alone. The initialization log reports the active flow path and dimensions.
 
 ### Frame presentation diagnostics
 
