@@ -1,0 +1,55 @@
+dm/gfx/vk_android/vka.h
+  s_c52d969b048e3f::t_411b45021385f8 455-456
+dm/gfx/vk_android/vka_fgtime.h
+  s_c52d969b048e3f::t_411b45021385f8 11-18,28-32
+  s_832dd79f78a59a::t_742a5a989a0cab 19-27
+dm/gfx/vk_android/vka_exec.c
+  s_c52d969b048e3f::t_411b45021385f8 511-512,538
+dm/gfx/vk_android/vka_present.c
+  s_c52d969b048e3f::t_7d88e35b98ef81 74-75,77-78,748-749,800-801,805-810,982-983,1101-1102,1106,1125,1128,1131-1132,1134-1135,1137-1143,1167-1168,1174-1175,1177
+  s_832dd79f78a59a::t_742a5a989a0cab 76,802-804,1136
+docs/env_switches.tsv
+  s_832dd79f78a59a::t_742a5a989a0cab 581,583,652
+scripts/fg_trace.py
+  s_832dd79f78a59a::t_08f5eada27641e 1-69,72-78,83-89,92-152,154-162
+  s_c52d969b048e3f::t_77aaf512eeaa7d 70-71,79-82,90-91,153
+android/VELA_TODO.md
+  s_832dd79f78a59a::t_5e0a7dcd2bd851 7-9,33,41,74-78,81-92,99-102,106,109-112,118-121
+  s_c52d969b048e3f::t_a09f7fa1ac9f03 79-80
+dm/tools/tests/test_fg_trace.py
+  s_c52d969b048e3f::t_432f4efcbe565f 1,4-17,19-38,42-62,79-101
+  s_c52d969b048e3f::t_195574a5a48bac 2-3,63-78
+  s_c52d969b048e3f::t_a09f7fa1ac9f03 18,39-41
+dm/host/tests/t_android_fgtime.c
+  s_832dd79f78a59a::t_742a5a989a0cab 69-79
+android/README.md
+  s_c52d969b048e3f::t_78452c212842a7 170-185
+docs/advanced_settings.tsv
+  s_c52d969b048e3f::t_015aba5ce25eae 654
+dm/gfx/vk_android/vka_fgtime.c
+  s_c52d969b048e3f::t_411b45021385f8 2,9,22-23,29-33,80,82-93,97,100-110
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bda4ff756906db90f8327728645668eff519b43c",
+  "prompts": {},
+  "sessions": {
+    "s_832dd79f78a59a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a27ca1-0090-7711-be19-f55b058ec423",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_c52d969b048e3f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27ca1-0090-7711-be19-f55b058ec423",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
