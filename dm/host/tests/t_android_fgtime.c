@@ -46,7 +46,7 @@ static result run(double fps, double hz, int mult, int pace, int64_t jn, int64_t
         now += jn ? rnd((uint64_t)jn + 1) : 0;
         nows[n] = now;
         uint64_t vs = (uint64_t)((int64_t)vs_before(now) + jit(jv));
-        uint64_t w = vkft_next(&last, &frac, now, P, R, vs, 1, n % mult == 0, pace, 1);
+        uint64_t w = vkft_next(&last, &frac, now, P, R, vs, 1, n % mult == 0, pace, 1, mult == 2 && n % mult == 0);
         sent[n] = w; disp[n] = vs_on_or_after(w - R / 2);
         uint64_t tol = (uint64_t)jv + (uint64_t)(8 * fabs((double)R - g_rt)) + 2;
         if (dist_grid(w) > tol) r.bad_grid++;
@@ -60,12 +60,56 @@ static result run(double fps, double hz, int mult, int pace, int64_t jn, int64_t
     return r;
 }
 
+// A midpoint ready 2.7 refreshes before its slot used to get pulled back by a refresh. Its original followed
+// it back, then the next midpoint (ready 1.9 refreshes ahead) hit the floor and left a three-refresh gap.
+static void midpoint_lead(void) {
+    const uint64_t R = 8333333, P = 2 * R;
+    for (int enable = 0; enable <= 1; enable++) {
+        uint64_t last = t0 + 8 * R;
+        int64_t frac = 0;
+        int short_gaps = 0, long_gaps = 0;
+        for (int i = 0; i < 120; i++) {
+            uint64_t target = t0 + (10 + 4 * i) * R;
+            uint64_t now = target - (i % 2 ? 19 : 27) * R / 10;
+            for (int g = 1; g >= 0; g--) {
+                uint64_t prev = last;
+                uint64_t w = vkft_next(&last, &frac, now, P, R, t0, 1, g, 1, 1, enable && g);
+                short_gaps += w - prev < P;
+                long_gaps += w - prev > P;
+                CHECK(w >= prev + R && w <= target + (g ? 0 : P), "order or accumulated lead at pair %d", i);
+            }
+        }
+        CHECK(short_gaps == (enable ? 0 : 60) && long_gaps == short_gaps, "lead %d: %d short, %d long", enable, short_gaps, long_gaps);
+    }
+    // Compare both settings on identical state. Neither the grid nor the timing controls may be bypassed.
+    const struct { uint64_t refresh, period; int grid, pace, first, feedback; } bypass[] = {
+        {P,P,1,1,1,1}, {11111111,P,1,1,1,1}, {6944444,P,1,1,1,1}, {R,20000000,1,1,1,1},
+        {R,P,0,1,1,1}, {R,P,1,0,1,1}, {R,P,1,1,0,1}, {R,P,1,1,1,0}
+    };
+    for (size_t i = 0; i < sizeof bypass / sizeof *bypass; i++) {
+        uint64_t a = t0 + 8 * R, b = a, now = t0 + 73 * R / 10, vs = bypass[i].feedback ? t0 : 0;
+        int64_t x = 1, y = x;
+        vkft_next(&a, &x, now, bypass[i].period, bypass[i].refresh, vs, 1, bypass[i].first, bypass[i].pace, bypass[i].grid, 0);
+        vkft_next(&b, &y, now, bypass[i].period, bypass[i].refresh, vs, 1, bypass[i].first, bypass[i].pace, bypass[i].grid, 1);
+        CHECK(a == b && x == y, "midpoint lead changed bypass case %zu", i);
+    }
+    // A real 120.57 Hz sample. A large backlog must still be pulled back, retaining at least one refresh of spacing.
+    uint64_t r = 8293953, last = t0 + 8 * r;
+    int64_t frac = 9;
+    uint64_t w = vkft_next(&last, &frac, t0 + 73 * r / 10, P, r, t0, 1, 1, 1, 1, 1);
+    CHECK(w == t0 + 10 * r, "120.57 Hz lost a slot");
+    last = t0 + 30 * r;
+    w = vkft_next(&last, &frac, t0 + 10 * r, P, r, t0, 1, 1, 1, 1, 1);
+    CHECK(w == t0 + 31 * r && !frac, "120.57 Hz backlog was not bounded");
+}
+
 static void gaps_str(const result *r, char *s, size_t n) {
     size_t o = 0; s[0] = 0;
     for (int g = 0; g < 8; g++) if (r->gaps[g] && o < n) o += (size_t)snprintf(s + o, n - o, " %d:%d", g, r->gaps[g]);
 }
 
 int main(int argc, char **argv) {
+    midpoint_lead();
     CHECK(vkft_id(0, 7, 0) == 0 && vkft_id(7, 7, 0) == 7, "tracing off");
     CHECK(vkft_id(7, 7, 88) == 7, "guest ticket changed");
     uint32_t id = vkft_id(0, 7, 88);
@@ -101,7 +145,7 @@ int main(int argc, char **argv) {
         uint64_t R = (uint64_t)llround(g_rt), P = (uint64_t)llround(1e9 / cases[c].fps), last = 0, first = 0;
         int64_t frac = 0;
         if (P < R) P = R;
-        for (int n = 0; n < N; n++) { uint64_t w = vkft_next(&last, &frac, t0, P, R, t0, 1, 0, 0, 1); if (!n) first = w; }
+        for (int n = 0; n < N; n++) { uint64_t w = vkft_next(&last, &frac, t0, P, R, t0, 1, 0, 0, 1, 1); if (!n) first = w; }
         uint64_t want = first + (uint64_t)(N - 1) * P, d = last > want ? last - want : want - last;
         CHECK(d <= R, "chain alone, %g fps on %g Hz: %llu ns off %d periods", cases[c].fps, cases[c].hz, (unsigned long long)d, N - 1);
         if (verbose) printf("chain alone %3g on %3g: last time %.3f ms off %d periods\n", cases[c].fps, cases[c].hz, (double)d / 1e6, N - 1);
@@ -126,7 +170,7 @@ int main(int argc, char **argv) {
                 if (want < now) want = now;
                 if (fg && first && prev && want > now + P) want = now + P > prev + R ? now + P : prev + R;
                 frac = (int64_t)rnd(1000) - 500;
-                uint64_t w = vkft_next(&last, &frac, now, P, R, vs, fg, first, 1, 0);
+                uint64_t w = vkft_next(&last, &frac, now, P, R, vs, fg, first, 1, 0, 1);
                 CHECK(w == want && last == want && frac == 0, "grid off, fg %d, image %d: %llu, the chained time %llu, part of a refresh %lld", fg, n, (unsigned long long)w,
                       (unsigned long long)want, (long long)frac);
             }
@@ -134,21 +178,21 @@ int main(int argc, char **argv) {
     // A new chain (after a new swapchain, a new refresh, frame generation off: the caller sets *last to 0) starts from now: on the grid, a refresh ahead, nothing carried
     {
         uint64_t R = 11111111, last = 0; int64_t frac = 1234567;
-        uint64_t now = t0 + 5000000, w = vkft_next(&last, &frac, now, 16666667, R, t0, 1, 1, 1, 1);
+        uint64_t now = t0 + 5000000, w = vkft_next(&last, &frac, now, 16666667, R, t0, 1, 1, 1, 1, 1);
         CHECK(frac == 0 && w >= now + R && w < now + 2 * R && (w - t0) % R == 0, "new chain: %llu, part %lld", (unsigned long long)(w - now), (long long)frac);
         // 1.5 refreshes: 2, 1, 2, 1 refreshes from there
         uint64_t prev = w; int steps[6];
-        for (int i = 0; i < 6; i++) { w = vkft_next(&last, &frac, now, 16666667, R, t0, 1, 0, 1, 1); steps[i] = (int)((w - prev + R / 2) / R); prev = w; }
+        for (int i = 0; i < 6; i++) { w = vkft_next(&last, &frac, now, 16666667, R, t0, 1, 0, 1, 1, 1); steps[i] = (int)((w - prev + R / 2) / R); prev = w; }
         CHECK(steps[0] + steps[1] == 3 && steps[2] + steps[3] == 3 && steps[4] + steps[5] == 3 && steps[0] != steps[1], "1.5 refreshes: %d %d %d %d %d %d", steps[0], steps[1], steps[2],
               steps[3], steps[4], steps[5]);
     }
     // DM_LSFG_PACE_GAME pulls a chain running ahead back to one hold from now (still a refresh after the one before), on the grid, and starts the part of a refresh again
     {
         uint64_t R = 11111111, now = t0 + 100 * R, last = now + 10 * R; int64_t frac = 3000000;
-        uint64_t w = vkft_next(&last, &frac, now, 16666667, R, t0, 1, 1, 1, 1);
+        uint64_t w = vkft_next(&last, &frac, now, 16666667, R, t0, 1, 1, 1, 1, 1);
         CHECK(w == last && w == now + 11 * R && frac == 0, "pull back: %lld refreshes from now, part %lld", (long long)((int64_t)(w - now) / (int64_t)R), (long long)frac);
         last = now + 2 * R; frac = -3000000;   // the pull back finds the time already a refresh after the one before: kept with its part
-        w = vkft_next(&last, &frac, now - 20 * R, 16666667, R, t0, 1, 1, 1, 1);
+        w = vkft_next(&last, &frac, now - 20 * R, 16666667, R, t0, 1, 1, 1, 1, 1);
         CHECK(w == now + 3 * R && frac == 16666667 - 3000000 - (int64_t)R, "kept chain: %lld ns from now, part %lld", (long long)(w - now), (long long)frac);
     }
     printf("t_android_fgtime: %s (%d)\n", fails ? "FAIL" : "ok", fails);

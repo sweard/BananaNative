@@ -169,6 +169,8 @@ Set `DM_VELA_FLOW` before launch. Use `0` to force the original 480×270 decoder
 
 ### Frame presentation diagnostics
 
+At 30 → 60 FPS on a 120 Hz display, `DM_VK_FG_LEAD_120=1` (live, default) allows half a refresh of extra room before rounding the generated midpoint's timing cap. This requires one generated image, display timing feedback, `DM_VK_FG_GRID=1` and `DM_LSFG_PACE_GAME=1`. It adds no sleep. Rounding can move a presentation by a full refresh. Set `DM_VK_FG_LEAD_120=0` to compare with the original cap while keeping both other settings enabled.
+
 Set `DM_VK_FG_TRACE=1` for one short run. Record the same scene with tracing off to check overhead. Save the host log and run [the analyzer](../scripts/fg_trace.py) from the repository root.
 
 ```sh

@@ -937,7 +937,7 @@ void vka_present_picture_size(int cw, int ch, int *pw, int *ph) {
 }
 // A frame whose submissions are all on the queue already, with DM_VK_PRESENT_ORDER on (the default): its copy (and frame generation's work) need no wait for it (see present_one)
 static int present_order(uint64_t fence) { return VKA_ENV("DM_VK_PRESENT_ORDER", 1) && fence <= __atomic_load_n(&V.tl_queued, __ATOMIC_ACQUIRE); }
-static int present_one(const pq_item *it) {
+static int present_one(const pq_item *it, int midpoint) {
     if (!g_surf || vka_hung()) return 0;
     { static int rw = -1; int w = rot_wanted(); if (rw >= 0 && w != rw) { VLOG("DM_VK_PRETRANSFORM=%d: new swapchain", w); g_recreate = 1; } rw = w; }
     if (!g_swap || g_recreate) { if (g_swap) { swap_destroy(0); } if (!swap_create()) return 0; }
@@ -1109,7 +1109,7 @@ static int present_one(const pq_item *it) {
         // about 48 of 105 a second, mostly generated frames, so the screen showed little more than the game's own rate)
         if (g_fg_on && g_refresh_ns && period < g_refresh_ns) period = g_refresh_ns;
         if (g_refresh_ns && (period > g_refresh_ns * 3 / 2 || g_fg_on)) {   // hold each image for its present period: the panel refreshes faster than the game presents
-            // Each time chained on the one before (vka_fgtime.h vkft_next). A game frame's first image at most one hold from now (DM_LSFG_PACE_GAME, live, on), still a
+            // Each time chained on the one before (vka_fgtime.h vkft_next). Cap the first image at one hold plus any 120 Hz midpoint slack (DM_LSFG_PACE_GAME), still a
             // refresh after the image before: each time chained on the one before, a chain running ahead of the clock was never pulled back, and every image of every later
             // frame waited that much longer. (Timing it from when the GPU will have made the images, learned from the shown times, fed on itself: a late present thread
             // learned a longer delay, 26 images a second or 180 ms on Orbitals)
@@ -1119,7 +1119,7 @@ static int present_one(const pq_item *it) {
             // on by whole refreshes and keeps the part of a refresh left over (g_last_frac): chained on the rounded time, 60 fps on a 90 Hz panel took 2 refreshes an image.
             // DM_VK_FG_GRID=0 (live): the time as before (no snap, no floor), to compare the latency the one-refresh floor adds
             want = vkft_next(&g_last_desired, &g_last_frac, now_ns(), period, g_refresh_ns, g_vsync_ns, g_fg_on, it->first, g_fg_on && it->first ? VKA_ENV("DM_LSFG_PACE_GAME", 1) : 0,
-                             g_fg_on ? VKA_ENV("DM_VK_FG_GRID", 1) : 0);
+                             g_fg_on ? VKA_ENV("DM_VK_FG_GRID", 1) : 0, midpoint && V.display_timing && VKA_ENV("DM_VK_FG_LEAD_120", 1));
             want -= g_refresh_ns / 2;
         } else g_last_desired = 0;
         VkPresentTimeGOOGLE pt = {id, want};
@@ -1185,11 +1185,11 @@ static void *present_main(void *arg) {
             gi.fit_w = it.has_crop && it.crop[2] > 0 && it.crop[3] > 0 ? it.crop[2] : (int)it.t.d.width;
             gi.fit_h = it.has_crop && it.crop[2] > 0 && it.crop[3] > 0 ? it.crop[3] : (int)it.t.d.height;
             gi.has_crop = 0; gi.ticket = 0; gi.fence = gen_fence; gi.hold = hold; gi.first = !g;
-            vka_fps_note(present_one(&gi), 1);
+            vka_fps_note(present_one(&gi, ng == 1), 1);
         }
         it.first = !ng;
         it.hold = ng ? hold : game_period;
-        int shown = present_one(&it);
+        int shown = present_one(&it, 0);
         if (it.own) vka_tex_drop(it.src);   // (present_one keeps its own reference while its copy runs)
         if (shown) dm_guest_frame_tick();
         if (!shown || !V.display_timing) pres_note(it.ticket, shown ? now_ns() / 1e9 : -1);

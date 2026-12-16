@@ -2,11 +2,11 @@
 
 Updated 2026-12-16 · SM8850 / HTP v81 · Vela v0.28.0 · Baseline commit `a2a2acb5`
 
-**Current status** — [Phase 3E](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-3e-image-quality) found stable fixed text and visible artifacts when labels, portraits or selection corners move or disappear. Model rankings varied by scene. Keep the [verified scheduling and decoder choices](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-3d-device-results) and [both pacing defaults](../dm/games/04007EF01F8AE000/README.md#vela-0280-cadence-follow-up). All five frame generation (FG) and six super-resolution (SR) graphs are unchanged.
+**Current status** — [Phase 5 device results](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-5-device-results) show more even 120 Hz pacing with a small, variable improvement in 1% lows. Median original-frame latency rose by about 3 ms. Retain the half-refresh allowance for this workload with `DM_VK_FG_LEAD_120=0` as the lower-latency control. Keep the [verified scheduling and decoder choices](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-3d-device-results) and [both pacing defaults](../dm/games/04007EF01F8AE000/README.md#vela-0280-cadence-follow-up). All five frame generation (FG) and six super-resolution (SR) graphs are unchanged.
 
 **Next run** — Use Turnip v27.0.0-R3 as the primary driver on a virtual display with Fire Emblem Fortune's Weave. Keep Mainline v32 for comparison with 3B and the system driver for short compatibility checks. Keep the current five presets, 2× interpolation, Auto dispatch and serial fallback. Leave both new Ultra models on hold.
 
-**Order** — Skip all remaining phase 3 work. Phase 4 stays on hold. Start phase 5 with the 120 Hz presentation timing experiment using the phase 3D controls, then compare latency modes at 2×. Follow with phase 6A using the phase 2 scheduling profiles. Defer low-motion policies, higher multipliers and system-driver tuning.
+**Order** — Skip all remaining phase 3 work. Phase 4 stays on hold. Investigate the remaining four-refresh gaps in phase 5, then compare latency modes at 2×. Follow with phase 6A using the phase 2 scheduling profiles. Defer low-motion policies, higher multipliers and system-driver tuning.
 
 ## 1. Upgrade and restore scheduling · Complete
 
@@ -106,12 +106,14 @@ Power-source validation and matched long runs for Fused, FG2 and Ultra Fast were
 - [ ] Compile the Package 42 448×256 and 576×320 graphs for HTP v81. Adapt tensor allocation and flow decoding. Preserve the existing five presets.
 - [ ] Compare both new presets with RIFE Quality for detail, ghosting, memory, frame time and power. Repeat the pan and cut tests before recommending either preset.
 
-## 5. Evaluate latency modes · P1
+## 5. Improve 120 Hz pacing and evaluate latency modes · P1
 
 - [x] Compare Vela v0.28.0 at `52c97e3` with Android. In `npu-layer/npufg/vela_mlfifg_layer.cpp`, `parseLatencyModeStr` maps Fast to microlag (0), Instant to zerolag (1), Max Smooth to buffered (2). Fast limits the lead of the first output and can flush a late real frame. Instant queues the real frame first, then extrapolates with a sample time above 1. Max Smooth allows more queue cushion. The displayed millisecond labels are upstream targets.
 - [x] Android [queues the midpoint before the current frame](../dm/gfx/vk_android/vka_present.c) and [aligns desired times to the refresh grid](../dm/gfx/vk_android/vka_fgtime.h). Changing only a present deadline cannot implement Instant. It would also require real-first submission, extrapolation, safe image lifetimes and cut handling. Keep the current 2× path as the control.
 
-- [ ] At 120 Hz, test whether a small, bounded increase in the lead of the generated image reduces long intervals without the full latency cost of disabling the first-image cap. Compare against both 3D controls. Retain the refresh grid.
+- [x] Allow half a refresh of slack before rounding the midpoint cap at 30 → 60 FPS on a 120 Hz grid. Cover jitter, backlog and bypass cases in the [host test](../dm/host/tests/t_android_fgtime.c). Replay the phase 3D traces and run the offscreen FG checks with the packaged shaders.
+- [x] Alternate `DM_VK_FG_LEAD_120=0` and `1` in both orders with FG2 plan B and Turnip R3. Verify the 120 Hz clock in Vulkan and SurfaceFlinger. Compare cadence, 1% lows, missing feedback and p50/p99 original latency with the [phase 3D controls](../dm/games/04007EF01F8AE000/README.md#vela-0280-cadence-follow-up). Check 60 and 90 Hz separately and run a short system-driver compatibility check.
+- [ ] Trace the long game submission intervals that coincide with four-refresh gaps. Separate game CPU work, frame limiting and waits for GPU or queue resources. Recheck the worst 1% of intervals and original latency before extending the midpoint allowance.
 - [ ] Evaluate Instant, Fast and Max Smooth at 2×. Compare input-to-display latency, missed presents and frame pacing at matched refresh rates. Keep latency selection independent of NPU scheduling.
 
 ## 6A. Evaluate adaptive scheduling · P1

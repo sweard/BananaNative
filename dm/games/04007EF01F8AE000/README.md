@@ -69,6 +69,7 @@ Keyboard in a window: J K U I are A B X Y, WASD the left stick, Shift + arrows t
 
 - [Window formats in NPU-generated frames on Android](../../../docs/reference/rendering.md#window-formats-in-npu-generated-frames-on-android).
 - [Frame generation's pacing fed on its own present backlog](../../../docs/reference/frame-rate.md#frame-generations-pacing-fed-on-its-own-present-backlog-android) with fixed 2× NPU interpolation during a camera pan.
+- [Uneven midpoint timing at 120 Hz](../../../docs/reference/frame-rate.md#uneven-midpoint-timing-at-120-hz-android) with FG2 at 2×. See the [device comparison](#vela-0280-phase-5-device-results) for the latency cost.
 - [The Switch 2's order inside a GOB](../../../docs/reference/nvn-objects.md#the-switch-2s-order-inside-a-gob): its native SDK 22.2.0 driver confirms the owning-device layout flag; its main initializes device flags `0x400` (offline evidence, not a gameplay retest).
 - [Scaled shared memory addresses](../../../docs/reference/shaders.md#scaled-shared-memory-addresses) and IMAD.HI adds a register pair, and IMAD.X its carry: the dark map.
 - Pending clears land before a compute dispatch: battles and scene changes blown white.
@@ -272,6 +273,42 @@ The 60 Hz request also allowed rate changes. For this comparison use the last 17
 **Dialogue.** In the prologue on R3, the text waited for input while the 3D character kept moving. Ultra Fast generated all 480 pairs across four consecutive 120-input windows immediately before capture. Advancing the dialogue changed the line and the portrait. All five presets generated all 40 adjacent midpoints. The first 11 preserved the initial subtitle mask exactly (1,041 pixels at luma ≥215 in the 287×89 region at 405,550). A faint broken line remained in the midpoint between originals 11 and 12 as the text disappeared. At most one pixel still met the threshold. The departing portrait also left fragments between originals 13 and 14. Fixed-text overlap alone misses these transition artifacts. On this clip RGB MAE was 1.707 for Fast and 1.709 for Quality, versus 1.929 for FG2 and 1.831 for Fused.
 
 **Pause and cuts.** Across the six captures and five presets, 600/600 withheld-frame pairs and 1,200/1,200 adjacent pairs ran inference. In a separate control after each pass, repeating its last original for 90 inputs (about three seconds) skipped inference and cleared flow history on 2,700/2,700 inputs. All 30 first changes resumed inference. Switching to white and then black produced 60/60 exact current-frame RGB copies with no inference. These are controlled full-screen changes. Portrait and label replacements affect only part of the image and still show artifacts.
+
+### Vela 0.28.0 Phase 5 timing replay
+
+**Offline estimate, 2026-12-16.** Replay the three [120 Hz R3 repeats](#vela-0280-cadence-follow-up) with FG2 plan B through [the timing code](../../gfx/vk_android/vka_fgtime.h). Seed the first target in each window, reconstruct the grid phase from the recorded requests and use the present call as the time of the decision. The original cap reproduced all remaining requests. With the [midpoint allowance](../../../docs/reference/frame-rate.md#uneven-midpoint-timing-at-120-hz-android), requests with less than one refresh of lead fell from 422 to 154 across 1,797 original → generated transitions, including requests outside the original two-refresh budget.
+
+Estimate each display slot from the target, the recorded earliest opportunity and FIFO spacing of at least one refresh. The control disagreed with 14 of 3,600 recorded display slots and predicted 194 long original → generated intervals against 207 observed on the device. Both sides below are estimates with `DM_VK_FG_LEAD_120=0` → `1`. Long intervals exceed 2.5 refreshes. The 1% low uses both directions. Original latency starts at the game's last queue submission.
+
+| Window | Long original → generated | 1% low (FPS) | Original p50 (ms) | Original p99 (ms) |
+|---|---:|---:|---:|---:|
+| First repeat | 63 → 33 | 40.00 → 40.02 | 43.98 → 45.83 | 49.60 → 53.59 |
+| Reverse order, first control | 42 → 14 | 35.62 → 39.18 | 44.64 → 48.33 | 49.76 → 53.69 |
+| Reverse order, second control | 89 → 33 | 35.49 → 35.49 | 43.42 → 47.53 | 49.40 → 53.50 |
+
+The middle window had five intervals over 3.5 refreshes across both directions with the old cap and one with the new cap. The other windows kept their counts of zero and one. The replay holds CPU timing and display opportunities fixed. Queue backpressure, compositor decisions and physical input latency require device measurements.
+
+### Vela 0.28.0 Phase 5 device results
+
+**120 Hz, 2026-12-16.** The same Phase 5 test APK ran Fire Emblem 1.1.1 on the SM8850 virtual display with Turnip v27.0.0-R3, FG2 2×, Auto plan B, SR/FG HVX 4/2 and automatic flow. Replay the same battle pan with the grid and pacing cap enabled. Toggle only `DM_VK_FG_LEAD_120` in two runs of four 21 s windows each, first 0/1/1/0 and then 1/0/0/1. Vulkan and the SurfaceFlinger layer agreed on the 120 Hz clock even though the virtual display advertised 60 Hz.
+
+| Pooled metric | Original cap (0) | Midpoint allowance (1) |
+|---|---:|---:|
+| Game / layer FPS | 30.003 / 59.992 | 29.999 / 60.005 |
+| Layer 1% low (FPS) | 38.183 | 38.668 |
+| Layer intervals of two refreshes | 4,483/5,041 (88.93%) | 4,926/5,034 (97.85%) |
+| Long original → generated intervals | 280/2,517 (11.12%) | 55/2,516 (2.19%) |
+| Long generated → original intervals | 18 | 19 |
+| Original submission to display p50 / p99 (ms) | 44.35 / 49.76 | 47.39 / 53.78 |
+| Mean FG / SR graph call (ms) | 11.169 / 3.436 | 11.169 / 3.431 |
+
+Pool intervals within windows only. Exclude eight boundaries between disjoint layer samples. All 10,081 Vulkan presentations had feedback and both Vulkan 1% lows matched the layer to three decimals. In complete 120-input summaries each setting generated 2,040/2,040 eligible pairs without a busy skip, error or plan rejection.
+
+The [midpoint allowance](../../../docs/reference/frame-rate.md#uneven-midpoint-timing-at-120-hz-android) reduced long gaps with an in-budget request and less than one refresh of lead from 230 to 15. Requests already past the two-refresh budget accounted for 50 → 40 long gaps. The improvement in 1% lows varied by window. All 14 four-refresh gaps (8 → 6) coincided with a long game submission interval and a late request. Present GPU work finished by the requested time in all 14. With the allowance on, these six game intervals took 43.03–51.73 ms. Trace the game submission path before attributing the remaining tail to inference. Submission-to-display latency excludes physical input.
+
+**Cross-checks.** With per-image tracing off at 120 Hz, a further pair of 21 s windows gave 59 → 28 long intervals across both directions and layer 1% lows of 34.07 → 35.62 FPS. The short system-driver run with tracing and the allowance on returned all 810 presentations at 60.02 FPS with a 27.11 FPS low. Keep Turnip R3 as the primary test driver.
+
+At 60 Hz the first pair favored the old cap (41.44 vs 36.83 FPS low) and the reverse order favored the new setting (39.00 vs 44.20). Pooled lows were 40.18 FPS for both, with 11 two-refresh intervals each. At 90 Hz the lows were 45.00 and 44.99 FPS. Replaying both switch values through the timing code gave identical targets and fractional remainders for all 4,316 decisions at 60 Hz and 2,160 at 90 Hz. The allowance is inactive at those rates.
 
 ### AV1 movies on dav1d
 

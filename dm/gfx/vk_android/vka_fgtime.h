@@ -38,8 +38,9 @@ static inline uint64_t vkft_snap(uint64_t t, uint64_t vsync, uint64_t refresh) {
 }
 // The desired time of the next image. *last: the time given to the image before (0: no chain, it starts from now); *frac: the part of a refresh carried from
 // it (ns, signed, 0 when the chain starts). period: the image's period (with frame generation at least one refresh, the caller's clamp); refresh: the panel's
-// refresh (not 0); vsync: the last actual present time (0: not known); first: the image is a game frame's first; pace_game: DM_LSFG_PACE_GAME; grid: DM_VK_FG_GRID
-static inline uint64_t vkft_next(uint64_t *last, int64_t *frac, uint64_t now, uint64_t period, uint64_t refresh, uint64_t vsync, int fg, int first, int pace_game, int grid) {
+// refresh (not 0); vsync: the last actual present time (0: not known); first: the image is a game frame's first; pace_game: DM_LSFG_PACE_GAME; grid: DM_VK_FG_GRID.
+// midpoint_lead is enabled only for the single generated image of a 2x pair.
+static inline uint64_t vkft_next(uint64_t *last, int64_t *frac, uint64_t now, uint64_t period, uint64_t refresh, uint64_t vsync, int fg, int first, int pace_game, int grid, int midpoint_lead) {
     int on_grid = fg && grid;
     uint64_t want;
     if (!*last) { want = now; *frac = 0; }
@@ -49,10 +50,15 @@ static inline uint64_t vkft_next(uint64_t *last, int64_t *frac, uint64_t now, ui
         want = *last + (uint64_t)k * refresh; *frac = x - k * r;
     } else { want = *last + period; *frac = 0; }
     if (want < now) { want = now; *frac = 0; }
-    // A game frame's first image at most one hold from now, still a refresh after the image before (vka_present.c). A time moved back starts the part of a refresh again
+    // Limit how far the first image can run ahead. At 30 -> 60 on a 120 Hz grid, rounding the cap down can take a whole slot
+    // away from the midpoint. Allow half a refresh of slack before snapping. Never push a chained target later to create lead.
     if (fg && first && *last && want > now + period && pace_game) {
-        uint64_t p = now + period > *last + refresh ? now + period : *last + refresh;
-        if (p != want) { want = p; *frac = 0; }
+        uint64_t limit = now + period;
+        if (midpoint_lead && on_grid && vsync && refresh >= 1000000000 / 121 && refresh <= 1000000000 / 119 &&
+            period >= 1000000000 / 61 && period <= 1000000000 / 59)
+            limit += refresh / 2;
+        if (limit < *last + refresh) limit = *last + refresh;
+        if (limit < want) { want = limit; *frac = 0; }
     }
     if (on_grid) {
         want = vkft_snap(want, vsync, refresh);

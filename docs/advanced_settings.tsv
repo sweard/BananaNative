@@ -649,6 +649,7 @@ DM_VK_FG_GPUTIME	developer	Diagnostics			text			both
 DM_VK_FG_GPUTIME_SPLIT	developer	Diagnostics			text			both							
 DM_VK_FG_GRID	developer	Graphics			text			both							
 DM_VK_FG_KEEP_RATE	developer	Graphics			text			both							
+DM_VK_FG_LEAD_120	developer	Graphics			text			both							
 DM_VK_FG_OWNFMT	developer	Diagnostics			text			both							
 DM_VK_FG_REFRESH_CAP	developer	Graphics			text			both							
 DM_VK_FG_TRACE	developer	Diagnostics			text			both							
