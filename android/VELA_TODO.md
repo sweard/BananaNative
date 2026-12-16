@@ -2,13 +2,13 @@
 
 Updated 2026-12-16 · SM8850 / HTP v81 · Vela v0.28.0 · Baseline commit `a2a2acb5`
 
-**Current status** — Phase 3's RIFE pan fix and automatic pause passed offscreen tests. Keep the current five frame generation (FG) models and six super-resolution (SR) models for comparison.
+**Current status** — Phase 3 and 3B passed offscreen functional checks. All five frame generation (FG) models now select their Vela v0.28.0 flow path automatically. All six super-resolution (SR) models remain available. The two fast RIFE presets need an image quality comparison on hardware.
 
-**Device testing awaits user confirmation.** This applies to every phase. Combine the outstanding phase 3 checks with the phase 2 device comparisons. The two new Ultra models remain on hold.
+**Device testing awaits user confirmation.** This applies to every phase. Combine the outstanding phase 3 and 3B checks with the phase 2 device comparisons. The two new Ultra models remain on hold.
 
 ## 1. Upgrade and restore scheduling · Complete
 
-- [x] **P0** Update the FG shaders, optical flow decoding and FSR 4 provider precision and reconstruction fixes. Preserve Android NPU optimizations.
+- [x] **P0** Update the shared SDR 2× shaders, the existing 480×270 flow decoder and FSR 4 provider precision and reconstruction fixes. Track the two additional flow paths separately in phase 3B.
 - [x] Compare Package 42 with Package 40. All 11 existing models have matching weights. Retain the four-thread compiled contexts and request two FG threads at runtime for plans B and C.
 - [x] Restore concurrent SR and FG submission, serial fallback, live plan selection and timing counters. Cover the four plans with [host tests](../dm/gfx/tests/t_vela_dispatch.cpp).
 - [x] Build the debug APK and record the offscreen baseline. All 75 standard FG cases and four FSR K2 cases passed. The high-contrast stress run passed 22 of 25 cases. Track the three failures in phase 3.
@@ -39,6 +39,33 @@ Use [XC2 NS2](../dm/games/0400E95004038001/README.md) as the primary workload an
 - [ ] Measure idle power and inference counts on the device in menus, maps and dialogue. Check slow motion, small HUD animations and transitions into and out of pauses for stale frames or pacing changes.
 - [ ] **MLFI verification.** Compare the real [`mean_dy` output](../dm/gfx/vk_android/vela/framegen.inc) for FG2 and Fused on pans and cuts. The 10/10 offline luma proxy result leaves actual NPU behavior open.
 - [ ] Check moving silhouettes, subtitles, small objects and translucent HUD elements for trails, tearing and flicker. Keep repeatable examples for regressions.
+
+## 3B. Select the optical flow path by model · Offscreen checks complete
+
+- [x] **P0** Run `edge_snap480` after the 480×270 decode for MLFI FG2, MLFI Fused and RIFE Quality. The edge pass corrected an injected displacement and preserved uniform and zero motion.
+- [x] **P0** Use `decode_rife_hires` at 224×128 for RIFE Ultra Fast and 256×160 for RIFE Fast. Pass the actual flow dimensions to the warp shader. The [selection tests](../dm/gfx/tests/t_vela_flow.cpp) cover all five models.
+- [x] **P1** Retain the original 480×270 decoder. All 150 fallback checks passed across a forced override (`DM_VELA_FLOW=0`), either shader missing, invalid shader headers, pipeline creation failure and native image allocation failure.
+- [x] **P1** Check the packaged shaders and all 11 model hashes. Standard cases passed 75/75, stress cases 100/100, direct flow checks 17/17 and idle, motion, cut and reset sequences 345/345. Host dispatch tests covered all four plans.
+- [x] **P1** Diagnose the fast RIFE presets offscreen. Keep [automatic selection](../dm/gfx/vk_android/vela/fg_flow.hpp) and the legacy fallback pending device measurements.
+- [ ] **P1** After device approval, compare Fast and Ultra Fast against `DM_VELA_FLOW=0` first. Inspect small objects, narrow strokes, occlusion and moving edges with real NPU output.
+- [ ] Compare all five presets for edge quality, latency, GPU time and power on both drivers. Keep the same model and NPU dispatch plan in each comparison.
+- [ ] **P2** Evaluate the optional `splat_flow` pass separately for multi-frame generation.
+
+### RIFE Fast and Ultra Fast · Offscreen diagnosis
+
+An independent Vulkan replay of Vela v0.28.0 (`52c97e3`) bypassed the Banana Native bridge. For each path, the flow fields and final RGBA frames matched the packaged shaders byte for byte across all 32 cases. This reproduces the difference in the upstream shaders with identical inputs.
+
+At 960×540, four shapes moved 8 px horizontally at four positions per preset. Native flow had higher local RGB mean absolute error in all 32 comparisons with a constant mask. Lower values are better on the 0–255 scale.
+
+| Decoder | Fast | Ultra Fast | Overall |
+|---|---:|---:|---:|
+| Legacy `decode_mlfi_s1` without Edge Snap | 2.1002 | 3.0165 | 2.5583 |
+| Legacy with both spatial candidate searches disabled for diagnosis | 5.0354 | 5.5719 | 5.3036 |
+| Native `decode_rife_hires` | 5.5521 | 5.7268 | 5.6394 |
+
+Over 99.98% of the error fell within four pixels of an object or occluder boundary. Disabling the legacy decoder's 2×2 corner search and wider neighbor search closed 89.1% of the gap. The 4 px midpoint displacement spans only 1.07 Fast or 0.93 Ultra Fast grid cells, below the native decoder's two-cell threshold for neighbor averaging in this horizontal test.
+
+The tests used synthetic flow and masks. With a mask derived from the known midpoint, native flow still had higher error in 31 of 32 cases. Actual gameplay quality, GPU time and power remain unverified.
 
 ## 4. Add RIFE Ultra · P1 · On hold
 

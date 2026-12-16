@@ -42,12 +42,15 @@ def stage_framegen(source, graph, target, compiler, model):
         'pack_rife': ('e6b7fd5711f9ba0e534243f29c96587c5d0441184b74e728254c460514454a56', '0:0 1:0'),
         'decode_mlfi_s1': ('a7547017fdeb2fc88f76f76a605c2461318075373ef26920ee6fa6befe4883db', '0:0 1:0'),
         'decode_rife': ('c40dc7154f48a8bc1d317f6d00662497efb5feeade930f63c15bfcbaa6a042df', ''),
+        'decode_rife_hires': ('b59427076bd21b68ce5530ad69303b052b584ccca433311954bcc924c87d94d4', ''),
+        'edge_snap480': ('69927bd32f676572c4113af353e85d217859c609bbd2fc6aadc24eea3706a5dc', ''),
         'warp_mlfi': ('ac8c3cb5088ae500292272ae6c3f6cd601b55c8d646682e99e2eb6c6020920a9', '0:1 1:0 2:1 3:1 4:0'),
     }
     digest = '860048601760ffb329f37e7cd37c3ee028cdc53fc79796beeb6aa460bb24b071'
     if model != RIFE_MODEL:
         digest = 'c5ef16bf1719abbc97d68aed1193d1693992a159cc9e95f722e98bd30a1d3b3f'
-        del shaders['pack_rife'], shaders['decode_rife']
+        # The RIFE stage is always built first and supplies the shared edge pass.
+        del shaders['pack_rife'], shaders['decode_rife'], shaders['decode_rife_hires'], shaders['edge_snap480']
         shaders.update({
             'pack_mlfi_fused': ('bc6d95de60e2cfa430304b10349b2eafd51985cdf1cef8e315b8cde4dfbe5b05', '0:0'),
             'decode_mlfi_s3': ('ef4b14eedef5dc8489a3340eebf5e72243093334af0dcde93d7c3c914e278a9a', ''),
@@ -65,7 +68,7 @@ def stage_framegen(source, graph, target, compiler, model):
                 raise ValueError(f'Unexpected Vela v0.28.0 shader: {name}')
             subprocess.run([compiler, '--target-env=vulkan1.2', '-O', src, '-o', intermediate], check=True)
             specialize = ['--set-spec-const-default-value', constants, '--freeze-spec-const', '--fold-spec-const-op-composite'] if constants else []
-            spv = target / (name + '.spv')
+            spv = (target.parent if name == 'edge_snap480' else target) / (name + '.spv')
             subprocess.run([compiler.with_name('spirv-opt'), *specialize, '-O', intermediate, '-o', spv], check=True)
             subprocess.run([compiler.with_name('spirv-val'), '--target-env', 'vulkan1.2', spv], check=True)
     shutil.copy2(graph, target / model)

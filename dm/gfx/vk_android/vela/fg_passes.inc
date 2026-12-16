@@ -5,11 +5,45 @@ struct VelaFgPasses {
     bool rife{}, fg2{};
     static constexpr auto general=VK_IMAGE_LAYOUT_GENERAL;
     static constexpr auto read=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    FgPass pack, luma_pack, analyze, flow_decode, mask_decode, warp;
+    FgFlow flow;
+    FgPass pack, luma_pack, analyze, flow_decode, edge_snap, mask_decode, warp;
     Image flows[2]{}, hud[2]{}, luma[2]{}, mask{};
     Buffer stats{}, activity{};
     unsigned slot{};
     bool has_prior{};
+
+    void init_flow(Runtime &sr,const std::filesystem::path &path) {
+        constexpr auto sample=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        constexpr auto buffer=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        constexpr auto store=VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+        const char *setting=std::getenv("DM_VELA_FLOW");
+        flow=FgFlow::select(rife,width,height,!setting || std::strcmp(setting,"0")!=0);
+        auto allocate=[&] {
+            for(auto &im:flows)
+                im=fsr4core::create_image(sr.pd,sr.dev,flow.width,flow.height,VK_FORMAT_R16G16B16A16_SFLOAT,
+                                          VK_IMAGE_USAGE_STORAGE_BIT|VK_IMAGE_USAGE_SAMPLED_BIT);
+        };
+        // Only fall back during setup, before a command buffer can reference
+        // the optional pipeline or an image with native tensor dimensions.
+        try {
+            if(flow.path==FgFlow::Native) {
+                flow_decode.group_height=8;
+                flow_decode.init(sr.dev,path/"decode_rife_hires.spv",{buffer,store,sample,sample},16);
+                allocate();
+                return;
+            }
+            if(flow.path==FgFlow::EdgeSnap)
+                edge_snap.init(sr.dev,path.parent_path()/"edge_snap480.spv",{store,sample,sample});
+        } catch(const std::exception &error) {
+            log((std::string("Vela FG: ")+flow.name()+" unavailable, using legacy flow: "+error.what()).c_str());
+            edge_snap.destroy(sr.dev);
+            flow_decode.destroy(sr.dev);
+            for(auto &im:flows) fsr4core::destroy_image(sr.dev,im);
+            flow={};
+        }
+        flow_decode.init(sr.dev,path/"decode_mlfi_s1.spv",{buffer,store,sample,sample,sample},28);
+        allocate();
+    }
 
     void init(Runtime &sr,const std::filesystem::path &path,bool use_rife,bool use_fg2,int input_w,int input_h) {
         rife=use_rife;
@@ -29,22 +63,20 @@ struct VelaFgPasses {
             pack.init(sr.dev,path/"pack_mlfi_fused.spv",{sample,sample,buffer},16);
             mask_decode.init(sr.dev,path/"decode_mlfi_s3.spv",{buffer,store},12);
         }
-        flow_decode.init(sr.dev,path/"decode_mlfi_s1.spv",{buffer,store,sample,sample,sample},28);
+        init_flow(sr,path);
         warp.init(sr.dev,path/"warp_mlfi.spv",{sample,sample,sample,sample,store,sample,sample,store},28);
         constexpr auto usage=VK_IMAGE_USAGE_STORAGE_BIT|VK_IMAGE_USAGE_SAMPLED_BIT;
-        for(auto &im:flows) im=fsr4core::create_image(sr.pd,sr.dev,480,270,VK_FORMAT_R16G16B16A16_SFLOAT,usage);
         mask=fsr4core::create_image(sr.pd,sr.dev,width,height,VK_FORMAT_R8G8B8A8_UNORM,usage);
         for(auto &im:luma) im=fsr4core::create_image(sr.pd,sr.dev,480,270,VK_FORMAT_R8_UNORM,usage);
+        // The provider maps host-visible buffers during allocation.
         stats=fsr4core::create_buffer(sr.pd,sr.dev,16,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                                       VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-        if(rife) check(vkMapMemory(sr.dev,stats.memory,0,16,0,&stats.mapped),"map RIFE cut statistics");
         activity=fsr4core::create_buffer(sr.pd,sr.dev,sizeof(FgActivity),VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                                          VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-        check(vkMapMemory(sr.dev,activity.memory,0,sizeof(FgActivity),0,&activity.mapped),"map FG activity");
     }
 
     void destroy(VkDevice device) {
-        for(auto pass : {&pack,&luma_pack,&analyze,&flow_decode,&mask_decode,&warp}) pass->destroy(device);
+        for(auto pass : {&pack,&luma_pack,&analyze,&flow_decode,&edge_snap,&mask_decode,&warp}) pass->destroy(device);
         for(auto im : {&flows[0],&flows[1],&hud[0],&hud[1],&luma[0],&luma[1],&mask})
             fsr4core::destroy_image(device,*im);
         fsr4core::destroy_buffer(device,stats);
@@ -112,11 +144,19 @@ struct VelaFgPasses {
                 const Runtime::Shared &flow_words,const Runtime::Shared &mask_words) {
         const auto color=VK_IMAGE_ASPECT_COLOR_BIT;
         sr.image_barrier(cb,flows[slot].image,color,VK_IMAGE_LAYOUT_UNDEFINED,general);
-        const struct { int out_w,out_h,hdr,w,h,prior; float t; } params{
-            int(cur.width),int(cur.height),0,rife ? width : (fg2 ? 160 : 240),rife ? height : (fg2 ? 90 : 135),int(has_prior),0.5f};
-        flow_decode.record(cb,480,270,{FgResource::storage(flow_words),FgResource::store(flows[slot]),
-            FgResource::sample(luma[index^1],sampler),FgResource::sample(luma[index],sampler),
-            FgResource::sample(has_prior ? flows[slot^1] : cur,sampler)},&params,sizeof(params));
+        const auto prev_luma=FgResource::sample(luma[index^1],sampler);
+        const auto cur_luma=FgResource::sample(luma[index],sampler);
+        const auto field=FgResource::store(flows[slot]);
+        if(flow.path==FgFlow::Native) {
+            const struct { int w,h; float inv_w,inv_h; } params{width,height,1.f/width,1.f/height};
+            flow_decode.record(cb,flow.width,flow.height,{FgResource::storage(flow_words),field,prev_luma,cur_luma},
+                               &params,sizeof(params));
+        } else {
+            const struct { int out_w,out_h,hdr,w,h,prior; float t; } params{
+                int(cur.width),int(cur.height),0,rife ? width : (fg2 ? 160 : 240),rife ? height : (fg2 ? 90 : 135),int(has_prior),0.5f};
+            flow_decode.record(cb,flow.width,flow.height,{FgResource::storage(flow_words),field,prev_luma,cur_luma,
+                FgResource::sample(has_prior ? flows[slot^1] : cur,sampler)},&params,sizeof(params));
+        }
         if(rife) {
             const struct { int w,h,u8; float k; } weights{width,height,1,1.733f};
             mask_decode.record(cb,width/4,height,{FgResource::storage(mask_words),FgResource::store(mask),
@@ -125,6 +165,14 @@ struct VelaFgPasses {
             sr.image_barrier(cb,mask.image,color,VK_IMAGE_LAYOUT_UNDEFINED,general);
             const int pc[]{width,height,int(fg2)};
             mask_decode.record(cb,fg2 ? width/4 : width/2,height,{FgResource::storage(mask_words),FgResource::store(mask)},pc,sizeof(pc));
+        }
+        if(flow.path==FgFlow::EdgeSnap) {
+            // Edge Snap reads and modifies the decoded field in place.
+            VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER,nullptr,VK_ACCESS_SHADER_WRITE_BIT,
+                                    VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_SHADER_WRITE_BIT};
+            vkCmdPipelineBarrier(cb,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                                 0,1,&barrier,0,nullptr,0,nullptr);
+            edge_snap.record(cb,flow.width,flow.height,{field,prev_luma,cur_luma});
         }
         sr.image_barrier(cb,flows[slot].image,color,general,read);
         sr.image_barrier(cb,mask.image,color,general,read);
@@ -145,7 +193,7 @@ struct VelaFgPasses {
         // Vela's SDR 2x specialization uses HUD history and the mask inferred at native t=0.5.
         constexpr int hud_update=8|16, unbiased=64, rife_native_t=128|256, reset_hud=32;
         const struct { int w,h,swap,flags; float t; int mv_w,mv_h; } pc{
-            int(out.width),int(out.height),0,hud_update | ((fg2 || rife) ? unbiased : 0) | (rife ? rife_native_t : 0) | int(cut) | (has_prior ? 0 : reset_hud),0.5f,480,270};
+            int(out.width),int(out.height),0,hud_update | ((fg2 || rife) ? unbiased : 0) | (rife ? rife_native_t : 0) | int(cut) | (has_prior ? 0 : reset_hud),0.5f,flow.width,flow.height};
         warp.record(cb,out.width,out.height,{FgResource::sample(prev,sampler),FgResource::sample(cur,sampler),
             FgResource::sample(cut ? cur : flows[slot],sampler),FgResource::sample(cut ? cur : mask,sampler),
             FgResource::store(out),FgResource::sample(cur,sampler),FgResource::sample(hud[slot^1],sampler),

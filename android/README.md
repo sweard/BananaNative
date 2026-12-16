@@ -157,6 +157,16 @@ All five presets compare RGB on a 480×270 grid during input packing. RIFE also 
 
 For a suspected RIFE cut, the bridge checks whether one horizontal shift of up to 5% of the picture width aligns the two frames across most of 16 scanlines. A strong match allows interpolation through a pan. A confirmed cut still repeats the current frame. MLFI retains its own `mean_dy` cut decision.
 
+The Vela bridge selects optical flow separately from NPU scheduling. The initialization log reports the active flow path and dimensions.
+
+| FG preset | Flow path | Field size |
+|---|---|---|
+| MLFI FG2, MLFI Fused, RIFE Quality | `decode_mlfi_s1` followed by `edge_snap480` | 480×270 |
+| RIFE Ultra Fast | `decode_rife_hires` | 224×128 |
+| RIFE Fast | `decode_rife_hires` | 256×160 |
+
+If the optional shader or its pipeline cannot be loaded, the affected preset falls back to the original 480×270 decoder without Edge Snap. For a controlled comparison, set `DM_VELA_FLOW=0` before launch to force that path. Clear the override or use `1` to restore automatic selection. The 480×270 luma images and model-specific masks retain their original dimensions.
+
 ## The launcher
 
 - **Icon and background**: the icon is an original banana drawn as vector paths with a small happy face (`res/drawable/ic_banana_happy.xml`, the face of Home's header; the plain banana is `ic_banana.xml`; no game art), an adaptive icon (`mipmap-anydpi-v26/ic_launcher` and `ic_launcher_round`: green background, the happy banana in front, inside the safe zone, and its silhouette with the face cut out for themed icons, `ic_banana_happy_mono.xml`; `drawable/ic_launcher` is the legacy one). The test app's icon has a red-orange "T" dot at the lower right, the play app's has none: `build.gradle` adds `src/variant-test/res` or, with `-PnxPlay=true`, `src/variant-play/res`, which hold `ic_launcher_badge*.xml`. Behind the main screen, `BananaBackgroundView` tiles the same banana faintly in a tilted diagonal grid that drifts slowly and wraps seamlessly; it animates (Choreographer, at most about 60 redraws a second) only while the main screen is resumed, so never while a game runs, and stays still when the system's animations are off (animator duration scale 0). A tap on a banana where the page shows nothing (no card, row or button) pops it (`BananaGrid` finds it by undoing the grid's tilt and drift; it bursts into flecks, stays away 5 s and grows back; a light haptic tick; the count is `Prefs.bananasPopped`, shown as **Bananas Popped** in Settings › About).

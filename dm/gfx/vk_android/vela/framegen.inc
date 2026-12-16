@@ -1,5 +1,6 @@
 // Android HTP v81 interpolation. Both model families use the present thread's window history.
 #include "fg_activity.hpp"
+#include "fg_flow.hpp"
 namespace {
 
 constexpr VkFormat fg_format=VK_FORMAT_R8G8B8A8_UNORM;
@@ -43,6 +44,7 @@ struct FgPass {
             1,&descriptors,constants ? 1u : 0u,constants ? &range : nullptr};
         check(vkCreatePipelineLayout(device,&info,nullptr,&layout),"FG pipeline layout");
         const auto spv=fsr4core::read_spirv(path);
+        if(spv.size()<5 || spv[0]!=0x07230203u) throw std::runtime_error("invalid FG SPIR-V header");
         VkShaderModuleCreateInfo shader{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,nullptr,0,
             spv.size()*sizeof(uint32_t),spv.data()};
         VkShaderModule module{};
@@ -60,6 +62,7 @@ struct FgPass {
         vkDestroyPipeline(device,pipeline,nullptr);
         vkDestroyPipelineLayout(device,layout,nullptr);
         vkDestroyDescriptorSetLayout(device,descriptors,nullptr);
+        *this={};
     }
 
     void record(VkCommandBuffer cb,uint32_t width,uint32_t height,
@@ -276,7 +279,8 @@ struct Framegen {
         VkFenceCreateInfo fence_info{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
         check(vkCreateFence(sr.dev,&fence_info,nullptr,&fence),"FG fence");
         log((std::string("Vela HTP v81: loaded ") + (modern ? spec.label : "MLFI") + " " + std::to_string(input_width) +
-             "x" + std::to_string(input_height)).c_str());
+             "x" + std::to_string(input_height) + " flow=" + passes.flow.name() + " " +
+             std::to_string(passes.flow.width) + "x" + std::to_string(passes.flow.height)).c_str());
     }
 
     void ownership(const Runtime::Shared &tensor,VkAccessFlags access,bool enter) {

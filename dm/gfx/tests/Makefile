@@ -61,6 +61,8 @@ t_vela_dispatch: t_vela_dispatch.cpp ../vk_android/vela/htp_dispatch.hpp ../vk_a
 	$(CXX) -std=c++20 -O1 -g -Wall -pthread -o $@ $<
 t_vela_activity: t_vela_activity.cpp ../vk_android/vela/fg_activity.hpp
 	$(CXX) -std=c++20 -O1 -g -Wall -o $@ $<
+t_vela_flow: t_vela_flow.cpp ../vk_android/vela/fg_flow.hpp
+	$(CXX) -std=c++20 -O1 -g -Wall -o $@ $<
 t_dirty_slots: t_dirty_slots.c ../nvn/nvn_dirty.c ../../host/crash.c ../nvn/nvn_dirty.h $(GAME_H)
 	clang $(CFLAGS) -o $@ t_dirty_slots.c ../../host/crash.c ../nvn/nvn_dirty.c
 t_dirty_race: t_dirty_race.c ../nvn/nvn_dirty.c ../../host/crash.c ../nvn/nvn_dirty.h $(GAME_H)
