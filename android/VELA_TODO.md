@@ -2,11 +2,11 @@
 
 Updated 2026-12-16 · SM8850 / HTP v81 · Vela v0.28.0 · Baseline commit `a2a2acb5`
 
-**Current status** — [Phase 3D device results](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-3d-device-results) confirm the 3C cut fix, automatic scheduling and fast RIFE decoder choice. The [cadence follow-up](../dm/games/04007EF01F8AE000/README.md#vela-0280-cadence-follow-up) links most long 120 Hz intervals to a short lead between the present call and the requested time. Keep both pacing defaults. All five frame generation (FG) and six super-resolution (SR) graphs are unchanged.
+**Current status** — [Phase 3E](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-3e-image-quality) found stable fixed text and visible artifacts when labels, portraits or selection corners move or disappear. Model rankings varied by scene. Keep the [verified scheduling and decoder choices](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-3d-device-results) and [both pacing defaults](../dm/games/04007EF01F8AE000/README.md#vela-0280-cadence-follow-up). All five frame generation (FG) and six super-resolution (SR) graphs are unchanged.
 
 **Next run** — Use Turnip v27.0.0-R3 as the primary driver on a virtual display with Fire Emblem Fortune's Weave. Keep Mainline v32 for comparison with 3B and the system driver for short compatibility checks. Keep the current five presets, 2× interpolation, Auto dispatch and serial fallback. Leave both new Ultra models on hold.
 
-**Order** — Start 3E (quality) with fixed HUD labels and check the remaining 3C settings behavior during the same session. Follow with 3F (sustained performance and energy). Use those results for 5 (response modes) and 6A (scheduling). Defer low-motion policies, higher multipliers and system-driver tuning.
+**Order** — Start 3F by validating the power source and confirming the live battlefield visually before each run. Use the sustained measurements for 5 (response modes) and 6A (scheduling). Defer low-motion policies, higher multipliers and system-driver tuning.
 
 ## 1. Upgrade and restore scheduling · Complete
 
@@ -32,7 +32,7 @@ Use the same Fire Emblem battle save and follow the [device test guide](TESTING.
 - [x] Compare game and output FPS, presentation 1% lows, SR and FG queue and inference times, generated/eligible pairs, busy skips, cuts, errors, overlaps and rejections. Use 120-input summaries and separate per-frame diagnostics.
 Track matched long runs and power in 3F. Track timing distributions in 3D.
 
-## 3. Improve motion and idle behavior · Device follow-up in 3C
+## 3. Improve motion and idle behavior · Complete
 
 - [x] **RIFE false cuts.** The 960×540 high-contrast 8 px pan triggered the high-difference test on Quality, Fast and Ultra Fast. Check for [consistent horizontal motion](../dm/gfx/vk_android/vela/fg_activity.hpp) before confirming a cut. The [regression test](../dm/gfx/tests/t_vela_activity.cpp) covers both directions. The original offscreen stress run improved from 22/25 to 25/25. Standard cases passed 75/75 and genuine cut copies passed 9/9.
 - [x] **P1 static scenes.** Skip FG inference and synthesis on still pairs across all five presets. Offscreen sequences passed 345/345 checks at three sizes with simulated QNN calls. All 180 idle pairs avoided inference. Slow pans and HUD changes woke FG immediately.
@@ -73,7 +73,7 @@ The tests used synthetic flow and masks. With a mask derived from the known midp
 - [x] **P1** Use Vela v0.28.0's 480×270 `decode_mlfi_s1` for Fast and Ultra Fast by default. Keep Edge Snap for the other three models. In [flow selection](../dm/gfx/vk_android/vela/fg_flow.hpp), `Legacy` refers to this 480×270 path. Every mode uses the updated `warp_mlfi`. Set `DM_VELA_FLOW=2` for upstream routing or `0` for the 480×270 path alone.
 - [x] **P0** Repeat the 24 MLFI hard cuts across both 3B drivers and paths. Check current-frame copies without FG inference, the 56 MLFI pans, history invalidation and immediate recovery. Recheck RIFE, stills and small HUD changes.
 - [x] Switch between Fused, FG2 and RIFE during play under Auto. Verify host overrides, serial fallback on injected rejection and recovery. Compare the fast RIFE presets with upstream using matched inputs.
-- [ ] Verify per-game inheritance and manual overrides through the launcher's settings UI.
+- [x] Verify the launcher UI. With global A, a game with its own FG preset and no dispatch key inherited A. Baseline, C and B wrote only the game dispatch key. After changing global A to C and restarting, the game still showed B. Explicit Auto stored −1. Using the settings defaults removed the game override and the dialog showed C. The original preferences were restored byte for byte.
 
 ## 3D. Measure presentation cadence on Turnip · Short-run diagnosis complete
 
@@ -85,16 +85,18 @@ The tests used synthetic flow and masks. With a mask derived from the known midp
 - [x] Use [`--cadence-30-to-60`](README.md#frame-presentation-diagnostics) to count long game intervals, requests beyond the expected slot and late display after an in-budget request. Check calibrated GPU end times for each group.
 - [x] Compare the two controls separately in longer windows at measured 60, 90 and 120 Hz. Cross-check Vulkan against SurfaceFlinger, exclude clock transitions and allow the expected 1/2-refresh alternation at 90 Hz. Starting temperatures were similar in the controlled repeats. Keep temperature matching in 3F.
 
-## 3E. Compare quality across scenes · P1
+## 3E. Compare quality across scenes · Device comparison complete
 
 - [x] Compare all three flow settings on withheld frames and edge masks for the battle map and battle information view.
-- [ ] Measure fixed HUD text stability over consecutive frames separately from full-frame and edge error. Review targeting brackets, occlusion, moving portraits, translucent HUD and subtitles against uncompressed originals. Check resumption after long dialogue holds.
-- [ ] Compare FG2 with Fused and Fast with Quality. Include reversals, pans and cuts. Keep the current defaults until visual inspection and timing support a change.
+- [x] [Measure fixed HUD text](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-3e-image-quality) over consecutive frames separately from full-frame and edge error. Inspect targeting brackets, occlusion, moving portraits and translucent HUD against uncompressed originals. Distinguish the rewind timeline from the live battlefield.
+- [x] Check subtitles and resumption after a long dialogue hold. Distinguish animated waiting scenes from exact repeats.
+- [x] Compare FG2 with Fused and Fast with Quality. Include reversals, pans and cuts. Keep the current defaults until visual inspection and timing support a change.
+- [ ] **P2 follow-up** Isolate local transitions in a repeatable test. Measure disappearing text and portrait fragments below the bright-text threshold, and distinguish trailing corners already in the source from defects introduced by FG.
 
 ## 3F. Measure sustained performance and energy · P1
 
-- [ ] Match refresh, starting temperature, brightness, save and camera motion. Compare Fused A with serial 4/4, then FG2 and Ultra Fast A/B. Measure frame intervals, queue delays, power, energy per displayed frame and thermal throttling over repeated long runs.
 - [ ] Check a reliable power source before drawing energy conclusions. USB net current and zero-valued rail samples are unusable. Compare true stills, animated menus and play separately.
+- [ ] Verify the minimap and bottom-right battle controls before measuring. Exclude the rewind timeline from battlefield windows. Match refresh, starting temperature, brightness, save and camera motion. Compare Fused A with serial 4/4, then FG2 and Ultra Fast A/B. Measure frame intervals, queue delays, power, energy per displayed frame and thermal throttling over repeated long runs.
 
 ## 4. Add RIFE Ultra · P1 · On hold
 
