@@ -1,0 +1,53 @@
+docs/reference/frame-rate.md
+  s_c52d969b048e3f::t_bbb10fe91a7109 581,587-591
+  s_c52d969b048e3f::t_452dadd165d965 592
+  s_832dd79f78a59a::t_0c57ad129a4fe8 593
+dm/gfx/vk_android/vka_fgtime.h
+  s_c52d969b048e3f::t_1023ef2749b347 41-43,53-54,56-61
+docs/agents/symptoms.md
+  s_832dd79f78a59a::t_4c8779c836a8b8 738
+dm/host/tests/t_android_fgtime.c
+  s_832dd79f78a59a::t_42e2ea9adcdaa3 49,148,173,181,185,192,195
+  s_c52d969b048e3f::t_a55110bffdd211 63-105,112
+dm/games/04007EF01F8AE000/README.md
+  s_c52d969b048e3f::t_bbb10fe91a7109 277-278,280-289
+  s_832dd79f78a59a::t_035a57dd06e25e 279
+  s_c52d969b048e3f::t_452dadd165d965 72,290-307
+  s_c52d969b048e3f::t_5371b924631803 309-312
+  s_c52d969b048e3f::t_4e22917992bbde 308
+android/README.md
+  s_c52d969b048e3f::t_8b9ddfe5c31738 172-173
+docs/advanced_settings.tsv
+  s_832dd79f78a59a::t_b3593981f971b8 652
+android/VELA_TODO.md
+  s_c52d969b048e3f::t_bcb970c57840a3 5,9,115-116
+  s_c52d969b048e3f::t_8b9ddfe5c31738 109,114
+dm/gfx/vk_android/vka_present.c
+  s_c52d969b048e3f::t_a429308cd1e143 940,1112,1122,1188,1192
+docs/env_switches.tsv
+  s_832dd79f78a59a::t_b3593981f971b8 214,650
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "966fb4c14126d2fa4b8f9d51b2238c4f2c4f8f39",
+  "prompts": {},
+  "sessions": {
+    "s_832dd79f78a59a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a27ca1-0090-7711-be19-f55b058ec423",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_c52d969b048e3f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27ca1-0090-7711-be19-f55b058ec423",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
