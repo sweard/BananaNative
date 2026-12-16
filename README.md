@@ -1,29 +1,40 @@
 # Banana Native NPU
 
-**[Download Banana Native NPU for Snapdragon 8 Elite Gen 5 (8e5)](https://github.com/sweard/BananaNative/releases/download/npu-8e5-46ee6b3a/banana-native-npu-46ee6b3a-8e5.apk)** · [Release notes and SHA-256](https://github.com/sweard/BananaNative/releases/tag/npu-8e5-46ee6b3a)
+This fork adds FSR 4 upscaling and 2× frame generation on Snapdragon 8 Elite Gen 5 phones (SM8850, HTP v81). The current `android` branch uses [Vela v0.28.0](https://github.com/zrprod9-cmyk/vela/tree/v0.28.0) and **MLFI FG2** as its only NPU frame generation model.
 
-**New in `46ee6b3a`** · *Fire Emblem Fortune's Weave* 1.1.1 can [reuse its prepared code](docs/reference/packing.md#unrelated-games-rewrite-their-code-after-a-monolith-frame-rate-update) when the Monolith frame rate detector changes. This includes the 4:3 and 21:9 variants.
+**[Download the earlier 8e5 preview (46ee6b3a)](https://github.com/sweard/BananaNative/releases/download/npu-8e5-46ee6b3a/banana-native-npu-46ee6b3a-8e5.apk)** · [Release notes and SHA-256](https://github.com/sweard/BananaNative/releases/tag/npu-8e5-46ee6b3a)
 
-This fork adapts Vela’s FSR 4 upscaling and 2× NPU frame generation for Banana Native on Snapdragon 8 Elite Gen 5 Android phones (SM8850, HTP v81). [Vela on GitHub](https://github.com/zrprod9-cmyk/vela) · [Banana Native upstream on Forgejo](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative)
+The linked APK predates the FG2-only build. For the changes below, follow the [Android build instructions](android/README.md#local-vela-npu-build-for-sm8850). The test app appears as **Banana Native NPU** (`dev.nxnative.android`) and can coexist with the [upstream release](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative).
+
+## NPU features
+
+| Setting | What to choose |
+|---|---|
+| Game upscaler | **FSR 4 (NPU)** on games with `dlss_standin 1`. The six upscaling graphs and five quality presets are unchanged. |
+| Frame generation | **MLFI FG2** generates one intermediate frame per eligible pair. Previous MLFI Fused and RIFE selections now use FG2. Off, Native FG and LSFG keep their settings. |
+| NPU scheduling | Start with **Auto**. Plan B allows concurrent submission with 4 HVX threads for upscaling and 2 for frame generation. |
+
+Auto selects plan B and keeps it as load and temperature change. The runtime can fall back to serial execution if the device rejects concurrent dispatch. The [scheduling table](android/README.md#local-vela-npu-build-for-sm8850) describes the four manual plans and their fallback behavior.
+
+FG2 pauses inference on still frames, resumes when the picture changes and checks for horizontal pans before treating a large change as a scene cut. It uses Edge Snap to refine motion boundaries. *Fire Emblem Fortune's Weave* has been tested with FG2. Other NVN profiles offer it experimentally unless they set `vela_fg 0`.
+
+### What we tested
+
+- **On device, before removing the other models.** In *Fire Emblem Fortune's Weave* 1.1.1 on the OPPO X9U with Turnip v27.0.0-R3, FG2 displayed about 60 FPS from 30 game FPS. At 120 Hz, [pacing changes](dm/games/04007EF01F8AE000/README.md#vela-0280-phase-5-device-results) raised the share of frames displayed exactly two refreshes apart from 88.9% to 97.9%. Median submission-to-display latency for original frames rose by 3 ms. [Follow-up tests](dm/games/04007EF01F8AE000/README.md#vela-0280-phase-5b-device-results) still showed variable 1% lows.
+- **FG2-only build.** All 390 [offscreen checks](android/VELA_TODO.md#5-improve-120-hz-pacing-and-evaluate-latency-modes--p1) passed with simulated NPU execution. Device verification of the reduced package and upgrades from earlier settings is pending.
+
+### Earlier preview highlights
+
+The `46ee6b3a` preview lets *Fire Emblem Fortune's Weave* 1.1.1 [reuse its prepared code](docs/reference/packing.md#unrelated-games-rewrite-their-code-after-a-monolith-frame-rate-update) when the Monolith frame rate detector changes, including the 4:3 and 21:9 variants. Its Vulkan shader library version was `f26831b9b5fe`. The [earlier NPU and LSFG comparison](dm/games/04007EF01F8AE000/README.md#local-android-npu-test) covers frame colors and performance with Turnip v32.
 
 ### Xenoblade Chronicles 2 – Nintendo Switch 2 Edition
 
-The APK includes experimental support for **version 3.0.1** of the main game and *Torna – The Golden Country*.
+The NPU preview includes experimental support for **version 3.0.1** of the main game and *Torna – The Golden Country*.
 
 - **Frame rate and resolution.** The game defaults to 30 FPS to reduce heat and advances two engine ticks per frame. Phone optimized fits the 16:9 picture to the display. Handheld uses a 1920×1080 output buffer. Docked keeps the original settings.
 - **Upscaling.** GSR 2 can output [1080p directly in Handheld or 1440p on a compatible phone display](dm/games/0400E95004038001/README.md#gsr-2-output-on-the-test-phone). Phone optimized also offers [1080p + SGSR 1](dm/games/0400E95004038001/README.md#optional-1080p--sgsr-1) with FSR 4 (NPU) or GSR 2.
 - **Rendering fixes.** The [Torna opening](dm/games/0400E95004038001/README.md#torna-expansion-opening-picture-resolved) now shows the map behind the title. The [field lighting fix](dm/games/0400E95004038001/README.md#field-lighting-after-loading-a-save) removes dark patches on the road and cliff after loading a save. Both fixes were tested on Turnip.
 - **Vulkan memory.** An opt-in setting released 543 MiB of replaced render targets in a [field test on the OPPO X9U](dm/games/0400E95004038001/README.md#main-story-field-after-loading-a-save). Fast travel, later battles and longer sessions still need testing.
-
-### NPU features
-
-- **FSR 4 NPU upscaling.** Games with `dlss_standin 1` in their profile offer **FSR 4 (NPU)** in the upscaler menu. It uses the same output resolutions and five quality presets as FSR 3.1, from Native to Ultra performance.
-- **NPU 2× frame generation.** In builds from this checkout, choose **MLFI FG2** to generate an intermediate frame at the selected output resolution. Native FG and LSFG keep their own settings. *Fire Emblem Fortune's Weave* is marked as tested (`vela_fg 1`). Other profiles with NVN shaders offer it as experimental unless they set `vela_fg 0`.
-- **Frame colors and pacing.** NPU interpolation reads the game's window pixel format, fixing the purple noise that appeared on alternating frames in *Fortune's Weave*. On the OPPO X9U with Turnip v32 and FSR 4 at 1280×720, both NPU 2× and LSFG 2× delivered about 30 game frames and 60 displayed frames per second across three fixed-orientation camera pans per mode. [Test results](dm/games/04007EF01F8AE000/README.md#local-android-npu-test)
-- **Shader translation.** The fork updates the bundled translator and Vulkan shader library version (`f26831b9b5fe`). All 16,888 shaders in the tested *Fortune's Weave* 1.1.1 pack were retranslated and all 16,895 generated Vulkan modules passed validation.
-- **Android app identity.** The test app appears as **Banana Native NPU** in the launcher and in-game build tag, with an **NPU** badge on its icon. Its package ID, `dev.nxnative.android`, lets it install alongside the upstream release.
-
-To build the NPU variant, prepare the Vela runtime and model assets with the staging script, then pass its output directory to Gradle as `-PnxVelaStage=<directory>`. [Build script](scripts/build_vela_android.py)
 
 ---
 

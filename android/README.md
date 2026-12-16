@@ -138,9 +138,11 @@ vela-npu-compile --wpack fsr4.wpack --graph "$graph" --out "$graph.bin" \
 
 Pass the directory containing the six SR binaries to `--models` and the 192×112 `mlfi_fg2_192_s160_3lvl_u8.bin` to `--mlfi-graph`. The staging script checks all seven graph digests. Use a fresh `--out` directory when upgrading from a multi-model stage. Gradle checks the FG2 asset list before packaging. The `pack_mlfi_fused` shader packs both input frames for FG2.
 
+For a local debug build, pass the [staging script](../scripts/build_vela_android.py) output to Gradle as `-PnxVelaStage=<directory>` alongside `-PnxPackStage=<packer stage>`. Use `assembleDebug` with the default LSFG support enabled so the launcher offers FG2 on compatible devices.
+
 [NPU Package 42](https://github.com/zrprod9-cmyk/vela/releases/tag/v0.28.0) has a byte-identical `fsr4.wpack`. The FG2 weights, quantization parameters and operations also match Package 40. The SM8850 build keeps the existing four-thread binaries. When compiling FG2 from Package 42, pass `--hvx-threads 4` to preserve that setting.
 
-Select **MLFI FG2** under **Frame generation** in the defaults, game settings or in-game panel. Previous Vela selections use FG2 automatically. Off, Native FG, LSFG and the game's own settings retain their previous behavior. **Auto** uses plan B. Manual plans still apply and a game inherits the global plan until it has its own selection. The live switch is `DM_VELA_DISPATCH`.
+Select **MLFI FG2** under **Frame generation** in the defaults, game settings or in-game panel. Previous Vela selections use FG2 automatically. Off, Native FG, LSFG and the game's own settings retain their previous behavior. **Auto** selects plan B for FG2. It does not monitor frame times or temperature to switch plans. Adaptive scheduling is [planned for evaluation](VELA_TODO.md#6a-evaluate-adaptive-scheduling--p1). Manual plans still apply and a game inherits the global plan until it has its own selection. The live switch is `DM_VELA_DISPATCH`.
 
 | Value | Plan | Host scheduling | HVX threads (SR / FG) |
 |---|---|---|---|
