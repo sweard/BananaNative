@@ -1,0 +1,55 @@
+dm/gfx/vk_android/vela/fg_passes.inc
+  s_c52d969b048e3f::t_ef81f66a7f13c7 8,42-54,117,120,128-138
+scripts/build_vela_android.py
+  s_c52d969b048e3f::t_ef81f66a7f13c7 49-52,83
+android/README.md
+  s_c52d969b048e3f::t_4ae7cddc892cfd 170-175
+docs/reference/frame-rate.md
+  s_c52d969b048e3f::t_4ae7cddc892cfd 608-614
+docs/advanced_settings.tsv
+  s_c52d969b048e3f::t_4698adfcae38ce 586-587
+dm/games/04007EF01F8AE000/README.md
+  s_c52d969b048e3f::t_e331cec3cb24f0 77,645-658
+  s_c52d969b048e3f::t_4ae7cddc892cfd 643-644
+  s_c52d969b048e3f::t_6012ccf109ced4 659
+docs/agents/symptoms.md
+  s_c52d969b048e3f::t_f4aad783a2e305 741
+dm/gfx/vk_android/vela/framegen.inc
+  s_c52d969b048e3f::t_ef81f66a7f13c7 334,411
+dm/gfx/vk_android/vela/fg_activity.hpp
+  s_c52d969b048e3f::t_a3d4d887323dde 13,21
+  s_c52d969b048e3f::t_8061ada39a8fb3 17-20
+  s_c52d969b048e3f::t_ef81f66a7f13c7 92-110
+  s_c52d969b048e3f::t_0eaba718387aee 4,12,15-16,22-24,71-91
+  s_c52d969b048e3f::t_bd2801837399f7 14
+  s_c52d969b048e3f::t_49bb0445dfa3cd 111
+dm/gfx/tests/t_vela_activity.cpp
+  s_c52d969b048e3f::t_8061ada39a8fb3 51
+  s_c52d969b048e3f::t_b1b85f8c1cf453 1,4,18-50,52-63,65
+android/app/build.gradle
+  s_c52d969b048e3f::t_ef81f66a7f13c7 59
+android/VELA_TODO.md
+  s_c52d969b048e3f::t_4ae7cddc892cfd 136,155-156,160,162
+  s_c52d969b048e3f::t_e331cec3cb24f0 5,7,9,153,157-158
+docs/env_switches.tsv
+  s_c52d969b048e3f::t_a2fd3855ba4566 585
+dm/gfx/vk_android/vela/fg_activity.comp
+  s_c52d969b048e3f::t_a3d4d887323dde 17-18,32-40,47,91-107,116,122-123
+  s_c52d969b048e3f::t_d29d4fa9dc8f98 11-16,19,21,26-31,41,46,48,57-59,79-90,108-115,117-121,124-126
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5c1feb687893be8e5b72f5ef1dd940f5140c479d",
+  "prompts": {},
+  "sessions": {
+    "s_c52d969b048e3f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27ca1-0090-7711-be19-f55b058ec423",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
