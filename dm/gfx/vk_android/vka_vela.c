@@ -14,7 +14,8 @@ static void load_vela(void) {
     if (!lib) { VRED("Vela bridge: %s", dlerror()); return; }
     __typeof__(vela_init) *init = dlsym(lib, "vela_init");
     vka_vela_api found = {dlsym(lib, "vela_upscale"), dlsym(lib, "vela_interpolate_dispatch"),
-                          dlsym(lib, "vela_upscale_timed"), dlsym(lib, "vela_interpolate_scheduled")};  // optional on older stages
+                          dlsym(lib, "vela_upscale_timed"), dlsym(lib, "vela_interpolate_scheduled"),
+                          dlsym(lib, "vela_extrapolate")};  // optional on older stages
     if (!init || !found.upscale || !found.interpolate_dispatch ||
         !init(V.inst, V.pd, V.dev, V.qf, vk.vkGetInstanceProcAddr, vk.vkGetDeviceProcAddr, root)) {
         VRED("Vela HTP backend unavailable"); return;

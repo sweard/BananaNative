@@ -294,7 +294,7 @@ struct Framegen {
     }
 
     void record(const VelaFgInput &frame,VkFormat copy_format,VelaFgSubmit submit,VelaFgOutput &out,
-                HtpDispatch::Frame &status,HtpDispatch::Sample &timing) {
+                HtpDispatch::Frame &status,HtpDispatch::Sample &timing,bool extrapolate) {
         const auto start=Clock::now();
         const uint32_t fg_width=frame.target.width, fg_height=frame.target.height;
         if(history[0].width!=fg_width || history[0].height!=fg_height) {
@@ -348,6 +348,9 @@ struct Framegen {
             if(!status.ran) { passes.has_prior=false; out.busy=1; return; }
         }
         status.cut=cut;
+        // The original is already queued. Never project across a cut or
+        // enqueue another copy of the original in a predicted slot.
+        if(extrapolate && cut) { passes.has_prior=false; return; }
 
         begin();
         transition(midpoint,last_midpoint==midpoint.image ? general : VK_IMAGE_LAYOUT_UNDEFINED,general);
@@ -358,7 +361,7 @@ struct Framegen {
             ownership(flow_words,VK_ACCESS_SHADER_READ_BIT,false);
             ownership(weights_words,VK_ACCESS_SHADER_READ_BIT,false);
         }
-        passes.synthesize(sr,cb,previous,current,sampler,midpoint,cut);
+        passes.synthesize(sr,cb,previous,current,sampler,midpoint,cut,extrapolate);
         transition(midpoint,general,general);
         send(submit);
         last_midpoint=midpoint.image;
@@ -369,8 +372,7 @@ struct Framegen {
 
 } // namespace
 
-extern "C" __attribute__((visibility("default")))
-int vela_interpolate_scheduled(int selected,const VelaFgInput *input,VkFormat copy_format,VelaFgSubmit submit,
+static int interpolate(bool extrapolate,int selected,const VelaFgInput *input,VkFormat copy_format,VelaFgSubmit submit,
                                VelaFgOutput *output,VelaDispatchStats *stats,VelaSchedule *schedule) {
     static Framegen *fg{};  // Lifetime of the game; replaced only on its present thread.
     Runtime *active=runtime.load();
@@ -401,7 +403,9 @@ int vela_interpolate_scheduled(int selected,const VelaFgInput *input,VkFormat co
             active->htp.select(plan,fg->configured);
             fg->previous_ticket=0;
         }
-        fg->record(*input,copy_format,submit,*output,status,timing);
+        if(extrapolate && !fg->passes.init_predict(*active,active->capture_root/"fg/mlfi"))
+            return VELA_FG_NO_PREDICTION;
+        fg->record(*input,copy_format,submit,*output,status,timing,extrapolate);
         ok=true;
     } catch(const std::exception &error) {
         log(error.what());
@@ -409,6 +413,18 @@ int vela_interpolate_scheduled(int selected,const VelaFgInput *input,VkFormat co
     *stats=active->htp.finish(status,ok,output->busy,output->pack_ms,timing);
     output->htp_overlaps=stats->overlaps;
     return ok && status.idle ? VELA_FG_IDLE : int(ok);
+}
+
+extern "C" __attribute__((visibility("default")))
+int vela_extrapolate(int selected,const VelaFgInput *input,VkFormat format,VelaFgSubmit submit,
+                     VelaFgOutput *out,VelaDispatchStats *stats,VelaSchedule *schedule) {
+    return interpolate(true,selected,input,format,submit,out,stats,schedule);
+}
+
+extern "C" __attribute__((visibility("default")))
+int vela_interpolate_scheduled(int selected,const VelaFgInput *input,VkFormat format,VelaFgSubmit submit,
+                               VelaFgOutput *out,VelaDispatchStats *stats,VelaSchedule *schedule) {
+    return interpolate(false,selected,input,format,submit,out,stats,schedule);
 }
 
 extern "C" __attribute__((visibility("default")))

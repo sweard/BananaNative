@@ -605,6 +605,13 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 - **Fix:** In `vka_exec.c` put the input fence on the part writing the tensor and synchronize the encoder before checking the submission result. Keep its gate and the final timeline signal. In `vka_present.c` report on the same thread after publication when Vela SR is selected and supported. Use the [two independent controls and ticket timestamps](../../android/README.md#frame-presentation-diagnostics) to isolate each change.
 - **Found on:** [Fire Emblem Fortune's Weave](../../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-5b-device-results). Removing the extra submit reduced queue calls. Device results did not establish a consistent 1% low gain.
 
+### FG2 original and prediction order (Android)
+
+- **Symptom:** In 2× interpolation the current original waits for the midpoint graph, synthesis and presentation slot. Removing the first-slot guard can make the display alternate short and long intervals.
+- **Cause:** The standard FG2 warp is specialized at t=0.5. Presenting that image after its current source reverses motion. An early real image also changes which slot the scheduling deadline must predict.
+- **Fix:** Keep the original path by default. The [diagnostic modes](../../android/README.md#fg2-response-modes) use a per-ticket choice. Instant queues the real image before the graph while retaining the source through the history copy and the ticket until both submissions finish. It decodes at t=0.5 and warps at t=1.5 with flow advection. Never project across a cut. Changing order primes a fresh pair. The graph budget follows the newly submitted original. Fast can shorten a late original's hold without reordering. Max Smooth retains bounded lead without feeding measured delays back into the period.
+- **Found on:** [Fire Emblem Fortune's Weave](../../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-5d-response-modes). Offline replay and synthetic warp only. Device timing and moving edges remain open.
+
 ### Adaptive NPU scheduling for FG2 (Android)
 
 - **Symptom:** A fixed concurrent SR and FG plan has no way to distinguish a tight midpoint from one with time left for an SR graph already running. Changing the physical plan to serialize one pair also resets FG history.

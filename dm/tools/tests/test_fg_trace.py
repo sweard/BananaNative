@@ -247,6 +247,26 @@ class TraceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 trace.read_trace(capture(120, 2) + [work(1), bad])
 
+    def test_instant_original_then_prediction(self):
+        lines = capture(120, 8)
+        for j in range(8):
+            lines[j] = lines[j].replace(f'gen={(j+1)%2}', f'gen={j%2}') + ' response=1'
+        for game in range(1, 5):
+            lines.extend(ticket(game))
+        lines.append('fgtrace stick at=50000000 lx=32767 ly=0 rx=0 ry=0')
+        rows = trace.read_trace(lines)
+        self.assertEqual([r['seq'] for r in rows if 'stick_to_original' in r], [3])
+        self.assertEqual(rows[2]['stick_to_original'], rows[2]['actual'] - 50000000)
+        for r in rows[::2]:
+            r['end'] = r['begin']
+        self.assertEqual(trace.summarize(rows)[0]['fg_host'], [5000000]*4)
+        self.assertEqual(sum(v['observed'] for v in trace.cadence_30_to_60(rows).values()), 3)
+        rows[2]['response'] = 0
+        self.assertFalse(trace.adjacent(rows[1], rows[2]))
+        self.assertEqual(sum(v['observed'] for v in trace.cadence_30_to_60(rows).values()), 2)
+        missing = trace.read_trace([l for l in lines if 'fgtrace show seq=3 ' not in l])
+        self.assertFalse(any('stick_to_original' in r for r in missing))
+
     def test_script_timing_and_csv(self):
         lines = capture(120, 36)
         for n in range(1, 19):

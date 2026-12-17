@@ -5,7 +5,7 @@ struct VelaFgPasses {
     static constexpr auto general=VK_IMAGE_LAYOUT_GENERAL;
     static constexpr auto read=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     FgFlow flow;
-    FgPass pack, luma_pack, analyze, flow_decode, edge_snap, mask_decode, warp;
+    FgPass pack, luma_pack, analyze, flow_decode, edge_snap, mask_decode, warp, predict;
     Image flows[2]{}, hud[2]{}, luma[2]{}, mask{};
     Buffer unused_rgb_buffer{}, activity{};
     unsigned slot{};
@@ -54,8 +54,24 @@ struct VelaFgPasses {
                                          VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
     }
 
+    // Do not spend pipeline startup time on an unselected diagnostic mode.
+    bool init_predict(Runtime &sr,const std::filesystem::path &path) {
+        if(predict.pipeline) return true;
+        constexpr auto sample=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        constexpr auto store=VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+        try {
+            predict.group_height=8;
+            predict.init(sr.dev,path/"warp_predict.spv",{sample,sample,sample,sample,store,sample,sample,store},28);
+            return true;
+        } catch(const std::exception &error) {
+            log((std::string("Vela FG: prediction unavailable: ")+error.what()).c_str());
+            predict.destroy(sr.dev);
+            return false;
+        }
+    }
+
     void destroy(VkDevice device) {
-        for(auto pass : {&pack,&luma_pack,&analyze,&flow_decode,&edge_snap,&mask_decode,&warp}) pass->destroy(device);
+        for(auto pass : {&pack,&luma_pack,&analyze,&flow_decode,&edge_snap,&mask_decode,&warp,&predict}) pass->destroy(device);
         for(auto im : {&flows[0],&flows[1],&hud[0],&hud[1],&luma[0],&luma[1],&mask})
             fsr4core::destroy_image(device,*im);
         fsr4core::destroy_buffer(device,unused_rgb_buffer);
@@ -125,7 +141,7 @@ struct VelaFgPasses {
     }
 
     void synthesize(Runtime &sr,VkCommandBuffer cb,const Image &prev,const Image &cur,VkSampler sampler,
-                    const Image &out,bool cut) {
+                    const Image &out,bool cut,bool extrapolate=false) {
         const auto color=VK_IMAGE_ASPECT_COLOR_BIT;
         if(!has_prior) {
             auto image=hud[slot^1].image;
@@ -136,11 +152,13 @@ struct VelaFgPasses {
             sr.image_barrier(cb,image,color,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,read);
         }
         sr.image_barrier(cb,hud[slot].image,color,VK_IMAGE_LAYOUT_UNDEFINED,general);
-        // Vela's SDR 2x specialization uses HUD history and the mask inferred at native t=0.5.
-        constexpr int hud_update=8|16, unbiased=64, reset_hud=32;
+        // FG2 decodes flow at t=0.5 in both cases. Reproject only at warp,
+        // as in Vela's zero-lag SDR path without game motion vectors.
+        constexpr int hud_update=8|16, unbiased=64, reset_hud=32, advect_flow=2048;
         const struct { int w,h,swap,flags; float t; int mv_w,mv_h; } pc{
-            int(out.width),int(out.height),0,hud_update | unbiased | int(cut) | (has_prior ? 0 : reset_hud),0.5f,flow.width,flow.height};
-        warp.record(cb,out.width,out.height,{FgResource::sample(prev,sampler),FgResource::sample(cur,sampler),
+            int(out.width),int(out.height),0,hud_update | unbiased | int(cut) | (has_prior ? 0 : reset_hud)
+                | (extrapolate ? advect_flow : 0),extrapolate ? 1.5f : 0.5f,flow.width,flow.height};
+        (extrapolate ? predict : warp).record(cb,out.width,out.height,{FgResource::sample(prev,sampler),FgResource::sample(cur,sampler),
             FgResource::sample(cut ? cur : flows[slot],sampler),FgResource::sample(cut ? cur : mask,sampler),
             FgResource::store(out),FgResource::sample(cur,sampler),FgResource::sample(hud[slot^1],sampler),
             FgResource::store(hud[slot])},&pc,sizeof(pc));

@@ -94,6 +94,49 @@ static inline uint64_t vkft_next(uint64_t *last, int64_t *frac, uint64_t now, ui
     return want;
 }
 
+// FG2 only. The upstream response IDs are independent of the HTP plan.
+enum { VKFT_CONTROL = -1, VKFT_FAST, VKFT_INSTANT, VKFT_SMOOTH };
+
+static inline int vkft_response(int mode, int predict) {
+    if (mode == VKFT_INSTANT && !predict) return VKFT_CONTROL;
+    return mode >= VKFT_FAST && mode <= VKFT_SMOOTH ? mode : VKFT_CONTROL;
+}
+
+// Bound the first slot without moving a late original in front of its
+// midpoint. Keep the fractional grid and the ordinary path for other engines.
+static inline uint64_t vkft_pair_next(uint64_t *last, int64_t *frac, uint64_t now, uint64_t period,
+        uint64_t refresh, uint64_t vsync, int fg, int first, int pace, int grid, int lead,
+        int mode, int original, uint64_t filled) {
+    if (mode == VKFT_CONTROL || !fg || !grid || !vsync || !refresh || !pace ||
+        (mode == VKFT_FAST && first))
+        return vkft_next(last, frac, now, period, refresh, vsync, fg, first, pace, grid, lead);
+    uint64_t prior = *last;
+    uint64_t want = vkft_next(last, frac, now, period, refresh, vsync, 1, first, 0, 1, 0);
+    uint64_t limit = want;
+    if (mode == VKFT_INSTANT && original) {
+        // Queue the real frame before inference. Pulling it all the way
+        // back to the next refresh causes short/long pairs when the
+        // prediction is ready just after a latch. Retain up to one tick.
+        limit = now + period + refresh;
+    } else if (mode == VKFT_FAST && original && filled && now > filled &&
+               now - filled > 18000000 && now - filled > period * 136 / 100) {
+        // The first image keeps the tested midpoint cap. Flush only a
+        // delayed original (>18 ms and >68% of the source period).
+        limit = now;
+    } else if (mode == VKFT_SMOOTH && first) {
+        // At most one source period. Never feed observed queue delays
+        // back into the period or delay a target just to fill the queue.
+        limit = now + 2 * period;
+    }
+    if (limit < want) {
+        uint64_t slot = vkft_snap(limit, vsync, refresh);
+        while (slot < now + refresh) slot += refresh;
+        if (prior && slot < prior + refresh) slot = vkft_snap(prior + refresh, vsync, refresh);
+        if (slot < want) { *last = slot; *frac = 0; }
+    }
+    return *last;
+}
+
 // Latest host submission that can still use the next chained midpoint slot.
 // Preview on copies with no cap or late-frame correction. Advancing from
 // "now" would move the deadline whenever the producer was already late.

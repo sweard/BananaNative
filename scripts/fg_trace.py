@@ -21,7 +21,7 @@ TICKET_FIELDS = {
     'replay': 'game taken perf post direct submits ' + ' '.join(TIMERS),
     'work': 'game parts first_begin first_end last_begin last_end pso make pw',
 }
-OPTIONAL_FIELDS = 'precpu guest nvn stick_age'.split()
+OPTIONAL_FIELDS = 'precpu guest nvn stick_age response stick_to_original'.split()
 PART_FIELDS = 'game idx start wall cpu calls graphs setup input flush fence queue graph incomplete'.split()
 COMMAND_FIELDS = ('serial submit_fence continued parked cmd_start cmd_end cmd_cpu '
                   'draws dispatches skipped reads scans slot join encoder').split()
@@ -159,10 +159,22 @@ def read_trace(lines):
         if not axes or axes[-1] != state:
             times.append(at)
             axes.append(state)
+    previous_original = None
     for row in rows:
         i = bisect_right(times, row.get('entry', 0)) - 1
         if i >= 0 and any(axes[i]):
             row['stick_age'] = row['entry'] - times[i]
+        if not row['gen']:
+            # First original whose source entry follows a changed stick.
+            # This measures injection to display, not the game's input sampling.
+            p = previous_original
+            if (p and 'stick_age' in row and 0 < p.get('entry', 0) < times[i]
+                    and p['game'] + 1 == row['game'] and 1 <= row['seq'] - p['seq'] <= 2
+                    and p['swap'] == row['swap'] and panel(p) == panel(row)
+                    and p.get('response') == row.get('response') and row['timing']
+                    and row['result'] in (0, 1000001003) and row.get('actual', 0) >= row['entry']):
+                row['stick_to_original'] = row['actual'] - times[i]
+            previous_original = row
     return rows
 
 
@@ -176,7 +188,8 @@ def panel(row):
 
 def adjacent(a, b):
     return (b['seq'] == a['seq'] + 1 and b['game'] - a['game'] in (0, 1)
-            and a['swap'] == b['swap'] and panel(a) == panel(b))
+            and a['swap'] == b['swap'] and panel(a) == panel(b)
+            and a.get('response') == b.get('response'))
 
 
 def summarize(rows):
@@ -219,6 +232,11 @@ def summarize(rows):
                 series['game_sync'].append(r['sync'])
             if 'perf' in r:
                 series['perf_after' if r['post'] else 'perf_before'].append(r['perf'])
+            if 'stick_to_original' in r:
+                series['stick_to_original'].append(r['stick_to_original'])
+        # Instant submits the original before inference. Only the predicted
+        # send carries the inference timestamps in this mode.
+        if bool(r['gen']) == (r.get('response') == 1):
             series['fg_host'].append(r['end'] - r['begin'])
             if r['filled'] and r['begin'] >= r['filled']:
                 series['filled_to_fg'].append(r['begin'] - r['filled'])
@@ -281,13 +299,13 @@ def distribution(values, rates=False):
 
 
 def cadence_30_to_60(rows):
-    """Classify original → generated intervals against a 60 FPS display budget."""
+    """Classify the crossing to a new source ticket in either 2x order."""
     groups = defaultdict(lambda: Counter(observed=0, long=0, game_samples=0, game_gaps=0,
                                          both_long=0, long_calibrated=0, long_gpu_by_request=0))
     for a, b in zip(rows, rows[1:]):
-        if a['gen'] or not b['gen'] or a['swap'] != b['swap']:
+        if (a['gen'], b['gen']) != ((1, 0) if b.get('response') == 1 else (0, 1)) or not adjacent(a, b):
             continue
-        if b['seq'] != a['seq'] + 1 or b['game'] != a['game'] + 1:
+        if b['game'] != a['game'] + 1:
             continue
         hz = panel(b)
         if hz not in (60, 90, 120) or panel(a) != hz:
@@ -349,10 +367,10 @@ def with_intervals(rows):
             timed.append(r)
             r['advance'] = r['game'] - a['game']
             if not r['advance']:
-                continue  # generated -> original on the same ticket
+                continue  # same ticket in either order
             # The preceding ticket's host FG call can still be running during replay.
             # Its intersection with the whole SR part is an upper bound on SR overlap.
-            if r.get('detail') and not a['gen'] and 0 < a['begin'] < a['end']:
+            if r.get('detail') and bool(a['gen']) == (a.get('response') == 1) and 0 < a['begin'] < a['end']:
                 r['detail'] = [dict(p, prev_fg_overlap=max(0, min(a['end'], p['start'] + p['wall'])
                                                           - max(a['begin'], p['start']))) for p in r['detail']]
             if 0 < a.get('pushed', 0) <= r.get('entry', 0) and r.get('precpu', -1) >= 0:
@@ -449,16 +467,17 @@ def stall_report(batch, window):
 
 def report(rows, cadence=False, window=None):
     # Do not bridge a refresh transition or a swapchain recreation.
-    for (swap, hz), group in groupby(rows, lambda r: (r['swap'], panel(r))):
+    for (swap, hz, response), group in groupby(rows, lambda r: (r['swap'], panel(r), r.get('response'))):
         batch = list(group)
         series, counts, gaps = summarize(batch)
-        print(f"swap={swap} panel={hz or 'unknown'} seq={batch[0]['seq']}..{batch[-1]['seq']}",
+        label = '' if response is None else f' response={response}'
+        print(f"swap={swap} panel={hz or 'unknown'} seq={batch[0]['seq']}..{batch[-1]['seq']}{label}",
               ' '.join(f'{k}={v}' for k, v in sorted(counts.items())))
         if gaps:
             print('  refresh_intervals', ' '.join(f'{k}x={v}' for k, v in sorted(gaps.items())))
         if cadence:
             for group, values in sorted(cadence_30_to_60(batch).items()):
-                print('  original_to_generated', group, ' '.join(f'{k}={v}' for k, v in values.items()))
+                print('  generated_to_original' if response == 1 else '  original_to_generated', group, ' '.join(f'{k}={v}' for k, v in values.items()))
         if window:
             stall_report(batch, window)
         for name, samples in sorted(series.items()):

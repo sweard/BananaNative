@@ -73,6 +73,7 @@ Keyboard in a window: J K U I are A B X Y, WASD the left stick, Shift + arrows t
 - [Pipeline waits without new pipelines](../../../docs/reference/frame-rate.md#pipeline-waits-without-new-pipelines) during the [phase 5B timing investigation](#vela-0280-phase-5b-device-results). See the [phase 5C measurements](#vela-0280-phase-5c-device-results) for the warmed battle scene.
 - [Late original frame handoff with Vela SR](../../../docs/reference/frame-rate.md#late-original-frame-handoff-with-vela-sr-android) in the same battle pan. See the [device results](#vela-0280-phase-5b-device-results) for the remaining turn-related delays.
 - [Adaptive NPU scheduling for FG2](../../../docs/reference/frame-rate.md#adaptive-npu-scheduling-for-fg2-android) under [offline evaluation](#vela-0280-phase-6a-5-adaptive-scheduling).
+- [FG2 original and prediction order](../../../docs/reference/frame-rate.md#fg2-original-and-prediction-order-android) in the [5D comparison](#vela-0280-phase-5d-response-modes).
 - [The Switch 2's order inside a GOB](../../../docs/reference/nvn-objects.md#the-switch-2s-order-inside-a-gob): its native SDK 22.2.0 driver confirms the owning-device layout flag; its main initializes device flags `0x400` (offline evidence, not a gameplay retest).
 - [Scaled shared memory addresses](../../../docs/reference/shaders.md#scaled-shared-memory-addresses) and IMAD.HI adds a register pair, and IMAD.X its carry: the dark map.
 - Pending clears land before a compute dispatch: battles and scene changes blown white.
@@ -607,6 +608,36 @@ There were no timeouts, wait overruns, rejections, fallback inputs, busy skips, 
 **Switching and fallback.** A separate live run interleaved five policy changes with six 39-input pans. All three switches between B and Adaptive preserved FG history. Switching into manual NPU C (serial 4/2) and back to Adaptive each primed one input and then generated 38 of 38 pairs. Replay stayed on variant 2 throughout.
 
 On the same device, ARM64 tests with simulated graph callbacks exercised the actual gate. With SR already running, Adaptive waited on 120/120 pairs with spare time and 0/120 with a tight budget. Under forced timeout, all 120 waits expired and submission continued. The p99 wait was 2.873 ms. Both producers passed rejection, latched serial retry and reselection checks. Real QNN rejection and any benefit under sustained contention remain unverified.
+
+### Vela 0.28.0 Phase 5D response modes
+
+**Offline, 2026-12-17.** Use the [6A-5 capture](#vela-0280-phase-6a-5-device-results) to compare [FG2 presentation order](../../../docs/reference/frame-rate.md#fg2-original-and-prediction-order-android). Keep the existing control as default. The following values are model outputs for 9,052 intervals in the traced 120 Hz windows.
+
+| Mode | Original ready to display p50 / p99 (ms) | ≥3 refreshes | 1% low (FPS) |
+| --- | ---: | ---: | ---: |
+| Control | 64.16 / 72.43 | 5.86% | 40.19 |
+| Fast | 64.16 / 72.43 | 5.86% | 40.19 |
+| Instant | 33.15 / 42.54 | 3.58% | 40.19 |
+| Max Smooth | 69.74 / 80.53 | 1.48% | 40.19 |
+
+Use complete pairs, omit the first three per window, hold publication and measured host costs fixed and reconstruct the grid from recorded display times. Assume at least 10.65 ms between presentation and latch, based on the shortest observed generated interval from present to display. Control matched 99.59% of recorded slots. Three older 6A-4 captures matched 98.51–99.53%. The model ignores changes to producer backpressure, GPU execution and acquisition. Adding 3 ms per prediction raised Instant's ≥3 share to 7.13%. Fast's late flush did not change the modeled display slots.
+
+**Quality risk.** On software Vulkan with a known uniform motion field, a 16 px horizontal step placed the midpoint exactly. Extrapolation left the object's center 4 px short. Runtime specialization of the Vela shader matched the staged shaders byte for byte across 27 readbacks. This exercise used synthetic masks and flow. It cannot establish FG2 image quality in play.
+
+**Device, 2026-12-17.** On SM8850 / Android 17, repeat the 1.1.1 battle pan on Turnip v27.0.0-R3, a 1080p virtual display and a 120 Hz clock. Keep replay C, direct fence, post-publication stats, midpoint allowance and FSR 4 from 640×360 to 1280×720 with concurrent FG2 B (4/2 HVX). Run Control → Fast → Instant → Max Smooth, reverse, then forward again without tracing. Every one of 1,156 layer polls reported 8,333,333 ns. In the first two runs all 6,237 traced presentations matched the layer. Pool 13,664 intervals separately across the three trace-off passes. Calculate 1% low from the mean duration of the longest ceil(N/100) intervals.
+
+| Mode | Original ready to display p50 / p99 (ms) | Publication to display p50 (ms) | Visible movement p50 (ms) | ≥3 refreshes | ≥4 count | 1% low (FPS) | Device W |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Control | 65.82 / 74.64 | 49.14 | 63.06 | 7.32% | 9 | 34.87 | 5.50 |
+| Fast | 65.73 / 73.48 | 49.01 | 61.61 | 7.64% | 2 | 39.43 | 5.53 |
+| Instant | 34.34 / 44.34 | 18.17 | 42.18 | 4.77% | 4 | 38.36 | 5.37 |
+| Max Smooth | 70.55 / 81.54 | 54.73 | 77.43 | 1.41% | 0 | 40.19 | 5.42 |
+
+- All four averaged close to 60 FPS. Max Smooth had the fewest long intervals in every pass, adding 4.72 ms to median original latency. Eight of Control's nine ≥4-refresh gaps came from the first sweep. In the last pass Control's 1% low reached 40.18 FPS and Instant's fell to 36.17. Treat the relative tail gains as workload dependent.
+- Instant reduced publication to original present call from 18.32 to 0.39 ms. Across 779 traced transitions, the previous prediction returned at least 3.79 ms before the next publication. No overloaded prediction was observed. Fast advanced a late original once in 779 complete pairs. The next midpoint followed 33.17 ms later.
+- Separately record 2,564 virtual-screen images with encoder timestamps. From five initially stationary starts per mode, measure stick injection to the first sustained horizontal shift in the battle area. Exclude immediate reversals. This includes capture latency and excludes touch hardware and physical scanout. The fixed lower-right labels stayed legible in the inspected crops. Prediction occasionally advanced in uneven steps. These samples do not establish moving-edge accuracy.
+- The three passes reported 14,645 generated pairs from 14,645 eligible pairs in completed FG2 blocks including boundaries. No false cuts on these pans. The menu transition did not establish a true cut. Test a known hard cut and overloaded prediction before changing the default.
+- Disconnect charging and sample over wireless ADB. Use only the reverse and repeated forward trace-off runs with active battery refresh (286 samples). The first run had cached readings. Whole-device power includes wireless and display overhead. The 0.16 W spread is too small to rank modes given the variation across runs. Original package, permissions, preferences, saves and display settings were verified after restoration.
 
 ### AV1 movies on dav1d
 

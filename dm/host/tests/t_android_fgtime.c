@@ -146,7 +146,49 @@ static void midpoint_deadline(void) {
     }
 }
 
+static void response_modes(void) {
+    const uint64_t r = 8333333, now = t0 + 30*r, p = 2*r;
+    CHECK(vkft_response(-1,1) == VKFT_CONTROL && vkft_response(3,1) == VKFT_CONTROL &&
+          vkft_response(1,0) == VKFT_CONTROL && vkft_response(1,1) == VKFT_INSTANT,
+          "unknown setting or unavailable prediction");
+    for (int mode = -1; mode <= VKFT_SMOOTH; ++mode) {
+        for (int flags = 0; flags < 16; ++flags) {
+            uint64_t a = now + r, b = a, vs = flags & 8 ? t0 : 0;
+            int64_t fa = 0, fb = 0;
+            int fg = flags & 1, grid = flags & 2, pace = flags & 4;
+            uint64_t old = vkft_next(&a,&fa,now,p,r,vs,fg,1,pace,grid,1);
+            uint64_t got = vkft_pair_next(&b,&fb,now,p,r,vs,fg,1,pace,grid,1,mode,mode==VKFT_INSTANT,now);
+            if (flags != 15 || mode == VKFT_CONTROL || mode == VKFT_FAST)
+                CHECK(got == old && a == b && fa == fb, "unchanged control or bypass");
+        }
+        for (int hz = 60; hz <= 120; hz += 30) {
+            uint64_t tick = 1000000000 / hz, last = 0;
+            int64_t frac = 0;
+            for (int n = 0; n < 3000; ++n) {
+                int first = !(n & 1), real = mode == VKFT_INSTANT ? first : !first;
+                uint64_t filled = t0 + 10*tick + (n/2)*2*p + (n/2 % 57 == 0 ? 2*tick : 0);
+                uint64_t t = filled + (mode == VKFT_INSTANT && first ? 0 : p) + n%5;
+                uint64_t prior = last;
+                uint64_t got = vkft_pair_next(&last,&frac,t,p,tick,t0,1,first,1,1,!real,mode,real,filled);
+                CHECK(got == last && got >= t+tick && got >= prior+tick && (got-t0)%tick == 0,
+                      "slot floor/order mode %d hz %d input %d",mode,hz,n);
+            }
+        }
+    }
+    // At a spike, only Fast can shorten the delayed original's hold to one tick.
+    for (int mode = -1; mode <= VKFT_SMOOTH; ++mode) {
+        uint64_t last = now + r;
+        int64_t frac = 0;
+        uint64_t got = vkft_pair_next(&last,&frac,now,p,r,t0,1,0,1,1,0,mode,1,now-3*r);
+        CHECK(got == now + (mode == VKFT_FAST ? 2 : 3)*r, "late flush mode %d",mode);
+        last = now + r;
+        got = vkft_pair_next(&last,&frac,now,p,r,t0,1,0,1,1,0,mode,1,now-p);
+        CHECK(got == now + 3*r, "no early flush");
+    }
+}
+
 int main(int argc, char **argv) {
+    response_modes();
     midpoint_deadline();
     spike_feedback();
     midpoint_lead();

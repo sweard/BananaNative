@@ -37,6 +37,11 @@ FG_SHADERS = {
 }
 
 
+# The 2x midpoint module freezes SPEC_IS_3X off. Instant uses the same
+# verified source with arbitrary-time warp enabled for t=1.5.
+PREDICT = 'warp_predict.spv'
+
+
 def stage_framegen(source, graph, fg, compiler):
     """Stage Vela v0.28.0 SDR 2x interpolation for MLFI FG2."""
     target = fg / 'mlfi'
@@ -55,6 +60,12 @@ def stage_framegen(source, graph, fg, compiler):
             spv = (fg if name == 'edge_snap480' else target) / (name + '.spv')
             subprocess.run([compiler.with_name('spirv-opt'), *specialize, '-O', intermediate, '-o', spv], check=True)
             subprocess.run([compiler.with_name('spirv-val'), '--target-env', 'vulkan1.2', spv], check=True)
+            if name == 'warp_mlfi':
+                prediction = target / PREDICT
+                subprocess.run([compiler.with_name('spirv-opt'), '--set-spec-const-default-value',
+                                '0:0 1:0 2:1 3:1 4:1', '--freeze-spec-const', '--fold-spec-const-op-composite',
+                                '-O', intermediate, '-o', prediction], check=True)
+                subprocess.run([compiler.with_name('spirv-val'), '--target-env', 'vulkan1.2', prediction], check=True)
     shutil.copy2(graph, target / MLFI_MODEL)
 
 
@@ -68,7 +79,7 @@ def main():
     verify_graph(args.mlfi_graph, MLFI_DIGEST)
     fg = args.out / 'assets/vela/fg'
     # Do not silently package files left by a previous multi-model build.
-    allowed = {fg / 'mlfi' / MLFI_MODEL, fg / 'activity.spv', fg / 'edge_snap480.spv'}
+    allowed = {fg / 'mlfi' / MLFI_MODEL, fg / 'mlfi' / PREDICT, fg / 'activity.spv', fg / 'edge_snap480.spv'}
     allowed.update(fg / 'mlfi' / (name + '.spv') for name in FG_SHADERS if name != 'edge_snap480')
     if any(p.is_file() and p not in allowed for p in fg.rglob('*')):
         parser.error('Unexpected frame generation assets. Use a fresh --out directory for MLFI FG2.')

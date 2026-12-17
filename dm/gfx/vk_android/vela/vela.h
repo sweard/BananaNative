@@ -48,6 +48,10 @@ int vela_upscale(const VelaScene *, VkCommandBuffer *, VelaFlush, VkImageView *,
 int vela_upscale_timed(const VelaScene *, VkCommandBuffer *, VelaFlush, VkImageView *, double *, VelaSrTiming *);
 // A defined format reinterprets the crop's bytes in the window format before scaling.
 enum { VELA_FG_OFF, VELA_FG_MLFI_FG2 };
+// Separate symbol so a host never sends a midpoint after the real frame
+// when paired with a bridge that only supports interpolation.
+enum { VELA_FG_NO_PREDICTION = 3 };
+int vela_extrapolate(int, const VelaFgInput *, VkFormat, VelaFgSubmit, VelaFgOutput *, VelaDispatchStats *, VelaSchedule *);
 int vela_interpolate_dispatch(int, const VelaFgInput *, VkFormat, VelaFgSubmit, VelaFgOutput *, VelaDispatchStats *);
 int vela_interpolate_scheduled(int, const VelaFgInput *, VkFormat, VelaFgSubmit, VelaFgOutput *, VelaDispatchStats *, VelaSchedule *);
 #ifdef __cplusplus

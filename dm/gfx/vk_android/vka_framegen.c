@@ -1,3 +1,5 @@
+// FG2 Instant sends the source before inference, then predicts half a frame
+// ahead. The ordinary ordering described below applies to all other paths.
 // Frame generation in the present (Lossless Scaling's LSFG, ported from Eden in dm/gfx/vk_android/lsfg, GPL-3.0-or-later): the present thread hands each game frame here
 // before it presents it (vka_fg_frame, one call in vka_present.c present_main). The frame's picture (the window texture's crop) is copied into the chain's input, the shared
 // passes run, and the generated frames between the previous game frame and this one are written to images of their own, which the present shows before the game frame,
@@ -12,6 +14,7 @@
 #if defined(__ANDROID__)
 #include "vka.h"
 #include "vka_fgpost.h"
+#include "vka_fgtime.h"
 #include "vka_fgnpace.h"
 #include "vk_android.h"
 #include <stdio.h>
@@ -433,7 +436,7 @@ static int vela_scheduled(const vka_vela_api *api, const VelaFgInput *in, VkForm
     return ok;
 }
 
-static int vela_fg(int changed, uint64_t serial, int format, const int *crop, double period, uint64_t fence, vka_img **gen,
+static int vela_fg(struct vka_pair *pair, int changed, uint64_t serial, int format, const int *crop, double period, uint64_t fence, vka_img **gen,
                    double *hold, double *out_period, double game_t) {
     static vka_img *output;
     static VkImageView output_view;
@@ -504,6 +507,22 @@ static int vela_fg(int changed, uint64_t serial, int format, const int *crop, do
         last = 0;
         VLOG("%s midpoint target %ux%u", model, target.width, target.height);
     }
+    static int previous_mode = VKFT_CONTROL, no_prediction;
+    int requested_mode = VKA_ENV("DM_VELA_LATENCY", VKFT_CONTROL);
+    int mode = period > 0 ? vkft_response(requested_mode, api->extrapolate && !no_prediction) : VKFT_CONTROL;
+    int instant = mode == VKFT_INSTANT;
+    int mode_changed = mode != previous_mode;
+    if (mode_changed || changed)
+        VLOG("Vela FG2 response requested=%d active=%d real_first=%d", requested_mode, mode, instant);
+    // Changing sides of the original changes the time represented by
+    // the generated slot. Prime once without reloading the graph.
+    if (instant != (previous_mode == VKFT_INSTANT)) last = 0;
+    previous_mode = mode;
+    if (!vka_present_response(pair, mode, period / 2)) {
+        last = 0;
+        vka_tex_drop(im);
+        return 0;
+    }
     double interval = game_t-last;
     VelaFgInput input = {im->img, {{x,y,0},{x+w,y+h,1}}, ++ticket, last > 0 && interval > 0 && interval < 0.125,
                          plan, target, output->img, output_view};
@@ -511,13 +530,25 @@ static int vela_fg(int changed, uint64_t serial, int format, const int *crop, do
     VelaFgOutput out = {0};
     VelaDispatchStats stats = {0};
     int adaptive = policy == VELA_ADAPTIVE;
-    int reset = ticket == 1 || policy != previous_policy;
+    int reset = ticket == 1 || policy != previous_policy || mode_changed;
     int scheduled = (adaptive || policy == VELA_CONCURRENT_2) && api->interpolate_scheduled;
-    int ok = scheduled ? vela_scheduled(api, &input, copy_fmt, &out, &stats, period, adaptive, reset)
-                       : api->interpolate_dispatch(VELA_FG_MLFI_FG2, &input, copy_fmt, vela_fg_submit, &out, &stats);
+    // In Instant the original has already advanced the grid. Previewing
+    // the next slot now budgets the prediction, never the original.
+    vka_vela_api route = *api;
+    if (instant) route.interpolate_scheduled = api->extrapolate;
+    int ok;
+    if (scheduled) ok = vela_scheduled(&route, &input, copy_fmt, &out, &stats, period, adaptive, reset);
+    else if (instant) ok = api->extrapolate(VELA_FG_MLFI_FG2, &input, copy_fmt, vela_fg_submit, &out, &stats, NULL);
+    else ok = api->interpolate_dispatch(VELA_FG_MLFI_FG2, &input, copy_fmt, vela_fg_submit, &out, &stats);
     previous_policy = policy;
     vka_tex_drop(im);
     static const char *const plans[] = {"baseline", "A", "B", "C"};
+    if (instant && ok == VELA_FG_NO_PREDICTION) {
+        no_prediction = 1;
+        last = 0;
+        VLOG("Vela FG2: prediction unavailable, resuming midpoint interpolation");
+        return 0;
+    }
     int idle = ok == VELA_FG_IDLE;
     if (stats.inputs <= 1) idle_count = 0;
     idle_count += idle;
@@ -1070,7 +1101,7 @@ void vka_fg_unpin_done(void) {
     if (!vka_fgui_pinned() && !vka_fgmv_pinned()) return;
     mv_unpin_done(); lsfg_unpin_done();
 }
-int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence, int format, vka_img **gen, double *hold, double *out_period, double game_t, double acquire_wait, double game_wait) {
+int vka_fg_frame(struct vka_pair *pair, uint64_t serial, const int *crop, double period, uint64_t fence, int format, vka_img **gen, double *hold, double *out_period, double game_t, double acquire_wait, double game_wait) {
     settings_init();
     *hold = 0; *out_period = 0;
     vka_fg_unpin_done();   // (before any return below)
@@ -1096,7 +1127,7 @@ int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence
         lsfg_release(); mv_release(); vka_fgmv_teardown();
         int lim = &nxhost_fps_limit_get ? nxhost_fps_limit_get() : 0;
         if (lim > 0 && period < 1.0 / lim) period = 1.0 / lim;
-        return vela_fg(changed, serial, format, crop, period, fence, gen, hold, out_period, game_t);
+        return vela_fg(pair, changed, serial, format, crop, period, fence, gen, hold, out_period, game_t);
     }
 #endif
     if (!on) {

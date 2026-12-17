@@ -779,7 +779,8 @@ static void window_take(void) {   // g_pmu held
 }
 
 // ---------- The present queue ----------
-typedef struct {
+typedef struct vka_pair {
+    int response, early_shown;
     tex_t t;
     double period;
     int crop[4], has_crop;
@@ -1138,8 +1139,10 @@ static int present_one(const pq_item *it, int midpoint) {
             // 60 Hz refresh, and the compositor took two images at one refresh and dropped one: 30 a second on screen for minutes, while 60 were presented. The chain goes
             // on by whole refreshes and keeps the part of a refresh left over (g_last_frac): chained on the rounded time, 60 fps on a 90 Hz panel took 2 refreshes an image.
             // DM_VK_FG_GRID=0 (live): the time as before (no snap, no floor), to compare the latency the one-refresh floor adds
-            want = vkft_next(&g_last_desired, &g_last_frac, now_ns(), period, g_refresh_ns, g_vsync_ns, g_fg_on, it->first, g_fg_on && it->first ? VKA_ENV("DM_LSFG_PACE_GAME", 1) : 0,
-                             g_fg_on ? VKA_ENV("DM_VK_FG_GRID", 1) : 0, midpoint && V.display_timing && VKA_ENV("DM_VK_FG_LEAD_120", 1));
+            want = vkft_pair_next(&g_last_desired, &g_last_frac, now_ns(), period, g_refresh_ns, g_vsync_ns,
+                                  g_fg_on, it->first, g_fg_on && (it->first || it->response != VKFT_CONTROL) && VKA_ENV("DM_LSFG_PACE_GAME", 1),
+                                  g_fg_on && VKA_ENV("DM_VK_FG_GRID", 1), midpoint && V.display_timing && VKA_ENV("DM_VK_FG_LEAD_120", 1),
+                                  it->response, it->ticket != 0, g_trace.filled);
             want -= g_refresh_ns / 2;
         } else g_last_desired = 0;
         VkPresentTimeGOOGLE pt = {id, want};
@@ -1161,11 +1164,11 @@ static int present_one(const pq_item *it, int midpoint) {
         }
     }
     if (g_trace.on) {
-        VLOG("fgtrace send seq=%llu swap=%llu game=%llu gen=%d refresh=%llu filled=%llu begin=%llu end=%llu acquire=%llu submit=%llu present=%llu returned=%llu want=%llu timing=%d result=%d",
+        VLOG("fgtrace send seq=%llu swap=%llu game=%llu gen=%d refresh=%llu filled=%llu begin=%llu end=%llu acquire=%llu submit=%llu present=%llu returned=%llu want=%llu timing=%d result=%d response=%d",
              (unsigned long long)seq, (unsigned long long)g_trace_swap, (unsigned long long)it->cr_ticket, !it->ticket,
              (unsigned long long)g_refresh_ns, (unsigned long long)g_trace.filled, (unsigned long long)g_trace.begin,
              (unsigned long long)g_trace.end, (unsigned long long)acquire_ns, (unsigned long long)th0,
-             (unsigned long long)present, (unsigned long long)returned, (unsigned long long)want, V.display_timing, pr);
+             (unsigned long long)present, (unsigned long long)returned, (unsigned long long)want, V.display_timing, pr, it->response);
     }
     g_fr[k].held = im;
     if (!r) vka_ctl_shot_done(g_fr[k].fence);
@@ -1175,7 +1178,24 @@ static int present_one(const pq_item *it, int midpoint) {
     else if (pr == VK_SUBOPTIMAL_KHR) suboptimal();
     else if (pr) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("vkQueuePresentKHR %d", pr); }
     timing_poll();
+    // A prediction cannot replace an original rejected by the swapchain.
+    if (it->response == VKFT_INSTANT && pr != VK_SUCCESS && pr != VK_SUBOPTIMAL_KHR) return 0;
     return 1;
+}
+
+// For Instant the present thread retains the ticket until both images have been
+// submitted. AcquireTexture still waits for g_pq_done, and the FG caller
+// holds a reference to the source until its history copy has completed.
+int vka_present_response(struct vka_pair *pair, int mode, double period) {
+    pair->response = mode;
+    if (mode != VKFT_INSTANT) return 1;
+    pair->first = 1;
+    pair->period = pair->hold = period;
+    g_fg_on = 1;
+    if (g_trace.on || g_trace.spike) g_trace.end = now_ns();
+    pair->early_shown = present_one(pair, 0);
+    if (g_trace.on || g_trace.spike) g_trace.begin = now_ns();
+    return pair->early_shown && !g_recreate && !vka_hung();
 }
 
 void vka_perf_thread(int nice); void vka_perf_frame(double period_s);   // vka_perf.c
@@ -1194,7 +1214,7 @@ static void *present_main(void *arg) {
         g_trace.filled = g_filled[it.ticket % PRING].n == it.ticket ? g_filled[it.ticket % PRING].ns : 0;
         double game_t = g_trace.filled / 1e9;
         pthread_mutex_unlock(&g_pmu);
-        vka_img *gen[VKA_FG_MAX]; double hold = 0, out_period = 0;   // frame generation: the images shown before this frame, each for hold seconds
+        vka_img *gen[VKA_FG_MAX]; double hold = 0, out_period = 0;   // frame generation: the images shown with this frame, each for hold seconds
         // (vka_fg_frame's work starts with a barrier: with DM_VK_PRESENT_ORDER it waits for the frame by the queue's order too, and its submission no longer blocks
         // the queue lock until the frame ends, which held the replay's next submissions back)
         vka_crumb_present_ctx(it.cr_ticket, it.frame, it.cr_fence);   // DM_VK_CRUMBS: the present's crumbs name it
@@ -1203,9 +1223,11 @@ static void *present_main(void *arg) {
         if (spike && !g_trace.spike) ++g_trace_serial;   // never bridge an unobserved span
         g_trace.spike = spike;
         if (g_trace.on || spike) g_trace.begin = now_ns();
-        int ng = g_surf && !it.own ? vka_fg_frame(it.t.serial, it.has_crop ? it.crop : NULL, it.period, it.fence && present_order(it.fence) ? 0 : it.fence, (int)it.t.d.format, gen, &hold, &out_period, game_t, acquire_wait, game_wait) : 0;
-        if (g_trace.on || spike) g_trace.end = now_ns();
         double game_period = it.period;
+        it.response = VKFT_CONTROL;
+        int ng = g_surf && !it.own ? vka_fg_frame(&it, it.t.serial, it.has_crop ? it.crop : NULL, it.period, it.fence && present_order(it.fence) ? 0 : it.fence, (int)it.t.d.format, gen, &hold, &out_period, game_t, acquire_wait, game_wait) : 0;
+        if (g_trace.on || spike) g_trace.end = now_ns();
+        int early = it.response == VKFT_INSTANT;
         g_fg_on = out_period > 0;
         if (out_period > 0) it.period = out_period;
         uint64_t gen_fence = ng && VKA_ENV("DM_LSFG_GEN_PREWAIT", 1) ? it.fence : 0;
@@ -1214,12 +1236,12 @@ static void *present_main(void *arg) {
             gi.src = gen[g];
             gi.fit_w = it.has_crop && it.crop[2] > 0 && it.crop[3] > 0 ? it.crop[2] : (int)it.t.d.width;
             gi.fit_h = it.has_crop && it.crop[2] > 0 && it.crop[3] > 0 ? it.crop[3] : (int)it.t.d.height;
-            gi.has_crop = 0; gi.ticket = 0; gi.fence = gen_fence; gi.hold = hold; gi.first = !g;
-            vka_fps_note(present_one(&gi, ng == 1), 1);
+            gi.has_crop = 0; gi.ticket = 0; gi.fence = gen_fence; gi.hold = hold; gi.first = !g && !early;
+            vka_fps_note(present_one(&gi, ng == 1 && !early), 1);
         }
         it.first = !ng;
         it.hold = ng ? hold : game_period;
-        int shown = present_one(&it, 0);
+        int shown = early ? it.early_shown : present_one(&it, 0);
         if (it.own) vka_tex_drop(it.src);   // (present_one keeps its own reference while its copy runs)
         if (shown) dm_guest_frame_tick();
         if (!shown || !V.display_timing) pres_note(it.ticket, shown ? now_ns() / 1e9 : -1);

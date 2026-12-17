@@ -171,6 +171,21 @@ FG2 checks for cuts before inference. It uses the mean of the larger of the abso
 
 FG2 uses `decode_mlfi_s1` followed by `edge_snap480` on a 480×270 field, with a 192×112 mask. Set `DM_VELA_FLOW=0` before launch to use the decoder alone. If Edge Snap setup fails, the bridge falls back to the decoder alone. The initialization log reports the active flow path and dimensions.
 
+### FG2 response modes
+
+The default is still the existing midpoint path. For a diagnostic run, set `DM_VELA_LATENCY` at launch or [change it live](TESTING.md#live-control) with FG2 active. This changes neither the NPU dispatch plan nor the replay variant. It has no effect on Native FG or LSFG.
+
+| Value | Mode | Order within one source ticket |
+| --- | --- | --- |
+| -1 or unset | Control | Generate the midpoint and queue it before the original with the existing timing cap. |
+| 0 | Fast | Same order and midpoint guard. A delayed original can take the next available refresh after the midpoint. |
+| 1 | Instant | Queue the original before inference, then predict half a source frame ahead. |
+| 2 | Max Smooth | Keep midpoint order and allow the first slot up to one source period of existing lead. |
+
+These are Android experiments. Vela's response labels do not specify the measured latency. Instant requires the prediction entry point and the separate `warp_predict.spv` specialization. If unavailable the host resumes the control. The first input after a change of order rebuilds history. Do not include transitions in steady-state comparisons.
+
+With `DM_VK_FG_TRACE=1`, the [analyzer](../scripts/fg_trace.py) separates response modes and records `stick_to_original` once per changed, non-neutral scripted stick direction. It uses the first original whose source entry follows that change and requires a preceding ticket. This measures a timing boundary only. Confirm when movement first becomes visible separately. The FG host span comes from the prediction send in Instant and the original send otherwise.
+
 ### Frame presentation diagnostics
 
 At 30 → 60 FPS on a 120 Hz display, `DM_VK_FG_LEAD_120=1` (live, default) allows half a refresh of extra room before rounding the generated midpoint's timing cap. This requires one generated image, display timing feedback, `DM_VK_FG_GRID=1` and `DM_LSFG_PACE_GAME=1`. It adds no sleep. Rounding can move a presentation by a full refresh. Set `DM_VK_FG_LEAD_120=0` to compare with the original cap while keeping both other settings enabled.
