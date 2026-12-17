@@ -2,9 +2,9 @@
 
 This fork adds FSR 4 upscaling and 2× frame generation on Snapdragon 8 Elite Gen 5 phones (SM8850, HTP v81). The current `android` branch uses [Vela v0.28.0](https://github.com/zrprod9-cmyk/vela/tree/v0.28.0) and **MLFI FG2** as its only NPU frame generation model.
 
-**[Download the Native FG + MLFI FG2 preview for 8e5 (3fc1eeb1, 140.3 MiB)](https://github.com/sweard/BananaNative/releases/download/npu-8e5-3fc1eeb1/banana-native-npu-3fc1eeb1-8e5.apk)** · [Release notes and SHA-256](https://github.com/sweard/BananaNative/releases/tag/npu-8e5-3fc1eeb1) · [Build instructions](android/README.md#local-vela-npu-build-for-sm8850)
+**[Download the Native FG + MLFI FG2 preview for 8e5 (70ae151e, 137.4 MiB)](https://github.com/sweard/BananaNative/releases/download/npu-8e5-70ae151e/banana-native-npu-70ae151e-8e5.apk)** · [Release notes and SHA-256](https://github.com/sweard/BananaNative/releases/tag/npu-8e5-70ae151e) · [Build instructions](android/README.md#local-vela-npu-build-for-sm8850)
 
-This Android 13+ preview uses the same package ID and signing certificate as [the previous preview](https://github.com/sweard/BananaNative/releases/tag/npu-8e5-461e277b). The test app appears as **Banana Native NPU** (`dev.nxnative.android`) and can coexist with the [upstream release](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative).
+This Android 13+ build shows `android@70ae151` in the launcher and in-game overlay. It uses the same package ID and signing certificate as [the previous preview](https://github.com/sweard/BananaNative/releases/tag/npu-8e5-3fc1eeb1). The test app appears as **Banana Native NPU** (`dev.nxnative.android`) and can coexist with the [upstream release](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative).
 
 **Native FG is included in this APK.** In *Fire Emblem Fortune's Weave* 1.1.1, choose **FSR 4 (NPU)** for upscaling and **Native FG** for GPU frame generation using the game's motion vectors and depth. For NPU frame generation, choose **MLFI FG2** instead.
 
