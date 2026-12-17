@@ -653,6 +653,7 @@ DM_VK_FG_LEAD_120	developer	Graphics			text			both
 DM_VK_FG_OWNFMT	developer	Diagnostics			text			both							
 DM_VK_FG_POST_STATS	developer	Graphics			text			both							
 DM_VK_FG_REFRESH_CAP	developer	Graphics			text			both							
+DM_VK_FG_SPIKE	developer	Diagnostics			text			both							
 DM_VK_FG_TRACE	developer	Diagnostics			text			both							
 DM_VK_FOUT_COMPS	developer	Graphics			text			both							
 DM_VK_FOUT_RETYPE	developer	Graphics			text			both							
@@ -884,6 +885,7 @@ DM_VK_RD_TOUCH	developer	Graphics			text			both
 DM_VK_READTEXELS	developer	Graphics			text			both							
 DM_VK_REMAP_SPV	internal	Diagnostics			text			both						test harness	
 DM_VK_REPLAY_NICE	developer	Graphics			text			both							
+DM_VK_REPLAY_VARIANT	developer	Diagnostics			text			both							
 DM_VK_ROWS	developer	Graphics			text			both							
 DM_VK_RP_AREA	developer	Graphics			text			both							
 DM_VK_RP_SHARED	developer	Graphics			text			both							

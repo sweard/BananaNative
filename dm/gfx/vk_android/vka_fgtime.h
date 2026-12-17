@@ -16,7 +16,33 @@ static inline uint32_t vkft_id(uint64_t ticket, uint64_t game, uint64_t seq) {
     return tag | (1u + (uint32_t)(seq % 0x7fffffffu));
 }
 
-typedef struct { uint32_t id; uint64_t seq; int generated; } vkft_slot;
+typedef struct { uint32_t id; uint64_t seq; int generated, sparse; } vkft_slot;
+
+// Present thread only. Time adjacent images with existing display feedback.
+// Receiving the second endpoint completes an interval, in either order.
+// Missing feedback and reused slots must never create a long interval.
+enum { VKFT_HISTORY = 64 };
+typedef struct {
+    uint64_t seq, game, refresh, filled, begin, end, acquire, submit, present, returned, want;
+    uint64_t actual, earliest, margin;
+    int gen;
+} vkft_sample;
+
+static inline int vkft_long(const vkft_sample *a, const vkft_sample *b) {
+    return a->seq && a->seq + 1 == b->seq && a->actual && b->actual > a->actual &&
+           a->refresh && a->refresh == b->refresh &&
+           b->actual - a->actual >= 3 * b->refresh + (b->refresh + 1) / 2;
+}
+
+static inline unsigned vkft_arrive(vkft_sample *history, uint64_t seq, uint64_t actual, uint64_t earliest, uint64_t margin) {
+    vkft_sample *s = &history[seq % VKFT_HISTORY];
+    if (!seq || s->seq != seq || !actual || s->actual) return 0;
+    s->actual = actual;
+    s->earliest = earliest;
+    s->margin = margin;
+    return vkft_long(&history[(seq - 1) % VKFT_HISTORY], s) |
+           (vkft_long(s, &history[(seq + 1) % VKFT_HISTORY]) << 1);
+}
 
 // A late result for a reused slot must not be attributed to its new occupant.
 static inline uint64_t vkft_feedback(const vkft_slot *slot, uint32_t *id) {

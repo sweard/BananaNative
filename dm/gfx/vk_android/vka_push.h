@@ -5,6 +5,7 @@
 #include <string.h>
 
 enum { VKAP_MAX = 512 };
+enum { VKAP_BASELINE, VKAP_COMPUTE, VKAP_COMBINED };
 typedef struct { uint64_t binding, a, b, c; } vkap_key;
 typedef struct { VkPipelineLayout layout; uint32_t n; vkap_key w[VKAP_MAX]; } vkap_state;
 
@@ -15,6 +16,30 @@ static inline vkap_key vkap_descriptor(const VkWriteDescriptorSet *w) {
     else if (w->pTexelBufferView) k.a = (uint64_t)*w->pTexelBufferView;
     else k.a = k.b = k.c = 1;
     return k;
+}
+
+// Diagnostic reference for the two variants without in-place comparison.
+// Materialize all keys, check equality, scan for changes, then copy. Reuse
+// the regular snapshot format so both paths share every invalidation site.
+static inline int vkap_snapshot(vkap_state *prev, VkPipelineLayout layout, const VkWriteDescriptorSet *writes,
+                                uint32_t n, int dedup, int delta, VkWriteDescriptorSet *changed) {
+    static vkap_key next[VKAP_MAX];   // single replay worker
+    for (uint32_t i = 0; i < n; i++) {
+        if (writes[i].descriptorCount != 1) { prev->n = 0; return -1; }
+        next[i] = vkap_descriptor(&writes[i]);
+    }
+    size_t bytes = n * sizeof *next;
+    int same = prev->n == n && prev->layout == layout;
+    if (dedup && same && !memcmp(prev->w, next, bytes)) return 0;
+    int count = 0;
+    if (delta && same) for (uint32_t i = 0; i < n; i++) {
+        if (prev->w[i].binding != next[i].binding) { count = 0; break; }
+        if (memcmp(&prev->w[i], &next[i], sizeof *next)) changed[count++] = writes[i];
+    }
+    memcpy(prev->w, next, bytes);
+    prev->layout = layout;
+    prev->n = n;
+    return count ? count : -1;
 }
 
 // Return -1 for a full push, 0 to keep the existing descriptors, or the

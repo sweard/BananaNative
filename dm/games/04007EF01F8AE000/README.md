@@ -508,7 +508,58 @@ The [stage measurements](../../../android/README.md#frame-presentation-diagnosti
 
 **Checks.** Each launch took all 618 prewarm keys and made one pipeline on the frame path at startup (15.7–27.8 ms). All 4,553 traced battle transitions had zero pipeline creation and prewarm wait deltas. Across 32 complete 120-input summaries FG2 generated 3,840/3,840 eligible pairs with no cuts, skips, rejections or errors. No audio restart or red diagnostic appeared.
 
-**Next.** Compare the compute changes alone against 6A-4 and the combined build with identical probes, matched temperatures and balanced clock samples. Keep the untraced tail as the primary check. Examine part 3 descriptor preparation and the loss of time before presentation separately before attributing a regression to descriptor comparison.
+### Vela 0.28.0 Phase 6A-4 isolation
+
+**Offline, 2026-12-17.** The [three replay variants](../../../android/README.md#frame-presentation-diagnostics) share one binary. On software Vulkan the same 12 workloads per variant produced 36 matching 640×360 images and 13,176 matching compute results. The CPU fixtures matched the pre-optimization decisions on 200,000 push updates and 25,200 dispatch filters per variant. The 366-dispatch fixture uses seven synthetic shader runs, so the 359 layout hits in each cached variant are by construction.
+
+**Part 3.** The [device capture](#vela-0280-phase-6a-4-replay-device-results) contains 1,138 detailed transitions from the two updated runs. Both have a median of 452 draws and 3,081 offered writes. Median push decision time went from 0.051 to 0.077 ms between runs. Descriptor preparation went from 0.799 to 1.229 ms and the command loop from 3.655 to 5.495 ms elapsed. The decision time is too small to explain that spread by itself. The two runs also differ in CPU frequency.
+
+Feed each transition's draw count, offered and emitted totals into a synthetic mixed descriptor stream. All three variants emitted 1,697,405 of 3,483,752 offered writes with the same decision fingerprint. Median Mac thread CPU time per simulated part was 9.56 µs for the reference, 9.59 µs with compute caching and 7.19 µs with in-place comparison. Each sample averages a pass over all 1,138 transitions. The ordering, resources and change patterns are synthetic. This test excludes resource preparation, GPU work and the game's single compute dispatch in part 3.
+
+**Rare gaps.** Replaying all 18,220 recorded intervals through the sparse detector recovered the nine gaps of at least four refreshes, including 58.058 ms, with identical results on reordered and duplicate feedback. The old trace-off windows have only display timestamps. The cause of the spike remains open.
+
+### Vela 0.28.0 Phase 6A-4 isolation device results
+
+**Measured 2026-12-17.** Compute caching reduced part 2 command CPU time in both orders. The extra in-place comparison saved about 11 µs in part 3 at matched workloads. Neither change established a 1% low gain. Retain the current default C for the scheduling comparison.
+
+**Method.** Repeat the [battle pan](#vela-0280-phase-6a-4-replay-device-results) on SM8850, Android 17, game 1.1.1, Turnip v27.0.0-R3 and a 1080p virtual display at 120 Hz. Keep FSR 4 HTP at 640×360 → 1280×720, MLFI FG2 2×, concurrent plan B (4/2 HVX), direct fence, post-publication stats and midpoint allowance. Restart the same APK in [replay variants](../../../android/README.md#frame-presentation-diagnostics) A (0, full snapshot), B (1, add compute caching) and C (2, also compare in place), then reverse the order. A uses preallocated scratch space. The NPU plan stays fixed across all three variants.
+
+Each launch had five 19 s windows. Start and end with tracing off. Alternate the order of levels 1 and 2 between launches with sparse feedback alone in the middle. Pool only intervals inside the trace-off windows for FPS, 1% low and interval counts. Use the reciprocal of the mean of the slowest 1%, rounded up to 46 intervals per variant. Level 1 measures replay CPU and handoff from ready to publication. Level 2 measures command CPU and supplies the frequency samples below.
+
+| Variant | Intervals | FPS | 1% low | 3 / ≥4 refreshes | ≥3 share | Max (ms) | Handoff p50 / p99 (ms) | Part 2 / 3 CPU p50 (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A | 4555 | 60.011 | 40.173 | 474 / 0 | 10.406% | 24.969 | 15.096 / 19.16 | 2.24 / 3.329 |
+| B | 4552 | 59.997 | 39.889 | 434 / 1 | 9.556% | 33.178 | 14.225 / 18.428 | 1.385 / 3.414 |
+| C | 4554 | 60.002 | 39.888 | 435 / 1 | 9.574% | 33.177 | 14.191 / 17.989 | 1.411 / 3.49 |
+
+| Launch | Battery (°C) | 3 / ≥4 refreshes | 1% low | Replay CPU p50 (ms) | Part 2 / 3 CPU p50 (ms) | Policy 0 mean / median (MHz) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A1 | 32.8–34.0 | 222 / 0 | 40.171 | 8.035 | 2.24 / 3.338 | 1182 / 1114 |
+| B1 | 34.6–35.7 | 220 / 0 | 40.176 | 7.47 | 1.34 / 3.356 | 1258 / 998 |
+| C1 | 36.2–37.3 | 200 / 0 | 40.175 | 7.291 | 1.389 / 3.432 | 1045 / 883 |
+| C2 | 37.0–37.6 | 235 / 1 | 39.608 | 7.407 | 1.43 / 3.537 | 1071 / 998 |
+| B2 | 37.9–38.8 | 214 / 1 | 39.61 | 7.271 | 1.408 / 3.443 | 1153 / 1114 |
+| A2 | 37.8–38.5 | 252 / 0 | 40.18 | 8.18 | 2.242 / 3.314 | 1192 / 998 |
+
+**Pacing.** The share of intervals lasting at least three refreshes fell by 0.85 percentage points from A to B. B and C each had one four-refresh gap in the reverse pass. As a sensitivity check only, omitting each variant's single longest interval gives 40.176 / 40.177 / 40.177 FPS. The two trace-off four-refresh gaps have display timestamps alone. The previous 58.058 ms gap did not recur. Temperatures and clocks varied despite cooldowns before C2 and A2. The CPU policy readings sample a cluster every few hundred milliseconds and cannot identify the clock of a specific draw.
+
+**Part 2.** Every detailed transition had 366 dispatches. Both cached variants hit 359 times per transition (98.09%). Median command CPU time fell by 0.855 ms from A to B. Level 1 median replay CPU time was 8.105 / 7.405 / 7.332 ms in A / B / C.
+
+**Part 3.** Times in ms. The final column measures original frames at level 1. The other columns give level 2 medians. Driver buffer preparation is nested in stage timing.
+
+| Variant | CPU | Elapsed | Descriptor prep | Vertex | Fragment | Driver buffer | Compare | Ready to display p50 / p99 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A | 3.329 | 3.504 | 0.772 | 0.187 | 0.569 | 0.108 | 0.061 | 60.817 / 68.388 |
+| B | 3.414 | 3.613 | 0.798 | 0.195 | 0.588 | 0.112 | 0.062 | 60.026 / 68.108 |
+| C | 3.49 | 3.683 | 0.819 | 0.201 | 0.599 | 0.114 | 0.051 | 59.733 / 68.08 |
+
+All three variants had a median of 452 draws and one dispatch in part 3. Fragment preparation dominated descriptor work at 4,258 writes per transition versus 2,392–2,393 vertex writes. We matched dispatches, draws, the skipped counter, pending-write probes, scans, offered writes and vertex, fragment and driver counts. We weighted each group's medians by the smaller sample count. Across 74 common groups with weight 1,136, B → C comparison time fell from 62.0 to 51.1 µs. Fragment preparation rose from 0.566 to 0.583 ms and command CPU time went from 3.329 to 3.402 ms. Mean sampled policy 0 frequency was 1,205 MHz in B and 1,058 MHz in C. The data cannot attribute the difference in whole-part time to the descriptor change.
+
+**Long intervals.** Of 1,369 long intervals in continuous traces, 1,337 went from an original to the next ticket's generated image. In level 1, comparing two-refresh with three-refresh crossings, median ready spacing rose from 33.16 to 34.45 ms, publication spacing from 32.82 to 35.63 ms and replay CPU from 7.46 to 8.84 ms. Host generation took 12.72 versus 12.87 ms. At host present the remaining time to target fell from 12.28 to 5.83 ms. Of 689 three-refresh crossings, 575 had a two-refresh target step plus one extra refresh of display delay. The other 114 had a three-refresh target step. In level 2 the corresponding part 3 command CPU medians were 3.30 and 4.04 ms, with 0.57 and 0.69 ms spent on fragment preparation.
+
+**Four-refresh events.** Sparse logging recovered all four in-window gaps (A1, B1, C2, B2) by matching both endpoints to adjacent layer timestamps. One more C1 event ended outside the window. All four crossed tickets, with 41.82–49.54 ms between publications and 12.42–12.81 ms in generation. Three had a three-refresh target step plus one extra refresh of delay. B1 requested a four-refresh step. The three separate level 2 gaps in A showed 35.41–43.86 ms between ready signals and 3.96–6.04 ms of additional handoff time. These examples implicate both source timing and handoff variability. They cannot establish the cause of the untraced gaps.
+
+**Checks.** All 1,980 layer polls reported 8,333,333 ns with at least nine shared timestamps between adjacent polls. The 30 windows contained 34,160 intervals. All 13,678 traced presentations matched the layer. Each launch took 618/618 prewarm keys and made one startup pipeline (10.7–29.4 ms). Across 6,833 traced transitions, pipeline creation and prewarm wait deltas stayed zero. In 47 complete 120-input summaries FG2 generated 5,640/5,640 eligible pairs with zero skips, cuts, errors or rejections. After the test the installed APK, display settings, app preferences, grants and both save trees matched the pre-test checks.
 
 ### AV1 movies on dav1d
 

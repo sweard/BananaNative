@@ -108,14 +108,34 @@ static void gaps_str(const result *r, char *s, size_t n) {
     for (int g = 0; g < 8; g++) if (r->gaps[g] && o < n) o += (size_t)snprintf(s + o, n - o, " %d:%d", g, r->gaps[g]);
 }
 
+static void spike_feedback(void) {
+    vkft_sample h[VKFT_HISTORY] = {0};
+    for (uint64_t i = 63; i <= 66; i++) h[i % VKFT_HISTORY] = (vkft_sample){.seq = i, .refresh = 101};
+    CHECK(!vkft_arrive(h, 63, 1000, 0, 0), "first sample");
+    CHECK(!vkft_arrive(h, 65, 1708, 0, 0), "missing feedback");
+    CHECK(vkft_arrive(h, 64, 1354, 1320, 14) == 3, "late middle sample across ring wrap");
+    CHECK(h[0].margin == 14 && h[0].earliest == 1320, "feedback timing");
+    CHECK(!vkft_arrive(h, 64, 1354, 0, 0), "duplicate feedback");
+    CHECK(!vkft_arrive(h, 66, 2061, 0, 0), "below 3.5 periods");
+    h[0] = (vkft_sample){.seq = 128, .refresh = 101};
+    CHECK(!vkft_arrive(h, 64, 4000, 0, 0) && !h[0].actual, "overwritten");
+    CHECK(!vkft_arrive(h, 128, 4000, 0, 0), "sequence hole");
+    h[1] = (vkft_sample){.seq = 129, .refresh = 102};
+    CHECK(!vkft_arrive(h, 129, 5000, 0, 0), "refresh change");
+    h[2] = (vkft_sample){.seq = 130, .refresh = 102};
+    CHECK(!vkft_arrive(h, 130, 0, 0, 0), "missing actual time");
+    CHECK(vkft_arrive(h, 130, 5357, 0, 0) == 1, "exactly 3.5 periods");
+}
+
 int main(int argc, char **argv) {
+    spike_feedback();
     midpoint_lead();
     CHECK(vkft_id(0, 7, 0) == 0 && vkft_id(7, 7, 0) == 7, "tracing off");
     CHECK(vkft_id(7, 7, 88) == 7, "guest ticket changed");
     uint32_t id = vkft_id(0, 7, 88);
     CHECK(id >> 31 && id != vkft_id(0, 7, 89), "generated IDs must be distinct");
     CHECK(!(vkft_id(0, 0x80000000u, 88) >> 31), "guest ticket high bit");
-    vkft_slot generated = {id, 88, 1}, game = {7, 89, 0};
+    vkft_slot generated = {id, 88, 1, 1}, game = {7, 89, 0, 0};
     uint32_t late = id - 512, ticket = 7;
     CHECK(!vkft_feedback(&generated, &late) && late == id - 512, "stale result matched a new trace");
     CHECK(vkft_feedback(&game, &ticket) == 89 && ticket == 7, "game feedback hidden");

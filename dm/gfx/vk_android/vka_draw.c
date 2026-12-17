@@ -189,8 +189,13 @@ int vka_state_op(vka_dstate *d, uint32_t op, const void *a, uint32_t size) {
 
 // ---------- Static buffers: zeros, a write sink, the support buffer, absent vertex inputs' defaults ----------
 static vka_span g_zero, g_sink, g_support, g_vdef;   // g_vdef: vka_vdef.h (vin_build); g_zero stays all zero for the unbound descriptors and streams
+static int g_replay_variant = VKAP_COMBINED;
 static int statics(void) {
     static int ok = -1; if (ok >= 0) return ok;
+    int variant = VKA_ENV("DM_VK_REPLAY_VARIANT", VKAP_COMBINED);
+    if (variant >= VKAP_BASELINE && variant <= VKAP_COMBINED) g_replay_variant = variant;
+    VLOG("replay variant=%d compute_cache=%d inplace_push=%d", g_replay_variant,
+         g_replay_variant != VKAP_BASELINE, g_replay_variant == VKAP_COMBINED);
     ok = vka_static(65536, V.ub_align > V.sb_align ? V.ub_align : V.sb_align, &g_zero) && vka_static(65536, V.sb_align, &g_sink) && vka_static(VKA_SUPPORT_SIZE, V.ub_align, &g_support) && vka_static(VKA_VDEF_SIZE, 16, &g_vdef);
     if (ok) { memset(g_zero.ptr, 0, 65536); memset(g_sink.ptr, 0, 65536); vka_support_fill(g_support.ptr, VKA_SUPPORT_SIZE); vka_vdef_fill(g_vdef.ptr); }
     return ok;
@@ -1655,9 +1660,13 @@ static int stage_writes(const vka_dstate *d, int st, const vka_shader *sh, const
                     *bi = (VkDescriptorBufferInfo){support->buf, support->off, VKA_SUPPORT_SIZE};
                 } else *bi = (VkDescriptorBufferInfo){g_support.buf, g_support.off, VKA_SUPPORT_SIZE};
                 break;
-            case VKA_R_DRV: { uint64_t td_ = g_prof ? cntvct() : 0;
+            case VKA_R_DRV: { uint64_t td_ = (g_prof || g_cost) ? cntvct() : 0;
                 if (!drv_seg(d, st, r[i].bank, pool, bi, c0)) return 0;
-                if (g_prof) g_ps[3] += cntvct() - td_;
+                if (g_prof || g_cost) {
+                    uint64_t dt = cntvct() - td_;
+                    if (g_prof) g_ps[3] += dt;
+                    if (g_cost) { g_cost->drv_write += dt; g_cost->drv_count++; }
+                }
                 break; }
             case VKA_R_GMEM_MAP: ok = gmem_map(bi); break;
             case VKA_R_GMEM_LOG: ok = gmem_log(bi); break;
@@ -1788,7 +1797,10 @@ static VkWriteDescriptorSet g_dw[VKAP_MAX]; static uint32_t g_dwn;
 static int push_same(VkPipelineBindPoint bp, VkPipelineLayout layout) {
     int dedup = VKA_ENV("DM_VK_PUSH_DEDUP", 1);
     int delta = VKA_ENV("DM_VK_PUSH_DELTA", V.driver_id == VK_DRIVER_ID_MESA_TURNIP || V.driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY);
-    int count = vkap_diff(&g_pd[bp == VK_PIPELINE_BIND_POINT_COMPUTE], layout, g_w.w, g_w.n, dedup, delta, g_dw);
+    vkap_state *prev = &g_pd[bp == VK_PIPELINE_BIND_POINT_COMPUTE];
+    int count = g_replay_variant == VKAP_COMBINED
+        ? vkap_diff(prev, layout, g_w.w, g_w.n, dedup, delta, g_dw)
+        : vkap_snapshot(prev, layout, g_w.w, g_w.n, dedup, delta, g_dw);
     if (!count) { g_pd_skip++; g_pd_skip_all++; return 1; }
     g_pd_push++; g_pd_push_all++;
     if (count > 0) {
@@ -1859,7 +1871,14 @@ static int bind_sets(const vka_dstate *d, vka_shader *const sh[VKA_NSTAGE], cons
         int n = g_wk.n[st];
         if (n < 0) { static _Atomic int k; if (atomic_fetch_add(&k, 1) < 16) VRED("shader %016llx: %s; skipped", (unsigned long long)s->key, g_wk.why[st]); return 0; }
         any_pool |= g_wk.pool[st];
+        uint64_t start = g_cost && st < 2 ? cntvct() : 0;
+        uint32_t before = g_w.n;
         if (!stage_writes(d, st, s, g_wk.r[st], n, g_wk.pool[st], st == 5 ? c0 : NULL)) return 0;
+        if (g_cost && st < 2) {
+            uint64_t dt = cntvct() - start;
+            if (st == 0) { g_cost->vs_write += dt; g_cost->vs_count += g_w.n - before; }
+            else { g_cost->fs_write += dt; g_cost->fs_count += g_w.n - before; }
+        }
     }
     record_stage(1, t1_);
     if (sh[2] && sh[2]->gs_fx > 0 && bp == VK_PIPELINE_BIND_POINT_GRAPHICS) {   // the claim words, zeroed (vka_spv_gs_claim); bound also when the draw takes no claim (the layout has them)
@@ -2283,6 +2302,10 @@ void vka_draw_trace(vka_record_cost *cost) {
         double ns = tick_us() * 1000.0;
         g_cost->walk *= ns;
         g_cost->writes *= ns;
+        g_cost->variant = g_replay_variant;
+        g_cost->vs_write *= ns;
+        g_cost->fs_write *= ns;
+        g_cost->drv_write *= ns;
         g_cost->compare *= ns;
         g_cost->sets *= ns;
         g_cost->pipeline *= ns;
@@ -3823,7 +3846,7 @@ static int dispatch_skip(unsigned long long di, vka_shader *const *sh) {
     static unsigned long long lo, hi;
     static int range, keys;
     uint32_t g = atomic_load_explicit(&vka_env_gen, memory_order_acquire);
-    if (gen != g) {
+    if (g_replay_variant == VKAP_BASELINE || gen != g) {
         const char *sk = getenv("DM_VK_DISPATCH_SKIP");
         range = sk && *sk;
         if (range) {
@@ -3875,11 +3898,12 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
     static vka_shader *last_cs;
     static vka_layout last_layout;
     vka_layout lay;
-    if (g_cost) { g_cost->cs_lookups++; g_cost->cs_hits += last_cs == sh[5]; }
-    if (last_cs == sh[5]) lay = last_layout;
+    int hit = g_replay_variant != VKAP_BASELINE && last_cs == sh[5];
+    if (g_cost) { g_cost->cs_lookups++; g_cost->cs_hits += hit; }
+    if (hit) lay = last_layout;
     else {
         if (!vka_layout_of(sh, 1, &lay)) SKIP("dispatch skipped: no pipeline layout");
-        last_cs = sh[5]; last_layout = lay;
+        if (g_replay_variant != VKAP_BASELINE) { last_cs = sh[5]; last_layout = lay; }
     }
     if (vka_nan_on()) vka_tex_watch_dispatch(sh[5]->key);
     d->b.dispatch[0] = (uint32_t)dp->x; d->b.dispatch[1] = (uint32_t)dp->y; d->b.dispatch[2] = (uint32_t)dp->z; d->b.nvn2 = (uint32_t)vka_nvn2();

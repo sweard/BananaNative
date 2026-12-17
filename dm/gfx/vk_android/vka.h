@@ -762,6 +762,8 @@ void vka_draw_stats(uint64_t *draws, uint64_t *skipped, uint64_t *dispatches, ui
 // Trace level 2 only. Elapsed ticks on the replay worker, converted to ns at the end of its command loop.
 typedef struct {
     uint64_t walk, writes, compare, sets, pipeline;
+    uint64_t vs_write, fs_write, drv_write;
+    uint32_t vs_count, fs_count, drv_count, variant;
     uint32_t cs_hits, cs_lookups, offered, emitted;
 } vka_record_cost;
 void vka_draw_trace(vka_record_cost *cost);

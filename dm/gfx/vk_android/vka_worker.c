@@ -297,7 +297,8 @@ static void trace_present(uint64_t ticket) {
                 VLOG("fgtrace part game=%llu idx=%u start=%llu wall=%llu cpu=%llu calls=%llu graphs=%llu setup=%llu input=%llu flush=%llu fence=%llu queue=%llu graph=%llu incomplete=%d"
                      " serial=%llu submit_fence=%llu continued=%d parked=%d cmd_start=%llu cmd_end=%llu cmd_cpu=%llu"
                      " draws=%llu dispatches=%llu skipped=%llu reads=%llu scans=%llu slot=%llu join=%llu encoder=%llu"
-                     " core_start=%d core_end=%d walk=%llu writes=%llu compare=%llu sets=%llu pipeline=%llu cs_hits=%u cs_lookups=%u offered=%u emitted=%u",
+                     " core_start=%d core_end=%d walk=%llu writes=%llu compare=%llu sets=%llu pipeline=%llu cs_hits=%u cs_lookups=%u offered=%u emitted=%u"
+                     " variant=%u vs_write=%llu fs_write=%llu drv_write=%llu vs_count=%u fs_count=%u drv_count=%u",
                      (unsigned long long)ticket, i + 1, (unsigned long long)d->start, (unsigned long long)d->wall,
                      (unsigned long long)d->cpu, (unsigned long long)s->calls, (unsigned long long)s->graphs,
                      (unsigned long long)s->setup_ns, (unsigned long long)s->input_ns, (unsigned long long)s->flush_ns,
@@ -310,7 +311,9 @@ static void trace_present(uint64_t ticket) {
                      (unsigned long long)(d->after.join - d->before.join), (unsigned long long)(d->after.encoder - d->before.encoder),
                      d->core_start, d->core_end, (unsigned long long)d->cost.walk, (unsigned long long)d->cost.writes,
                      (unsigned long long)d->cost.compare, (unsigned long long)d->cost.sets, (unsigned long long)d->cost.pipeline,
-                     d->cost.cs_hits, d->cost.cs_lookups, d->cost.offered, d->cost.emitted);
+                     d->cost.cs_hits, d->cost.cs_lookups, d->cost.offered, d->cost.emitted,
+                     d->cost.variant, (unsigned long long)d->cost.vs_write, (unsigned long long)d->cost.fs_write,
+                     (unsigned long long)d->cost.drv_write, d->cost.vs_count, d->cost.fs_count, d->cost.drv_count);
             }
         }
     }

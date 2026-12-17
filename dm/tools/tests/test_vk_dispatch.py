@@ -24,6 +24,8 @@ typedef struct { uint64_t key; } vka_shader;
 typedef struct { const vka_shader *cs; } vka_layout;
 static struct { int cs_lookups, cs_hits; } cost, *g_cost = &cost;
 static _Atomic uint32_t vka_env_gen = 1;
+enum { VKAP_BASELINE, VKAP_COMPUTE, VKAP_COMBINED };
+static int g_replay_variant;
 static int reads, lookups, fail;
 static const char *range_value, *keys_value;
 static const char *control(const char *name) {
@@ -47,13 +49,17 @@ static const vka_shader *resolve(vka_shader **sh) {
     @LAYOUT@
     return lay.cs;
 }
-int main(void) {
+int main(int argc, char **argv) {
+    assert(argc == 2);
+    g_replay_variant = atoi(argv[1]);
     vka_shader a = {0xab}, b = {0xab}, *sh[8] = {[5] = &a};
     for (int i = 0; i < 366; i++) {
         assert(!dispatch_skip(i, sh));
         assert(resolve(sh) == &a);
     }
-    assert(reads == 2 && lookups == 1 && cost.cs_lookups == 366 && cost.cs_hits == 365);
+    if (g_replay_variant == VKAP_BASELINE) {
+        assert(reads == 732 && lookups == 366 && cost.cs_lookups == 366 && !cost.cs_hits);
+    } else assert(reads == 2 && lookups == 1 && cost.cs_lookups == 366 && cost.cs_hits == 365);
     range_value = "3,5"; vka_env_gen++;
     assert(!dispatch_skip(2, sh) && dispatch_skip(3, sh) && dispatch_skip(5, sh) && !dispatch_skip(6, sh));
     range_value = "9"; vka_env_gen++;
@@ -68,10 +74,12 @@ int main(void) {
     sh[5] = &b; fail = 1;
     assert(!resolve(sh));
     sh[5] = &a;
-    assert(resolve(sh) == &a && lookups == 2);
+    // With the provider still failing only a cached lookup can succeed.
+    assert(resolve(sh) == (g_replay_variant ? &a : NULL));
+    assert(lookups == (g_replay_variant ? 2 : 368));
     sh[5] = &b; fail = 0; g_cost = NULL;
-    assert(resolve(sh) == &b && resolve(sh) == &b && lookups == 3);
-    assert(cost.cs_lookups == 368 && cost.cs_hits == 366);
+    assert(resolve(sh) == &b && resolve(sh) == &b && lookups == (g_replay_variant ? 3 : 370));
+    assert(cost.cs_lookups == 368 && cost.cs_hits == (g_replay_variant ? 366 : 0));
     return 0;
 }
 """
@@ -79,4 +87,6 @@ int main(void) {
             source, exe = Path(d) / 'dispatch.c', Path(d) / 'dispatch'
             source.write_text(fixture.replace('@FILTERS@', filters).replace('@LAYOUT@', layout), encoding='utf-8')
             subprocess.run(['cc', '-std=c11', '-O2', str(source), '-o', str(exe)], check=True)
-            subprocess.run([str(exe)], check=True)
+            for variant in ('0', '1', '2'):
+                with self.subTest(variant=variant):
+                    subprocess.run([str(exe), variant], check=True)

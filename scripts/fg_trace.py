@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Analyze one Android DM_VK_FG_TRACE run. Input times and CSV fields are in ns."""
+"""Analyze one Android DM_VK_FG_TRACE or DM_VK_FG_SPIKE run. Times are in ns."""
 import argparse
 from bisect import bisect_right
 import csv
@@ -29,6 +29,9 @@ COMMAND_TIMES = 'pre_cmd cmd_wall post_cmd'.split()
 RECORD_TIMES = 'walk writes compare sets pipeline'.split()
 RECORD_COUNTS = 'cs_hits cs_lookups offered emitted'.split()
 RECORD_FIELDS = RECORD_TIMES + RECORD_COUNTS + ['core_start', 'core_end']
+STAGE_TIMES = 'vs_write fs_write drv_write'.split()
+STAGE_COUNTS = 'vs_count fs_count drv_count'.split()
+STAGE_FIELDS = ['variant'] + STAGE_TIMES + STAGE_COUNTS
 PART_CONTEXT = 'seq swap nvn gen parts direct post gap slow1 stick_age handoff handoff_change'.split()
 STALL_COUNTERS = ('replay', 'replaycpu', 'sr', 'graph', 'pso', 'make', 'pw')
 INTERVAL_FIELDS = ('gap slow1 advance prewall handoff handoff_change first_part last_part last_from_ready'.split()
@@ -43,6 +46,7 @@ def join_parts(ticket):
     parts = [detail[i] for i in sorted(detail)]
     commands = any(k in p for p in parts for k in COMMAND_FIELDS)
     record = any(k in p for p in parts for k in RECORD_FIELDS)
+    stages = any(k in p for p in parts for k in STAGE_FIELDS)
     end = work['first_begin']
     for i, part in enumerate(parts, 1):
         if part['idx'] != i or part['start'] < end or min(part['wall'], part['cpu']) < 0:
@@ -63,9 +67,48 @@ def join_parts(ticket):
                     or part['cs_hits'] > part['cs_lookups']):
                 return
             part['set_record'] = part['sets'] - part['compare']
+        if stages and (not record or part.get('variant') not in (0, 1, 2)
+                       or part['variant'] != parts[0]['variant']
+                       or any(part.get(k, -1) < 0 for k in STAGE_TIMES + STAGE_COUNTS)):
+            return
     if (parts[0]['start'] == work['first_begin'] and parts[0]['start'] + parts[0]['wall'] == work['first_end']
             and parts[-1]['start'] == work['last_begin'] and end == work['last_end']):
         work['detail'] = parts
+
+
+SPIKE_FIELDS = ('swap seq refresh prev_game game prev_gen gen prev_actual actual prev_filled filled '
+                'begin end acquire submit present returned prev_want want earliest margin').split()
+SPIKE_TIMES = 'gap publication_gap fg_host present_to_target target_gap target_to_display'.split()
+
+
+def read_spikes(lines):
+    """Sparse samples have no denominator. Never include them in FPS, lows or percentiles."""
+    found = {}
+    for number, line in enumerate(lines, 1):
+        match = re.search(r'\bfgspike (.*)', line)
+        if not match:
+            continue
+        data = {k: int(v) for k, v in re.findall(r'(\w+)=(-?\d+)', match[1])}
+        if (any(data.get(k, -1) < 0 for k in SPIKE_FIELDS)
+                or not all(data[k] for k in ('seq', 'refresh', 'prev_actual'))
+                or max(data['gen'], data['prev_gen']) > 1
+                or not data['begin'] <= data['end'] <= data['submit'] <= data['present'] <= data['returned']
+                or 2 * (data['actual'] - data['prev_actual']) < 7 * data['refresh']):
+            raise ValueError(f'invalid fgspike on line {number}')
+        row = {k: data[k] for k in SPIKE_FIELDS}
+        row['gap'] = data['actual'] - data['prev_actual']
+        if data['filled'] and data['prev_filled']:
+            row['publication_gap'] = data['filled'] - data['prev_filled']
+        row['fg_host'] = data['end'] - data['begin']
+        if data['want']:
+            row['present_to_target'] = data['want'] - data['present']
+            row['target_to_display'] = data['actual'] - data['want']
+            if data['prev_want']:
+                row['target_gap'] = data['want'] - data['prev_want']
+        key = row['swap'], row['seq']
+        if found.setdefault(key, row) != row:
+            raise ValueError(f'conflicting fgspike on line {number}, use one run per log')
+    return [found[key] for key in sorted(found)]
 
 
 def read_trace(lines):
@@ -359,9 +402,14 @@ def report_parts(rows):
             cores = [p for p in record if min(p['core_start'], p['core_end']) >= 0]
             print('      recording', ' '.join(f'{k}={sum(p[k] for p in record)}' for k in RECORD_COUNTS),
                   f"core_changed={sum(p['core_start'] != p['core_end'] for p in cores)}/{len(cores)}")
+        stages = [p for p in record if 'variant' in p]
+        if stages:
+            print('      variants', sorted({p['variant'] for p in stages}),
+                  ' '.join(f'{k}={sum(p[k] for p in stages)}' for k in STAGE_COUNTS))
         for samples, keys in ((parts, ('wall', 'cpu')),
                               (commands, COMMAND_TIMES + ['cmd_cpu', 'slot', 'join', 'encoder']),
                               (record, RECORD_TIMES + ['set_record']),
+                              (stages, STAGE_TIMES),
                               (sr, ('setup', 'input', 'flush', 'fence', 'queue', 'graph'))):
             if not samples:
                 continue
@@ -423,6 +471,7 @@ def main():
     parser.add_argument('log', type=Path)
     parser.add_argument('--csv', type=Path, help='export joined measurements')
     parser.add_argument('--parts-csv', type=Path, help='export complete replay breakdowns from DM_VK_FG_TRACE=2')
+    parser.add_argument('--spikes-csv', type=Path, help='export only DM_VK_FG_SPIKE events, without frame statistics')
     parser.add_argument('--cadence-30-to-60', action='store_true',
                         help='compare game and display gaps for 2× FG at 30 game FPS on 60/90/120 Hz displays')
     parser.add_argument('--stalls', action='store_true', help='compare the slowest display intervals and scripted turns')
@@ -432,6 +481,19 @@ def main():
     if not 0 <= args.turn_window_ms[0] < args.turn_window_ms[1]:
         parser.error('turn window must have 0 <= START < END')
     try:
+        if args.spikes_csv:
+            if args.csv or args.parts_csv or args.stalls or args.cadence_30_to_60:
+                parser.error('export sparse events separately from continuous traces')
+            if args.log.resolve() == args.spikes_csv.resolve():
+                parser.error('select separate log and CSV paths')
+            with args.log.open(encoding='utf-8', errors='replace') as f:
+                spikes = read_spikes(f)
+            with args.spikes_csv.open('w', newline='', encoding='utf-8') as f:
+                writer = csv.DictWriter(f, SPIKE_FIELDS + SPIKE_TIMES)
+                writer.writeheader()
+                writer.writerows(spikes)
+            print(f'fgspike records={len(spikes)} (sparse display feedback only)')
+            return
         with args.log.open(encoding='utf-8', errors='replace') as f:
             rows = read_trace(f)
         paths = [path.resolve() for path in (args.log, args.csv, args.parts_csv) if path]
@@ -449,7 +511,7 @@ def main():
         if args.parts_csv:
             with args.parts_csv.open('w', newline='', encoding='utf-8') as f:
                 writer = csv.DictWriter(f, PART_CONTEXT + PART_FIELDS + COMMAND_FIELDS + COMMAND_TIMES
-                                        + ['prev_fg_overlap'] + RECORD_FIELDS + ['set_record'])
+                                        + ['prev_fg_overlap'] + RECORD_FIELDS + ['set_record'] + STAGE_FIELDS)
                 writer.writeheader()
                 writer.writerows(part_rows(rows))
         report(rows, args.cadence_30_to_60, args.turn_window_ms if args.stalls else None)

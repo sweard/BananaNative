@@ -75,7 +75,8 @@ static struct { uint64_t n, ns; } g_filled[PRING];   // when each ticket's frame
 // sequence, even when the next game frame has already disabled tracing.
 static vkft_slot g_trace_ids[2][PRING];
 static uint64_t g_trace_serial, g_trace_swap;
-static struct { int on; uint64_t filled, begin, end; } g_trace;
+static struct { int on, spike; uint64_t filled, begin, end; } g_trace;
+static vkft_sample g_history[VKFT_HISTORY];
 static VkSurfaceTransformFlagBitsKHR g_pre = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;   // the swapchain's preTransform
 static VkImageView g_sview[MAXIMG];   // the swapchain images as colour attachments (pre-rotation, FSR, the overlay)
 // Device scaling (DM_VK_PRESENT_SCALE=device): a picture scaled up gets a swapchain whose extent is the window's size divided by the picture's scale, so the picture fills
@@ -747,6 +748,7 @@ static int swap_create(void) {
     g_last_desired = 0; g_recreate = 0;
     ++g_trace_swap;
     memset(g_trace_ids, 0, sizeof g_trace_ids);
+    memset(g_history, 0, sizeof g_history);
     g_refresh_n = 0;
     if (g_fg_on) g_fps_set = 0;   // frame generation: the window's frame rate asked for again with the new swapchain (frame_rate), and its refresh read again after it
     VLOG("swapchain %ux%u, %u images, format %d, FIFO, transform %#x (surface %#x%s), refresh %.2f Hz%s", ext.width, ext.height, g_nimg, pick.format, pre, caps.currentTransform,
@@ -793,14 +795,32 @@ static pq_item g_pq[PQ];
 static uint64_t g_pq_in, g_pq_read, g_pq_done, g_pq_fill;   // tickets: reserved, taken by the present thread, shown; filled (a ticket is reserved by the game's present, filled when the replay reaches it: vka_worker.c)
 
 static void pres_note(uint64_t n, double t) { if (!n) return; g_pres[n % PRING].n = n; g_pres[n % PRING].t = t; }
+static void spike_log(uint64_t seq) {
+    const vkft_sample *a = &g_history[(seq - 1) % VKFT_HISTORY], *b = &g_history[seq % VKFT_HISTORY];
+    VLOG("fgspike swap=%llu seq=%llu refresh=%llu prev_game=%llu game=%llu prev_gen=%d gen=%d"
+         " prev_actual=%llu actual=%llu prev_filled=%llu filled=%llu begin=%llu end=%llu acquire=%llu"
+         " submit=%llu present=%llu returned=%llu prev_want=%llu want=%llu earliest=%llu margin=%llu",
+         (unsigned long long)g_trace_swap, (unsigned long long)seq, (unsigned long long)b->refresh,
+         (unsigned long long)a->game, (unsigned long long)b->game, a->gen, b->gen,
+         (unsigned long long)a->actual, (unsigned long long)b->actual, (unsigned long long)a->filled,
+         (unsigned long long)b->filled, (unsigned long long)b->begin, (unsigned long long)b->end,
+         (unsigned long long)b->acquire, (unsigned long long)b->submit, (unsigned long long)b->present,
+         (unsigned long long)b->returned, (unsigned long long)a->want, (unsigned long long)b->want,
+         (unsigned long long)b->earliest, (unsigned long long)b->margin);
+}
 static void timing_poll(void) {
     if (!V.display_timing || !g_swap || !vk.vkGetPastPresentationTimingGOOGLE) return;
     VkPastPresentationTimingGOOGLE pt[16]; uint32_t n = 16;
     if (vk.vkGetPastPresentationTimingGOOGLE(V.dev, g_swap, &n, pt) < 0) return;
     for (uint32_t i = 0; i < n; i++) {
         uint32_t id = pt[i].presentID;
-        uint64_t seq = vkft_feedback(&g_trace_ids[id >> 31][id % PRING], &pt[i].presentID);
-        if (seq) {
+        const vkft_slot *slot = &g_trace_ids[id >> 31][id % PRING];
+        uint64_t seq = vkft_feedback(slot, &pt[i].presentID);
+        if (seq && slot->sparse) {
+            unsigned found = vkft_arrive(g_history, seq, pt[i].actualPresentTime, pt[i].earliestPresentTime, pt[i].presentMargin);
+            if (found & 1) spike_log(seq);
+            if (found & 2) spike_log(seq + 1);
+        } else if (seq) {
             VLOG("fgtrace show seq=%llu actual=%llu earliest=%llu margin=%llu", (unsigned long long)seq,
                  (unsigned long long)pt[i].actualPresentTime, (unsigned long long)pt[i].earliestPresentTime,
                  (unsigned long long)pt[i].presentMargin);
@@ -979,8 +999,8 @@ static int present_one(const pq_item *it, int midpoint) {
     uint64_t fence = it->fence;
     // Keep the explicit wait for generated images. On Turnip with host-signalled timelines the driver can hold their copy while Android shows the image.
     if (fence && (!it->src || it->own) && present_order(fence)) { fence = 0; vka_barrier(cb); }
-    uint64_t seq = g_trace.on ? ++g_trace_serial : 0;
-    vka_fgt_pr_begin(cb, k, !it->ticket, seq);
+    uint64_t seq = g_trace.on || g_trace.spike ? ++g_trace_serial : 0;
+    vka_fgt_pr_begin(cb, k, !it->ticket, g_trace.on ? seq : 0);
     int cx = 0, cy = 0, cw = im ? (int)im->w : 1, ch = im ? (int)im->h : 1;
     if (it->has_crop && it->crop[2] > 0 && it->crop[3] > 0) { cx = it->crop[0]; cy = it->crop[1]; cw = it->crop[2]; ch = it->crop[3]; }
     int ew = (int)(rot_quarter(g_pre) ? g_ext.height : g_ext.width), eh = (int)(rot_quarter(g_pre) ? g_ext.width : g_ext.height);   // the display, as the user sees it
@@ -1133,8 +1153,14 @@ static int present_one(const pq_item *it, int midpoint) {
     pthread_mutex_unlock(&V.qmu);
     if (seq) {
         if (V.display_timing && (pr == VK_SUCCESS || pr == VK_SUBOPTIMAL_KHR)) {
-            g_trace_ids[id >> 31][id % PRING] = (vkft_slot){id, seq, !it->ticket};
+            g_trace_ids[id >> 31][id % PRING] = (vkft_slot){id, seq, !it->ticket, g_trace.spike};
+            if (g_trace.spike) g_history[seq % VKFT_HISTORY] = (vkft_sample){
+                .seq = seq, .game = it->cr_ticket, .gen = !it->ticket, .refresh = g_refresh_ns,
+                .filled = g_trace.filled, .begin = g_trace.begin, .end = g_trace.end,
+                .acquire = acquire_ns, .submit = th0, .present = present, .returned = returned, .want = want};
         }
+    }
+    if (g_trace.on) {
         VLOG("fgtrace send seq=%llu swap=%llu game=%llu gen=%d refresh=%llu filled=%llu begin=%llu end=%llu acquire=%llu submit=%llu present=%llu returned=%llu want=%llu timing=%d result=%d",
              (unsigned long long)seq, (unsigned long long)g_trace_swap, (unsigned long long)it->cr_ticket, !it->ticket,
              (unsigned long long)g_refresh_ns, (unsigned long long)g_trace.filled, (unsigned long long)g_trace.begin,
@@ -1173,9 +1199,12 @@ static void *present_main(void *arg) {
         // the queue lock until the frame ends, which held the replay's next submissions back)
         vka_crumb_present_ctx(it.cr_ticket, it.frame, it.cr_fence);   // DM_VK_CRUMBS: the present's crumbs name it
         g_trace.on = mtl_present_trace();
-        if (g_trace.on) g_trace.begin = now_ns();
+        int spike = !g_trace.on && V.display_timing && VKA_ENV("DM_VK_FG_SPIKE", 0);
+        if (spike && !g_trace.spike) ++g_trace_serial;   // never bridge an unobserved span
+        g_trace.spike = spike;
+        if (g_trace.on || spike) g_trace.begin = now_ns();
         int ng = g_surf && !it.own ? vka_fg_frame(it.t.serial, it.has_crop ? it.crop : NULL, it.period, it.fence && present_order(it.fence) ? 0 : it.fence, (int)it.t.d.format, gen, &hold, &out_period, game_t, acquire_wait, game_wait) : 0;
-        if (g_trace.on) g_trace.end = now_ns();
+        if (g_trace.on || spike) g_trace.end = now_ns();
         double game_period = it.period;
         g_fg_on = out_period > 0;
         if (out_period > 0) it.period = out_period;

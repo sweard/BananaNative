@@ -105,6 +105,41 @@ class TraceTests(unittest.TestCase):
                     timing.replace('core_start=2', 'core_start=-2')):
             self.assertEqual(rows(a + timing, b + bad), [])
         self.assertEqual(rows(first + timing, second + timing), [])
+        fields = ' variant=2 vs_write=100 fs_write=310 drv_write=6 vs_count=13 fs_count=3 drv_count=4'
+        for variant in (0, 1, 2):
+            extra = timing + fields.replace('variant=2', f'variant={variant}')
+            self.assertEqual([r['variant'] for r in rows(a + extra, b + extra)], [variant, variant])
+        for bad in ('', fields.replace('variant=2', 'variant=1'), fields.replace(' vs_count=13', ''),
+                    fields.replace('drv_write=6', 'drv_write=-1')):
+            self.assertEqual(rows(a + timing + fields, b + timing + bad), [])
+
+    def test_sparse_feedback_never_enters_continuous_metrics(self):
+        event = ('[vk] fgspike swap=1 seq=14 refresh=100 prev_game=8 game=9 prev_gen=0 gen=1 '
+                 'prev_actual=800 actual=1150 prev_filled=460 filled=860 begin=870 end=932 acquire=15 '
+                 'submit=949 present=991 returned=1001 prev_want=750 want=1050 earliest=1040 margin=33')
+        log = capture(120, 4)
+        self.assertEqual(trace.read_trace([event] + log), trace.read_trace(log))
+        self.assertEqual(trace.read_spikes(log), [])
+        row, = trace.read_spikes(log + [event, event])
+        self.assertEqual([row[k] for k in trace.SPIKE_TIMES], [350, 400, 62, 59, 300, 100])
+        for change in ('actual=1149', 'actual=0', 'present=8', 'refresh=0', 'gen=2', 'swap=-1'):
+            with self.assertRaises(ValueError):
+                trace.read_spikes([event + ' ' + change])
+        for bad in ([event.split(' margin')[0]], [event, event.replace('margin=33', 'margin=1')]):
+            with self.assertRaises(ValueError):
+                trace.read_spikes(bad)
+        with tempfile.TemporaryDirectory() as folder:
+            src, dest = [Path(folder) / name for name in ('events.log', 'spikes.csv')]
+            src.write_text(event)
+            args = ['fg_trace', str(src), '--spikes-csv', str(dest)]
+            with patch.object(sys, 'argv', args), contextlib.redirect_stdout(io.StringIO()):
+                trace.main()
+            with dest.open() as f:
+                self.assertEqual(next(csv.DictReader(f))['gap'], '350')
+            with patch.object(sys, 'argv', args[:-1] + [str(src)]), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit):
+                    trace.main()
+            self.assertEqual(src.read_text(), event)
 
     def test_replay_parts_follow_the_advancing_image_only(self):
         lines = capture(120, 6) + list(reversed(list(breakdown(2)))) + list(breakdown(3, 1))

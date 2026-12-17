@@ -198,6 +198,25 @@ The 6A-4 follow-up adds these optional fields at level 2. Earlier traces leave t
 - `walk` covers resource resolution, `writes` covers stage descriptor preparation and `pipeline` covers the main graphics and compute pipeline lookups, including waits there.
 - `sets` covers successful set 0 updates and binding. It includes `compare`, the push decision. The analyzer subtracts that decision to report `set_record`. This includes descriptor allocation and updates for regular sets, or queuing the push when the encoder is active. It excludes later driver work on the encoder thread. These fields do not partition the whole loop.
 - `cs_hits` counts reuses of the last compute layout among `cs_lookups` attempts. `offered` and `emitted` count set 0 push writes before and after filtering. Regular descriptor sets are excluded.
+- `variant` identifies the replay configuration. `vs_write` and `fs_write` time vertex and fragment descriptor preparation. `vs_count` and `fs_count` count their writes. `drv_write` and `drv_count` measure successful driver constant buffer preparation across stages. Driver time overlaps the stage timings. Keep it separate when adding costs.
+
+For a controlled comparison, set `DM_VK_REPLAY_VARIANT` before starting the game. Each launch logs the selected variant. The APK, presentation policy, frame generation engines and timing code are shared.
+
+| Value | Compute layouts and diagnostic filters | Push descriptor comparison |
+|---|---|---|
+| 0 | Resolve each dispatch | Full snapshot |
+| 1 | Reuse the last layout and cached filter settings | Full snapshot |
+| 2 (default) | Same as 1 | Compare and replace keys in place |
+
+The reference uses the old comparison algorithm with preallocated scratch space and the same key representation as the default path. It shares the current probes and invalidation rules. Compare 0 against 1 for compute caching, then 1 against 2 for in-place comparison.
+
+For rare gaps on a 120 Hz panel with 2× FG, set `DM_VK_FG_SPIKE=1` with `DM_VK_FG_TRACE=0`. The present thread uses existing Vulkan display feedback and a 64-image history. It logs `fgspike` only for adjacent submissions at least 3.5 refresh periods apart, rounded to four or more. It issues no additional GPU timing queries. A missing endpoint, a swapchain change, an overwritten slot or a refresh change prevents the comparison. Continuous tracing takes precedence. Leave both switches off for the primary pacing run.
+
+```sh
+python3 scripts/fg_trace.py game.log --spikes-csv spikes.csv
+```
+
+Use `publication_gap` for the time between the two tickets being filled, `fg_host` for the current ticket's generation call, `present_to_target` for time left at host present, and `target_to_display` for actual minus requested time. The target already includes the half-refresh adjustment. A same-ticket pair shares one generation call. The sparse log has no total interval count and cannot give FPS or 1% low.
 
 SR fields are totals in nanoseconds within that part. Use `calls` for upscale attempts and `graphs` for completed graphs, including separate tiles. The SR percentiles exclude parts with no calls and those marked `incomplete=1` after an upscale failure or when the bridge lacks the optional timing entry point. Worker time includes SR. The following host timings overlap the ticket totals.
 
