@@ -224,6 +224,10 @@ done:
 // ---------- The walker ----------
 static uint8_t g_mem[4096];   // "guest memory" at address 0x10000 for the read callback
 static int rd(void *ctx, uint64_t a, void *out, size_t n) { (void)ctx; if (a < 0x10000 || a + n > 0x10000 + sizeof g_mem) return 0; memcpy(out, g_mem + (a - 0x10000), n); return 1; }
+static int counted_rd(void *ctx, uint64_t a, void *out, size_t n) {
+    ++*(int *)ctx;
+    return rd(NULL, a, out, n);
+}
 
 static void test_walk(void) {
     static vka_bstate s; memset(&s, 0, sizeof s);
@@ -280,13 +284,30 @@ static void test_walk(void) {
         for (int k = 0; k < 3; k++) memcpy(g_mem + 0x40 + 8 * k, &hs[k], 4);
         dmsh_vk_bind ab = {.kind = DMSH_VK_KIND_TEX_UBO, .desc = 1, .binding = 256, .count = 3, .reg = 0, .off = 0x40, .skind = DMSH_VK_KIND_SAMP_UBO, .sreg = 0, .soff = 0x40, .dim = 2};
         dmsh_vk_entry ea = {.stage = DMSH_VK_STAGE_FS, .bind_count = 1};
-        int na = vka_walk(&s, 1, &ea, &ab, 0, 64, rd, NULL, r, 32, NULL, why, sizeof why);
+        int reads = 0;
+        int na = vka_walk(&s, 1, &ea, &ab, 0, 64, counted_rd, &reads, r, 32, NULL, why, sizeof why);
+        CHECK(reads == 3, "one combined handle read per array element, got %d", reads);
         CHECK(na == 3 && r[0].tid == 121 && r[0].sid == 231 && r[1].tid == 122 && r[1].sid == 232 && r[2].tid == 123 && r[2].sid == 233 && r[2].elem == 2,
               "uniform buffer handle array: %d, %d/%d %d/%d %d/%d", na, r[0].tid, r[0].sid, r[1].tid, r[1].sid, r[2].tid, r[2].sid);
         vka_texu_elem = 0;   // DM_VK_TEXU_ELEM=0: every element from the base, as before
         na = vka_walk(&s, 1, &ea, &ab, 0, 64, rd, NULL, r, 32, NULL, why, sizeof why);
         CHECK(na == 3 && r[1].tid == 121 && r[2].sid == 231, "DM_VK_TEXU_ELEM=0: %d/%d", r[1].tid, r[2].sid);
         vka_texu_elem = 1;
+        // The sampler can precede the texture. A shared offset in different slots still names two words.
+        uint32_t samp = 8u << 20, tex = 17;
+        memcpy(g_mem + 0x40, &samp, 4); memcpy(g_mem + 0x48, &tex, 4);
+        ab.count = 1; ab.soff = 0x48; reads = 0;
+        na = vka_walk(&s, 1, &ea, &ab, 0, 64, counted_rd, &reads, r, 32, NULL, why, sizeof why);
+        CHECK(na == 1 && reads == 2 && r[0].tid == 117 && r[0].sid == 208, "split handle reads %d, %d/%d", reads, r[0].tid, r[0].sid);
+        ab.sreg = 2; ab.off = ab.soff = 0x10; reads = 0;
+        memcpy(g_mem + 0x110, &samp, 4);
+        na = vka_walk(&s, 1, &ea, &ab, 0, 64, counted_rd, &reads, r, 32, NULL, why, sizeof why);
+        CHECK(na == 1 && reads == 2 && r[0].tid == 105 && r[0].sid == 214, "different slots read %d, %d/%d", reads, r[0].tid, r[0].sid);
+        // No reuse across draws, even at the same address.
+        ab.sreg = 0; ab.off = ab.soff = 0x40; reads = 0;
+        memcpy(g_mem + 0x40, &tex, 4);
+        na = vka_walk(&s, 1, &ea, &ab, 0, 64, counted_rd, &reads, r, 32, NULL, why, sizeof why);
+        CHECK(na == 1 && reads == 1 && r[0].tid == 117 && r[0].sid == VKA_SID_POOL_ZERO, "fresh handle, pool sampler zero");
     }
     // A handle of all ones (0xFFFFFFFF: an engine's "none", Kirby's Star-Crossed World shaders) binds nothing, as a handle of 0 does, in a uniform buffer, its texture-and-sampler
     // OR and a texture slot; an ordinary handle beside it still binds

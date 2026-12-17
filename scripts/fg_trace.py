@@ -23,6 +23,9 @@ TICKET_FIELDS = {
 }
 OPTIONAL_FIELDS = 'precpu guest nvn stick_age'.split()
 PART_FIELDS = 'game idx start wall cpu calls graphs setup input flush fence queue graph incomplete'.split()
+COMMAND_FIELDS = ('serial submit_fence continued parked cmd_start cmd_end cmd_cpu '
+                  'draws dispatches skipped reads scans slot join encoder').split()
+COMMAND_TIMES = 'pre_cmd cmd_wall post_cmd'.split()
 PART_CONTEXT = 'seq swap nvn gen parts direct post gap slow1 stick_age handoff handoff_change'.split()
 STALL_COUNTERS = ('replay', 'replaycpu', 'sr', 'graph', 'pso', 'make', 'pw')
 INTERVAL_FIELDS = ('gap slow1 advance prewall handoff handoff_change first_part last_part last_from_ready'.split()
@@ -35,11 +38,20 @@ def join_parts(ticket):
     if not work or not detail or len(detail) != work['parts']:
         return
     parts = [detail[i] for i in sorted(detail)]
+    commands = any(k in p for p in parts for k in COMMAND_FIELDS)
     end = work['first_begin']
     for i, part in enumerate(parts, 1):
         if part['idx'] != i or part['start'] < end or min(part['wall'], part['cpu']) < 0:
             return
         end = part['start'] + part['wall']
+        if commands:
+            if (any(part.get(k, -1) < 0 for k in COMMAND_FIELDS)
+                    or not part['start'] <= part['cmd_start'] <= part['cmd_end'] <= end
+                    or part['scans'] > part['reads'] or max(part['continued'], part['parked']) > 1):
+                return
+            part['pre_cmd'] = part['cmd_start'] - part['start']
+            part['cmd_wall'] = part['cmd_end'] - part['cmd_start']
+            part['post_cmd'] = end - part['cmd_end']
     if (parts[0]['start'] == work['first_begin'] and parts[0]['start'] + parts[0]['wall'] == work['first_end']
             and parts[-1]['start'] == work['last_begin'] and end == work['last_end']):
         work['detail'] = parts
@@ -284,6 +296,11 @@ def with_intervals(rows):
             r['advance'] = r['game'] - a['game']
             if not r['advance']:
                 continue  # generated -> original on the same ticket
+            # The preceding ticket's host FG call can still be running during replay.
+            # Its intersection with the whole SR part is an upper bound on SR overlap.
+            if r.get('detail') and not a['gen'] and 0 < a['begin'] < a['end']:
+                r['detail'] = [dict(p, prev_fg_overlap=max(0, min(a['end'], p['start'] + p['wall'])
+                                                          - max(a['begin'], p['start']))) for p in r['detail']]
             if 0 < a.get('pushed', 0) <= r.get('entry', 0) and r.get('precpu', -1) >= 0:
                 r['prewall'] = r['entry'] - a['pushed']
             if 0 < r.get('ready', 0) <= r['filled']:
@@ -319,9 +336,19 @@ def report_parts(rows):
         sr = [p for p in parts if p['calls'] and p['graphs'] and not p['incomplete']]
         print(f'    part={idx}/{count} n={len(parts)} sr_samples={len(sr)} '
               f"incomplete={sum(bool(p['incomplete']) for p in parts)}")
-        for key in ('wall', 'cpu', 'setup', 'input', 'flush', 'fence', 'queue', 'graph'):
-            samples = parts if key in ('wall', 'cpu') else sr
-            if samples:
+        overlaps = [p['prev_fg_overlap'] for p in parts if 'prev_fg_overlap' in p]
+        if overlaps:
+            print(f'      prev_fg_overlap={sum(t > 0 for t in overlaps)}/{len(overlaps)}')
+        commands = [p for p in parts if 'cmd_wall' in p]
+        if commands:
+            print('      commands', ' '.join(f'{k}={sum(p[k] for p in commands)}'
+                                            for k in ('draws', 'dispatches', 'skipped', 'reads', 'scans', 'continued', 'parked')))
+        for samples, keys in ((parts, ('wall', 'cpu')),
+                              (commands, COMMAND_TIMES + ['cmd_cpu', 'slot', 'join', 'encoder']),
+                              (sr, ('setup', 'input', 'flush', 'fence', 'queue', 'graph'))):
+            if not samples:
+                continue
+            for key in keys:
                 stats = distribution([p[key] for p in samples])
                 print(f"      {key} p50_ms={stats['p50_ms']:.3f} p99_ms={stats['p99_ms']:.3f}")
 
@@ -404,7 +431,7 @@ def main():
                 writer.writerows({k: v for k, v in r.items() if k != 'detail'} for r in rows)
         if args.parts_csv:
             with args.parts_csv.open('w', newline='', encoding='utf-8') as f:
-                writer = csv.DictWriter(f, PART_CONTEXT + PART_FIELDS)
+                writer = csv.DictWriter(f, PART_CONTEXT + PART_FIELDS + COMMAND_FIELDS + COMMAND_TIMES + ['prev_fg_overlap'])
                 writer.writeheader()
                 writer.writerows(part_rows(rows))
         report(rows, args.cadence_30_to_60, args.turn_window_ms if args.stalls else None)

@@ -55,6 +55,43 @@ def breakdown(game, count=6):
 
 
 class TraceTests(unittest.TestCase):
+    def test_previous_fg_overlap_is_clipped_and_only_uses_adjacent_tickets(self):
+        rows = trace.read_trace(capture(120, 4) + list(breakdown(2, 3)))
+        start = rows[2]['first_begin']
+        rows[1].update(begin=start+500000, end=start+2000000)
+        def overlaps():
+            return [p.get('prev_fg_overlap') for p in trace.part_rows(trace.with_intervals(rows))]
+
+        self.assertEqual(overlaps(), [400000, 900000, 0])
+        rows[1].update(begin=0, end=0)
+        self.assertEqual(overlaps(), [None]*3)
+        rows[1].update(begin=start, end=start+500000, gen=1)
+        self.assertEqual(overlaps(), [None]*3)
+        rows[1].update(gen=0, swap=9)
+        self.assertEqual(overlaps(), [])
+
+    def test_command_boundaries_survive_a_park_and_reject_partial_data(self):
+        work_line, first, second = breakdown(2, 2)
+        def annotate(line, offset, parked):
+            start = round(2e9 / 30) - 2000000 + offset
+            return (line + f' serial=8 submit_fence=12 continued={1-parked} parked={parked}'
+                    f' cmd_start={start+100000} cmd_end={start+800000} cmd_cpu=290000'
+                    ' draws=24 dispatches=1 skipped=0 reads=53 scans=2 slot=7000 join=2000 encoder=4000')
+
+        def rows(a, b):
+            lines = capture(120, 4) + [b, work_line, a]
+            return list(trace.part_rows(trace.with_intervals(trace.read_trace(lines))))
+
+        a, b = annotate(first, 0, 1), annotate(second, 1000000, 0)
+        parts = rows(a, b)
+        self.assertEqual([(p['submit_fence'], p['parked'], p['continued']) for p in parts], [(12, 1, 0), (12, 0, 1)])
+        for p in parts:
+            self.assertEqual([p[k] for k in trace.COMMAND_TIMES], [100000, 700000, 100000])
+        for broken in (second, b.replace(' encoder=4000', ''), b.replace('scans=2', 'scans=99'),
+                       b.replace('cmd_start=', 'cmd_start=1 missing='), b.replace('cmd_end=', 'cmd_end=999999999 missing=')):
+            self.assertEqual(rows(a, broken), [])
+        self.assertNotIn('cmd_wall', rows(first, second)[0])
+
     def test_replay_parts_follow_the_advancing_image_only(self):
         lines = capture(120, 6) + list(reversed(list(breakdown(2)))) + list(breakdown(3, 1))
         parts = list(trace.part_rows(trace.with_intervals(trace.read_trace(lines))))

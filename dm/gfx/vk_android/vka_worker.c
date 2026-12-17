@@ -197,8 +197,27 @@ static void qs_note_cb(void *c, int what, const qs_sub *s) {
 // One replay worker. A parked submission can commit several parts, including during
 // qs_force_all at present. Measure actual replay, not just FIFO dequeue times.
 enum { MAX_TRACE_PARTS = 16 };
+// Sample existing counters only at part boundaries. No timer or counter per descriptor.
+typedef struct {
+    uint64_t draws, dispatches, skipped, reads, scans, slot, join, encoder;
+} trace_counts;
+static trace_counts trace_snapshot(void) {
+    trace_counts c;
+    unsigned long long skip, locked, scan, fallback;
+    int peak;
+    vka_draw_stats(&c.draws, &c.skipped, &c.dispatches, NULL);
+    vka_tex_gw_stats(&skip, &locked, &scan, &fallback, &peak);
+    c.reads = skip + locked + scan;
+    c.scans = scan;
+    vka_exec_begin_parts(&c.slot, &c.join);
+    c.encoder = vka_enc_waits();
+    return c;
+}
 typedef struct {
     uint64_t start, wall, cpu;
+    uint64_t serial, submit_fence, cmd_start, cmd_end, cmd_cpu;
+    int continued, parked;
+    trace_counts before, after;
     VelaSrTiming sr;
 } trace_detail;
 static struct {
@@ -206,23 +225,46 @@ static struct {
     uint64_t parts, first_begin, first_end, last_begin, last_end;
     trace_detail detail[MAX_TRACE_PARTS];
 } g_parts;
+static trace_detail *trace_current(void) {
+    return g_parts.enabled == 2 && g_parts.parts < MAX_TRACE_PARTS ? &g_parts.detail[g_parts.parts] : NULL;
+}
 VelaSrTiming *vka_part_sr(void) {
-    if (!t_worker || g_parts.enabled != 2 || g_parts.parts >= MAX_TRACE_PARTS) return NULL;
-    return &g_parts.detail[g_parts.parts].sr;
+    trace_detail *d = t_worker ? trace_current() : NULL;
+    return d ? &d->sr : NULL;
 }
 static uint64_t trace_begin(void) {
     if (!g_parts.enabled) return 0;
-    if (g_parts.enabled == 2 && g_parts.parts < MAX_TRACE_PARTS)
-        g_parts.detail[g_parts.parts].cpu = thread_cpu_ns();
+    trace_detail *d = trace_current();
+    if (d) {
+        d->before = trace_snapshot();
+        d->cpu = thread_cpu_ns();
+    }
     return wns();
+}
+static trace_detail *trace_commands(uint64_t serial, uint64_t fence, int continued) {
+    trace_detail *d = trace_current();
+    if (d) {
+        d->serial = serial;
+        d->submit_fence = fence;
+        d->continued = continued;
+        d->cmd_cpu = thread_cpu_ns();
+        d->cmd_start = wns();
+    }
+    return d;
+}
+static void trace_commands_end(trace_detail *d, int parked) {
+    d->cmd_end = wns();
+    d->cmd_cpu = thread_cpu_ns() - d->cmd_cpu;
+    d->parked = parked;
 }
 static void trace_part(uint64_t begin) {
     uint64_t end = wns();
-    if (g_parts.enabled == 2 && g_parts.parts < MAX_TRACE_PARTS) {
-        trace_detail *d = &g_parts.detail[g_parts.parts];
+    trace_detail *d = trace_current();
+    if (d) {
         d->start = begin;
         d->wall = end - begin;
         d->cpu = thread_cpu_ns() - d->cpu;
+        d->after = trace_snapshot();
     }
     if (!g_parts.parts++) { g_parts.first_begin = begin; g_parts.first_end = end; }
     g_parts.last_begin = begin; g_parts.last_end = end;
@@ -246,11 +288,19 @@ static void trace_present(uint64_t ticket) {
             for (unsigned i = 0; i < g_parts.parts; ++i) {
                 const trace_detail *d = &g_parts.detail[i];
                 const VelaSrTiming *s = &d->sr;
-                VLOG("fgtrace part game=%llu idx=%u start=%llu wall=%llu cpu=%llu calls=%llu graphs=%llu setup=%llu input=%llu flush=%llu fence=%llu queue=%llu graph=%llu incomplete=%d",
+                VLOG("fgtrace part game=%llu idx=%u start=%llu wall=%llu cpu=%llu calls=%llu graphs=%llu setup=%llu input=%llu flush=%llu fence=%llu queue=%llu graph=%llu incomplete=%d"
+                     " serial=%llu submit_fence=%llu continued=%d parked=%d cmd_start=%llu cmd_end=%llu cmd_cpu=%llu"
+                     " draws=%llu dispatches=%llu skipped=%llu reads=%llu scans=%llu slot=%llu join=%llu encoder=%llu",
                      (unsigned long long)ticket, i + 1, (unsigned long long)d->start, (unsigned long long)d->wall,
                      (unsigned long long)d->cpu, (unsigned long long)s->calls, (unsigned long long)s->graphs,
                      (unsigned long long)s->setup_ns, (unsigned long long)s->input_ns, (unsigned long long)s->flush_ns,
-                     (unsigned long long)s->fence_ns, (unsigned long long)s->queue_ns, (unsigned long long)s->graph_ns, s->incomplete);
+                     (unsigned long long)s->fence_ns, (unsigned long long)s->queue_ns, (unsigned long long)s->graph_ns, s->incomplete,
+                     (unsigned long long)d->serial, (unsigned long long)d->submit_fence, d->continued, d->parked,
+                     (unsigned long long)d->cmd_start, (unsigned long long)d->cmd_end, (unsigned long long)d->cmd_cpu,
+                     (unsigned long long)(d->after.draws - d->before.draws), (unsigned long long)(d->after.dispatches - d->before.dispatches),
+                     (unsigned long long)(d->after.skipped - d->before.skipped), (unsigned long long)(d->after.reads - d->before.reads),
+                     (unsigned long long)(d->after.scans - d->before.scans), (unsigned long long)(d->after.slot - d->before.slot),
+                     (unsigned long long)(d->after.join - d->before.join), (unsigned long long)(d->after.encoder - d->before.encoder));
             }
         }
     }
@@ -261,13 +311,16 @@ static int qs_run_cb(void *c, qs_sub *s) {
     (void)c;
     uint64_t begin = trace_begin();
     vka_rp_queue_activate(s->serial); vka_rp_set_queue_origin(s->origin_ll);
-    vka_gp_sub_frame(s->frame); vka_exec_sub_frame(s->frame); vka_rp_sub_cont(s->resumed || s->hi > 0); vka_rp_sub_begin();
+    int continued = s->resumed || s->hi > 0;
+    vka_gp_sub_frame(s->frame); vka_exec_sub_frame(s->frame); vka_rp_sub_cont(continued); vka_rp_sub_begin();
+    trace_detail *d = trace_commands(s->serial, s->fence, continued);
     int parked = 0;
     while (s->hi < s->nh) {
         int r = s->resumed ? vka_rp_resume(&s->cont, s->fence, &s->cont) : vka_rp_exec_pk(s->h[s->hi], s->fence, &s->cont);
         if (r) { s->resumed = 1; parked = 1; break; }
         s->resumed = 0; s->hi++;
     }
+    if (d) trace_commands_end(d, parked);
     uint64_t sig = qs_commit(&g_qs, s->fence, !parked);
     vka_rp_sub_commit_sig(s->fence, sig);
     if (begin) trace_part(begin);
@@ -397,7 +450,9 @@ static void *worker_main(void *arg) {
             uint64_t begin = trace_begin();
             vka_rp_queue_activate(j.serial); vka_rp_set_queue_origin(j.origin_ll);
             vka_gp_sub_frame(j.frame); vka_exec_sub_frame(j.frame); vka_rp_sub_begin();
+            trace_detail *d = trace_commands(j.serial, j.fence, 0);
             for (int i = 0; i < j.nh; i++) vka_rp_exec(j.h[i], j.fence);
+            if (d) trace_commands_end(d, 0);
             vka_rp_sub_commit(j.fence);
             if (begin) trace_part(begin);
             free(j.h); free(j.ws); free(j.blk);

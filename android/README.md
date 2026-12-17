@@ -186,6 +186,12 @@ For a short diagnostic run, set `DM_VK_FG_TRACE=2` and use the same command with
 
 `parts.csv` contains one row per replay part on a valid transition to a new ticket. `idx` starts at 1 in execution order. Compare the same `idx` and total `parts` in the same scene. A parked submission may resume as another part. `wall` and `cpu` time the worker from queue activation through commit. The log retains the ticket summary even when more than 16 parts run. The analyzer omits incomplete sequences, overlapping parts, and sequences that disagree with the first or last timestamps in `work`. Older traces and inline replay have no part breakdown.
 
+Use `serial` (NVN queue) and `submit_fence` (reserved submission fence) to follow a submission across a wait. `parked` marks a cut and `continued` marks a resumed part. `draws`, `dispatches` and `skipped` are deltas of the replay counters. `reads` counts pending-write probes, including the `scans` that consult the write list. These include other readers besides texture handles.
+
+- `pre_cmd` covers activation and submission setup. `cmd_start` and `cmd_end` bracket the command loop. `cmd_wall` and `cmd_cpu` measure its elapsed and thread CPU time. `post_cmd` runs from the end of the loop through commit. The three elapsed intervals sum to `wall`.
+- `slot`, `join` and `encoder` measure slot reuse, memory joins and encoder waits within the part. These overlap the phase times. Wall time less CPU time includes scheduling delays and blocking. It cannot distinguish the two, and clock resolution can give small negative differences.
+- `prev_fg_overlap` measures the intersection with the preceding ticket's host FG call when adjacent timestamps exist. Even on a part containing SR, this is only an upper bound on overlap of the two graph calls. The analyzer leaves unavailable fields blank on older logs.
+
 SR fields are totals in nanoseconds within that part. Use `calls` for upscale attempts and `graphs` for completed graphs, including separate tiles. The SR percentiles exclude parts with no calls and those marked `incomplete=1` after an upscale failure or when the bridge lacks the optional timing entry point. Worker time includes SR. The following host timings overlap the ticket totals.
 
 | Field | Measured interval |

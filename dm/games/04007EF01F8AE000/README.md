@@ -96,6 +96,7 @@ Keyboard in a window: J K U I are A B X Y, WASD the left stick, Shift + arrows t
 - [A skipped compute dispatch of work the game does once stays undone](../../../docs/reference/rendering.md#a-skipped-compute-dispatch-of-work-the-game-does-once-stays-undone-android): a black sky in the first dialogue after the opening on a cold start (Thor, Turnip T30), right after a restart.
 - [A code update of a pack with an older library forced the whole shader build](../../../docs/reference/shaders.md#a-code-update-of-a-pack-with-an-older-library-forced-the-whole-shader-build-android): the launcher offered only 16,888 shaders for a code update (resolved, not run on a phone yet).
 - [Pending-write lookups on every uniform-word read in Vulkan replay](../../../docs/reference/rendering.md#pending-write-lookups-on-every-uniform-word-read-in-vulkan-replay-android): 2,235 draws spent 5.2-5.4 us a draw in `sets: walk` scanning `g_gw` under `g_tmu`; the sorted pending-write interval set cuts `sets: walk` to 2.1 us a draw and replay recording from 35-36 ms to 29.8 ms on Adreno 840.
+- [Repeated uniform reads for combined texture handles](../../../docs/reference/rendering.md#repeated-uniform-reads-for-combined-texture-handles-android) in the binding test for the uniform cube-map array.
 
 ## Android
 
@@ -419,6 +420,55 @@ Direct fencing reduced queue submissions per ticket from ten to nine. The 1% low
 Both 6A launches showed higher CPU time in parts 2, 3 and 5 on three-refresh transitions. These indices describe the order in this scene. Identify the commands and waits in those parts before changing scheduling. The 58 ms gap from Phase 5C did not recur. The 4,556 traced 6A transitions recorded no new frame-path pipelines, creation time or prewarm waits. This says nothing about first visits.
 
 In 45 complete 120-input summaries inside traced windows, FG2 generated 5,400/5,400 eligible pairs with zero skips, cuts, errors or rejections. The 69 overlapping host calls do not measure HTP utilization. Keep automatic prewarm, plan B and serial fallback pending evidence of contention.
+
+**6A-4 follow-up (offline).** Intersect each part with the preceding ticket's host FG call. Of the 201 three-refresh transitions to a new ticket, 55 overlapped part 2, seven overlapped part 3 and none overlapped part 4, which contained SR. On 2,076 shorter transitions the corresponding counts were 1,230, 661 and 193. These intervals bound possible host overlap. They do not measure HTP occupancy. The old traces lack draw counts and command boundaries, so the share of replay CPU spent on binding is unknown.
+
+### Vela 0.28.0 Phase 6A-4 device results
+
+**Measured 2026-12-17.** The [binding change](../../../docs/reference/rendering.md#repeated-uniform-reads-for-combined-texture-handles-android) reduced measured replay CPU time in both comparisons. The rate of long display intervals stayed at 7.27%. Keep the binding change for CPU savings. An improvement in 1% low remains unproven.
+
+We repeated the [6A battle pan](#vela-0280-phase-6a-device-results) on SM8850 with the same isolated save, Fire Emblem 1.1.1, Turnip v27.0.0-R3, 1920×1080 virtual display, 640×360 → 1280×720 FSR 4 HTP and MLFI FG2 2×. Auto selected plan B with 4/2 HVX. Direct fencing, post-publication stats and the 120 Hz midpoint allowance stayed on. Each launch used all 618 recorded pipeline keys. One pipeline reached the frame path during each startup (14.3–18.6 ms). During the 4,553 traced battle transitions we recorded no pipeline creations or prewarm waits. No audio restart appeared in the four logs.
+
+**Method.** After the main display stopped requesting 90 Hz, restart the baseline and use the same scripted startup delay on each launch. Run four 21 s pans per launch, reversing the trace order between matched pairs (0, 1, 2, 0 and 0, 2, 1, 0). Use the same 19 s analysis window as in 6A. All 1,056 layer polls reported 8,333,333 ns. Adjacent polls shared at least nine timestamps. All 9,116 traced Vulkan presentations matched the layer. The 16 windows contain 18,215 intervals. Pool intervals within each build and trace level without bridging windows.
+
+| Launch order | Battery (°C) | Trace off, 3 / ≥4 refreshes | Trace off, 1% low (FPS) | Level 1 replay CPU p50 (ms) | Level 2 part 3 CPU p50 (ms) |
+|---|---:|---:|---:|---:|---:|
+| 6A first | 35.9–37.0 | 145 / 0 | 40.178 | 8.531 | 4.088 |
+| 6A-4 first | 37.5–38.0 | 159 / 1 | 39.605 | 7.545 | 3.404 |
+| 6A-4 restart | 38.1–38.6 | 171 / 0 | 40.180 | 8.083 | 3.538 |
+| 6A last | 38.7–39.2 | 186 / 0 | 40.178 | 8.855 | 4.168 |
+
+**Trace off.** 6A averaged 59.986 FPS with a 40.178 FPS low and 331 long intervals in 4,554. 6A-4 averaged 60.002 FPS with a 39.890 FPS low and 331 long intervals in 4,553. The single 33.181 ms gap in the first 6A-4 launch is included. As a sensitivity check, omitting the longest interval from each build gives 40.178 and 40.179 FPS. The gap occurred without tracing and its cause is unknown. The count of long intervals rose with run order. Idle breaks did not match starting temperatures. Sampled CPU frequencies also varied. These USB runs cannot establish a thermal cause, power savings or a repeatable pacing regression.
+
+| Build / trace | Replay CPU p50 (ms) | Replay wall p50 (ms) | Handoff p50 / p99 (ms) | Original ready to display p50 / p99 (ms) | 1% low (FPS) |
+|---|---:|---:|---:|---:|---:|
+| 6A / 1 | 8.683 | 16.125 | 15.447 / 20.425 | 61.293 / 68.765 | 40.178 |
+| 6A-4 / 1 | 7.835 | 15.381 | 14.681 / 18.872 | 61.125 / 68.218 | 40.179 |
+| 6A / 2 | 8.559 | 16.112 | 15.418 / 20.039 | 61.601 / 68.362 | 40.178 |
+| 6A-4 / 2 | 7.997 | 15.588 | 14.891 / 19.146 | 61.020 / 68.662 | 40.179 |
+
+The original latency starts at NVN ready and excludes physical input. All 1,138 transitions per build at level 2 had complete detail. Median CPU time in parts 2, 3 and 5 changed from 2.212 / 4.130 / 1.144 ms to 2.379 / 3.472 / 1.197 ms. The largest repeatable reduction was in part 3. Part 2 took longer in both comparisons.
+
+**Where the time went.** The 6A-4 transitions had six parts on NVN queues 1, 2, 1, 2, 1 and 1 with consecutive fences. No part was parked or resumed. Part 2 issued 366 dispatches, part 3 had a median of 452 draws and one dispatch, part 4 ran SR and part 5 had a median of 279 draws. Part 3 accounted for all 1,976,687 pending-write probes. None scanned the write list. The probes include readers other than texture bindings. The 6A host lacks these counters.
+
+Of 182 long display intervals in the detailed 6A-4 windows, 179 crossed to the next ticket and three stayed on the same ticket. All 23 intervals in the slowest 1% crossed tickets. The following medians compare like transitions and exclude the three same-ticket intervals.
+
+| Median (ms) | Shorter (959) | ≥3 refreshes (179) | Slowest 1% (23) |
+|---|---:|---:|---:|
+| NVN ready interval | 33.132 | 34.845 | 34.774 |
+| Handoff | 14.742 | 16.084 | 15.500 |
+| Replay CPU | 7.756 | 9.395 | 9.084 |
+| Command loop CPU, sum per ticket | 6.683 | 8.030 | 7.785 |
+| Part 2 command CPU | 2.147 | 2.711 | 2.341 |
+| Part 3 command CPU | 3.198 | 3.738 | 3.568 |
+| Part 5 command CPU | 0.872 | 1.114 | 1.114 |
+| SR input fence / queue / graph | 3.617 / 0.001 / 3.400 | 3.553 / 0.001 / 3.433 | 3.485 / 0.001 / 3.404 |
+
+Both launches showed more CPU time in the command loops of parts 2, 3 and 5 on long transitions. Total dispatches stayed at 367 and median draw counts differed by at most one within each launch. Slot, join and encoder waits had medians at or below 0.002 ms per ticket in both groups. The maximum summed encoder wait was 1.46 ms.
+
+The preceding host FG call overlapped parts 2 / 3 / 4 on 140 / 55 / 7 transitions in 6A and 120 / 40 / 6 in 6A-4. No long transition in either build overlapped the SR part. Across 32 complete 120-input summaries inside traced windows, FG2 generated 3,840/3,840 eligible pairs with zero skips, cuts, errors or rejections and one reported host overlap. Neither overlap measure establishes HTP occupancy.
+
+**Next measurement.** Separate command preparation from Vulkan recording for the repeated compute dispatches in part 2 and the draws in part 3. Compare by workload, CPU placement and clock before changing scheduling. Keep plan B and the serial fallback. Repeat the trace-off comparison at matched starting temperatures before claiming a frame pacing gain.
 
 ### AV1 movies on dav1d
 

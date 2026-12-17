@@ -93,16 +93,20 @@ int vka_walk(const vka_bstate *s, int st, const dmsh_vk_entry *e, const dmsh_vk_
                 if (a) { r.what = VKA_R_BUF; r.addr = a; r.size = 0; }   // the size is not known: to the end of the chunk
                 break; }
             case DMSH_VK_KIND_TEX: case DMSH_VK_KIND_TEX_UBO: case DMSH_VK_KIND_TEX_C2A: {
-                int tid = b->kind == DMSH_VK_KIND_TEX_UBO ? (noslot ? 0 : ubo_tex_id(s, (uint32_t)ubo_word(s, st, reg, b->off + ubo_elem(b, k), 4, rd, ctx)))
+                int tid, sid;
+                if (b->kind == DMSH_VK_KIND_TEX_UBO && b->skind == DMSH_VK_KIND_SAMP_UBO && !(b->flags & DMSH_VK_BF_SAMP_RAW) && !noslot) {
+                    // Either operand of a combined handle can carry the texture ID (The Duskbloods puts its sampler first).
+                    // Resolve each word once per element. A later draw may see different pending writes at the same address.
+                    unsigned elem = ubo_elem(b, k);
+                    uint32_t h = (uint32_t)ubo_word(s, st, reg, b->off + elem, 4, rd, ctx);
+                    if (reg != b->sreg || b->off != b->soff)
+                        h |= (uint32_t)ubo_word(s, st, b->sreg, b->soff + elem, 4, rd, ctx);
+                    tid = ubo_tex_id(s, h); sid = ubo_samp_id(s, h);
+                } else {
+                    tid = b->kind == DMSH_VK_KIND_TEX_UBO ? (noslot ? 0 : ubo_tex_id(s, (uint32_t)ubo_word(s, st, reg, b->off + ubo_elem(b, k), 4, rd, ctx)))
                         : b->kind == DMSH_VK_KIND_TEX_C2A ? ubo_tex_id(s, (uint32_t)vka_c2_handle(s, st, b->off + 8u * k))
                         : noslot ? 0 : ubo_tex_id(s, (uint32_t)vka_tex_slot(s, st, (unsigned)reg));
-                int sid = b->skind ? samp_of(s, st, b, k, rd, ctx) : 0;
-                // Two uniform words ORed into one handle (TEX_UBO with SAMP_UBO): the shader does not say which word carries the texture ID and which the sampler ID, and
-                // the translator names the first operand the texture. A game that keeps its sampler words first (The Duskbloods Network Test's final blend: sampler IDs in
-                // one block, texture IDs in another) had the IDs taken from the wrong words: texture 0, nothing bound and a black picture. Both IDs come from the OR
-                if (b->kind == DMSH_VK_KIND_TEX_UBO && b->skind == DMSH_VK_KIND_SAMP_UBO && !(b->flags & DMSH_VK_BF_SAMP_RAW) && !noslot) {
-                    uint32_t h = (uint32_t)ubo_word(s, st, reg, b->off + ubo_elem(b, k), 4, rd, ctx) | (uint32_t)ubo_word(s, st, b->sreg, b->soff + ubo_elem(b, k), 4, rd, ctx);
-                    tid = ubo_tex_id(s, h); sid = ubo_samp_id(s, h);
+                    sid = b->skind ? samp_of(s, st, b, k, rd, ctx) : 0;
                 }
                 if (tid) { r.what = VKA_R_TEX; r.tid = tid; r.sid = sid; }
                 break; }
