@@ -2,9 +2,9 @@
 
 This fork adds FSR 4 upscaling and 2× frame generation on Snapdragon 8 Elite Gen 5 phones (SM8850, HTP v81). The current `android` branch uses [Vela v0.28.0](https://github.com/zrprod9-cmyk/vela/tree/v0.28.0) and **MLFI FG2** as its only NPU frame generation model.
 
-**[Download the Native FG + MLFI FG2 preview for 8e5 (70ae151e, 137.4 MiB)](https://github.com/sweard/BananaNative/releases/download/npu-8e5-70ae151e/banana-native-npu-70ae151e-8e5.apk)** · [Release notes and SHA-256](https://github.com/sweard/BananaNative/releases/tag/npu-8e5-70ae151e) · [Build instructions](android/README.md#local-vela-npu-build-for-sm8850)
+**[Download the Native FG + MLFI FG2 preview for 8e5 (e0cafdcd, 127.9 MiB)](https://github.com/sweard/BananaNative/releases/download/npu-8e5-e0cafdcd/banana-native-npu-e0cafdcd-8e5.apk)** · [Release notes and SHA-256](https://github.com/sweard/BananaNative/releases/tag/npu-8e5-e0cafdcd) · [Build instructions](android/README.md#local-vela-npu-build-for-sm8850)
 
-This Android 13+ build shows `android@70ae151` in the launcher and in-game overlay. It uses the same package ID and signing certificate as [the previous preview](https://github.com/sweard/BananaNative/releases/tag/npu-8e5-3fc1eeb1). The test app appears as **Banana Native NPU** (`dev.nxnative.android`) and can coexist with the [upstream release](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative).
+This Android 13+ build shows `android@e0cafdc` in the launcher and in-game overlay. You can install it directly over [the 70ae151e preview](https://github.com/sweard/BananaNative/releases/tag/npu-8e5-70ae151e). It keeps the same signing certificate and raises the version code to 2. The app appears as **Banana Native NPU** (`dev.nxnative.android`) and can coexist with the [upstream release](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative).
 
 **Native FG is included in this APK.** In *Fire Emblem Fortune's Weave* 1.1.1, choose **FSR 4 (NPU)** for upscaling and **Native FG** for GPU frame generation using the game's motion vectors and depth. For NPU frame generation, choose **MLFI FG2** instead.
 
@@ -14,9 +14,10 @@ This Android 13+ build shows `android@70ae151` in the launcher and in-game overl
 |---|---|
 | Game upscaler | **FSR 4 (NPU)** on games with `dlss_standin 1`. The six upscaling graphs and five quality presets are unchanged. |
 | Frame generation | **MLFI FG2** generates one intermediate frame per eligible pair. Previous MLFI Fused and RIFE selections now use FG2. Native FG requires a supported game profile. Off and LSFG remain available. |
+| [Frame generation latency](android/README.md#fg2-response-modes) | For **MLFI FG2**, choose **Default (balanced)**, **Fast**, **Instant** or **Max Smooth**. Set a global default in Settings or override it for one game in Game settings or the in-game panel. |
 | NPU scheduling | For MLFI FG2, start with **Auto**. Plan B allows concurrent submission with 4 HVX threads for upscaling and 2 for frame generation. |
 
-Auto selects plan B and keeps it as load and temperature change. The runtime can fall back to serial execution if the device rejects concurrent dispatch. The [scheduling table](android/README.md#local-vela-npu-build-for-sm8850) describes the four manual plans and their fallback behavior.
+Auto selects plan B and keeps it as load and temperature change. The runtime can fall back to serial execution if the device rejects concurrent dispatch. The [scheduling table](android/README.md#local-vela-npu-build-for-sm8850) covers the four manual plans, the optional **Adaptive** mode and serial fallback.
 
 FG2 pauses inference on still frames, resumes when the picture changes and checks for horizontal pans before treating a large change as a scene cut. It uses Edge Snap to refine motion boundaries. *Fire Emblem Fortune's Weave* has been tested with FG2. Other NVN profiles offer it experimentally unless they set `vela_fg 0`.
 
