@@ -4,7 +4,7 @@
     python3 dm/tools/longframes.py <game log> [--min-ms 50] [--top 20]
 
 Each line (hle_nvn.c, with the attribution of 2026-11-03: the GPU's busy time and span, the frame's waits, CPU, page faults, file reads and, on Android, the replay's
-waits) goes to the first cause that took at least 40 % of the frame: pipelines made on the frame path, texture uploads, the GPU waiting for the recording (span minus
+waits) goes to the first cause that took at least 40 % of the frame: pipeline creation and prewarm waits, texture uploads, the GPU waiting for the recording (span minus
 busy: a stall of the replay thread inside a submission), GPU work, the game's waits on GPU fences, the game waiting for the replay worker, the game thread's own CPU,
 file reads, page faults read from storage (major), else "unexplained". Lines of 2026-11-03 (perf3) add: lookups that waited for a memory pool placement's lock (first), the
 game's fence waits that the replay's recording time explains (not the GPU), and the frame thread's guest waits (another game thread), service waits and sleeps; the longest
@@ -76,7 +76,8 @@ def cause(r):
     span, gpu = r.get('span'), r.get('gpu', 0.0)
     if share(r.get('lkr', 0) + r.get('lko', 0)):
         return 'waiting for a pool placement (lock)'
-    if r.get('pso', 0) and share(r.get('make', 0) + r.get('pw', 0)):
+    # The frame can wait on a pipeline made by another thread. Only frame-path builds increment pso.
+    if share(r.get('make', 0) + r.get('pw', 0)):
         return 'pipelines'
     if r.get('up_ms', 0) and share(r['up_ms']):
         return 'texture uploads'

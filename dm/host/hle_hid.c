@@ -78,6 +78,11 @@ void dm_pad_set_player(int p, uint64_t buttons, int32_t lx, int32_t ly, int32_t 
 void dm_pad_set(uint64_t buttons, int32_t lx, int32_t ly, int32_t rx, int32_t ry) { dm_pad_set_player(0, buttons, lx, ly, rx, ry); }
 static void script_set(uint64_t buttons, int32_t lx, int32_t ly, int32_t rx, int32_t ry) {
     uint64_t old = atomic_exchange(&g_sc_btn, buttons); atomic_fetch_or(&g_sc_latch, buttons & ~old); atomic_store(&g_sc_axes, pack(lx, ly, rx, ry));
+#ifdef __ANDROID__
+    // Timestamp scripted commands on the presentation clock, including releases. No physical input is logged.
+    const char *trace = getenv("DM_VK_FG_TRACE");
+    if (trace && atoi(trace)) LOG("fgtrace stick at=%llu lx=%d ly=%d rx=%d ry=%d", (unsigned long long)now_ns(), lx, ly, rx, ry);
+#endif
     shake_note();
 }
 uint64_t dm_input_samples(void) { return (uint64_t)atomic_load(&g_sampling); }

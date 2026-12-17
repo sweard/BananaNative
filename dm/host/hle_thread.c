@@ -96,6 +96,9 @@ typedef struct thr {
     pthread_cond_t pcv;
     uint32_t woke_by;          // the guest thread whose wake() ended the current wait (its handle; 0 = a host thread or a timeout)
     uint64_t gw_ns, gw_max_ns; uint32_t gw_max_by; int gw_max_kind;
+#ifdef __ANDROID__
+    uint64_t gw_reported_ns;   // previous long-frame samples, for non-destructive presentation timing
+#endif
     uint64_t gsl_ns, gnat_ns, gnat_t0;   // time in SleepThread's sleeps and in native HLE waits (dm_thread_native_wait) since the last dm_guest_wait_take   // time blocked in guest waits since the last dm_guest_wait_take, and the longest one (who ended it, its kind)
     // For the state dump of a frozen game (svc_thread_dump); nothing here decides anything. w_t0 / w_ns: when the current guest wait began and its timeout (block);
     // w_dur: how long the waits of the current SVC lasted; nmade: threads this one's SVCs woke or moved to a mutex's queue (wake, lock_acquire_for);
@@ -703,6 +706,13 @@ void dm_thread_describe(uint64_t id, char *buf, size_t n) {
 // The calling thread's time in guest waits since its last call (hle_nvn.c's [longframe] attribution): in all, the longest one, its kind and the name of the thread
 // that ended it ("host" for a host thread's signal, "timeout" when none did); SleepThread's sleeps; native HLE waits (a service's blocking call). 0 = not a guest thread
 static const char *const g_wkname[] = {"", "mutex", "condvar", "address", "sync"};
+#ifdef __ANDROID__
+// Only this thread adds its completed waits and takes its samples.
+uint64_t dm_guest_wait_total(void) {
+    thr_t *t = pthread_getspecific(g_keythr);
+    return t ? t->gw_reported_ns + t->gw_ns : UINT64_MAX;
+}
+#endif
 int dm_guest_wait_take(uint64_t *total_ns, uint64_t *max_ns, uint64_t *sleep_ns, uint64_t *native_ns, char *what, size_t n) {
     thr_t *t = pthread_getspecific(g_keythr); if (!t) return 0;
     pthread_mutex_lock(&G);
@@ -714,6 +724,9 @@ int dm_guest_wait_take(uint64_t *total_ns, uint64_t *max_ns, uint64_t *sleep_ns,
         else if (by) snprintf(what, n, "%s, ended by %#x '%s'", g_wkname[k], by->handle, thr_name(by, nb, sizeof nb));
         else snprintf(what, n, "%s, ended by %s", g_wkname[k], t->gw_max_by ? "an exited thread" : "a host thread or its timeout");
     }
+#ifdef __ANDROID__
+    t->gw_reported_ns += t->gw_ns;
+#endif
     t->gw_ns = t->gw_max_ns = 0; t->gw_max_by = 0; t->gw_max_kind = 0;
     pthread_mutex_unlock(&G);
     return 1;

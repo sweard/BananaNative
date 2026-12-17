@@ -584,6 +584,13 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 - The fixed 2× NPU path uses half the requested game period (including the host frame cap) for both the midpoint and the real image. The observed interval is useful for rejecting stale interpolation pairs. Using half of it for the presentation hold fed FIFO acquisition waits back into the next pair's requested times. A camera pan with alternating policies at the same panel refresh isolated this case in [Fire Emblem Fortune's Weave](../../dm/games/04007EF01F8AE000/README.md#local-android-npu-test).
 - **Found on:** [Orbitals](../../dm/games/040032B023CA4000/README.md#found-on-this-game) on the AYN Thor (Turnip, Mesa main), split-screen gameplay, Docked 1080p, frame generation x2 to 60, 2026-11-17: latency 55-57 ms and steady, the game rate held.
 
+### Pipeline waits without new pipelines
+
+- **Symptom:** The long-frame analyzer can report an unexplained stall when a frame spends most of its time waiting for a background pipeline.
+- **Cause:** The frame-path pipeline count excludes work completed by other threads. The classifier required a positive count before considering measured pipeline time.
+- **Fix:** [longframes.py](../../dm/tools/longframes.py) checks creation time and prewarm waits against the existing 40% threshold independent of the count. [Presentation diagnostics](../../android/README.md#frame-presentation-diagnostics) connect these measurements to individual display intervals.
+- **Found on:** A [synthetic log](../../dm/tools/tests/test_longframes.py) during the Fire Emblem timing investigation. The [device measurements](../../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-5c-device-results) cover a warmed battle scene.
+
 ### Uneven midpoint timing at 120 Hz (Android)
 
 - **Symptom:** At 30 → 60 FPS, a generated image can follow its original by three refreshes even when output averages close to 60 FPS.

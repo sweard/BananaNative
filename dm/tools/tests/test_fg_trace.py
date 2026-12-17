@@ -36,7 +36,159 @@ def ticket(game, delay=0, post=1):
             f'pushed={ready+2000} cpu={4000 if game > 1 else 0} sync=600']
 
 
+def work(game, parts=2):
+    ready = round(game * 1e9 / 30) - 2000000
+    return (f'fgtrace work game={game} parts={parts} first_begin={ready-9000} first_end={ready-5000} '
+            f'last_begin={ready-3000} last_end={ready+500} pso=0 make={game*30} pw={game*5000}')
+
+
+def breakdown(game, count=6):
+    start = round(game * 1e9 / 30) - count * 1000000
+    last = start + (count - 1) * 1000000
+    yield (f'fgtrace work game={game} parts={count} first_begin={start} first_end={start+900000} '
+           f'last_begin={last} last_end={last+900000} pso=0 make=0 pw=0')
+    for i in range(count):
+        sr = int(i == 2)
+        yield (f'fgtrace part game={game} idx={i+1} start={start+i*1000000} wall=900000 cpu={300000+i} '
+               f'calls={sr} graphs={sr*2} setup={sr*24000} input={sr*10000} flush={sr*30000} '
+               f'fence={sr*200000} queue={sr*9000} graph={sr*500000} incomplete=0')
+
+
 class TraceTests(unittest.TestCase):
+    def test_replay_parts_follow_the_advancing_image_only(self):
+        lines = capture(120, 6) + list(reversed(list(breakdown(2)))) + list(breakdown(3, 1))
+        parts = list(trace.part_rows(trace.with_intervals(trace.read_trace(lines))))
+        self.assertEqual([p['idx'] for p in parts], [1, 2, 3, 4, 5, 6, 1])
+        self.assertEqual({p['seq'] for p in parts}, {3, 5})
+        self.assertEqual([p['cpu'] for p in parts[:6]], list(range(300000, 300006)))
+        self.assertEqual([(p['graphs'], p['fence'], p['graph']) for p in parts if p['calls']], [(2, 200000, 500000)])
+
+    def test_missing_or_invalid_parts_never_shift_indices(self):
+        lines = capture(120, 4)
+        detail = list(breakdown(2))
+        for broken in (detail[:2] + detail[3:], detail[1:], detail[:-1],
+                       [s.replace('idx=3', 'idx=7') for s in detail],
+                       [s.replace('wall=900000', 'wall=1000001') for s in detail]):
+            timed = trace.with_intervals(trace.read_trace(lines + broken))
+            self.assertEqual(list(trace.part_rows(timed)), [])
+            self.assertEqual(len([r for r in timed if 'gap' in r]), 3)
+        for bad in ('fgtrace part game=2', detail[1].replace('cpu=300000', 'cpu=7')):
+            with self.assertRaises(ValueError):
+                trace.read_trace(lines + detail + [bad])
+        late = trace.read_trace(lines + detail)
+        late[2]['filled'] = late[2]['last_end'] - 1
+        self.assertEqual(list(trace.part_rows(trace.with_intervals(late))), [])
+
+    def test_part_export_and_missing_timed_bridge(self):
+        lines = capture(120, 6) + list(breakdown(2))
+        lines += [s.replace('incomplete=0', 'incomplete=1') if 'calls=1' in s else s for s in breakdown(3)]
+        with tempfile.TemporaryDirectory() as folder:
+            log, frames, parts = [Path(folder) / name for name in ('trace.log', 'frames.csv', 'parts.csv')]
+            log.write_text('\n'.join(lines))
+            buf = io.StringIO()
+            args = ['fg_trace', str(log), '--stalls', '--csv', str(frames), '--parts-csv', str(parts)]
+            with patch.object(sys, 'argv', args), contextlib.redirect_stdout(buf):
+                trace.main()
+            with frames.open() as f:
+                self.assertEqual(len(list(csv.DictReader(f))), 6)
+            with parts.open() as f:
+                rows = list(csv.DictReader(f))
+            self.assertEqual(len(rows), 12)
+            self.assertEqual(rows[2]['fence'], '200000')
+            self.assertIn('part=3/6 n=2 sr_samples=1 incomplete=1', buf.getvalue())
+            self.assertIn('fence p50_ms=0.200', buf.getvalue())
+            with patch.object(sys, 'argv', args[:-1] + [str(log)]), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit):
+                    trace.main()
+            self.assertEqual(log.read_text(), '\n'.join(lines))
+
+    def test_handoff_growth_and_replay_work(self):
+        lines = capture(120, 8) + ticket(1) + ticket(2, delay=5000000) + ticket(3) + ticket(4)
+        rows = trace.read_trace(lines)
+        rows[6].pop('ready')
+        rows[6]['replaycpu'] = 0
+        out = trace.with_intervals(rows)
+        self.assertEqual([r.get('handoff_change') for r in out[2:]], [5000000, None, -5000000, None, None, None])
+        self.assertEqual([out[2][k + '_delta'] for k in ('replay', 'replaycpu', 'sr', 'graph')], [3000] * 4)
+        self.assertNotIn('replaycpu_delta', out[6])
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            trace.stall_report(out, (250, 350))
+        self.assertIn('growth_over_half_refresh=1/2', buf.getvalue())
+        self.assertIn('handoff_change n=2 p50_ms=-5.000 p99_ms=5.000', buf.getvalue())
+
+    def test_wait_without_new_pipeline_and_display_tail(self):
+        lines = capture(120, 6) + [work(2), work(1)] + ticket(1) + ticket(2)
+        lines[-1] += ' precpu=17000 guest=10000'
+        rows = trace.read_trace(lines)
+        rows[2]['actual'] += rows[2]['refresh']
+        out = trace.with_intervals(rows)
+        self.assertEqual([r.get('slow1') for r in out], [None, 0, 1, 0, 0, 0])
+        a = out[2]
+        self.assertEqual((a['pso_delta'], a['make_delta'], a['pw_delta']), (0, 30, 5000))
+        self.assertEqual((a['precpu'], a['guest'], a['prewall']), (17000, 10000, a['entry'] - out[1]['pushed']))
+        self.assertEqual((a['first_part'], a['last_part'], a['last_from_ready']), (4000, 3500, 500))
+        self.assertEqual(out[3]['advance'], 0)
+        for r in out[3:]:
+            self.assertNotIn('pw_delta', r)
+        self.assertNotIn('first_part', out[4])
+
+    def test_stalls_use_same_intervals_as_display_rate(self):
+        rows = trace.read_trace(capture(120, 242))
+        rows[5]['result'] = -1
+        rows[9].pop('actual')
+        rows[49]['actual'] = rows[48]['actual']
+        rows[83]['actual'] += rows[83]['refresh']
+        del rows[12]
+        timed = trace.with_intervals(rows)
+        gaps = trace.summarize(rows)[0]['display_interval']
+        self.assertEqual([r['gap'] for r in timed if 'gap' in r], gaps)
+        slow = [r['gap'] for r in timed if r.get('slow1')]
+        self.assertAlmostEqual(len(slow) * 1e9 / sum(slow), trace.distribution(gaps, True)['low1_fps'])
+        self.assertEqual(sum(r.get('slow1', 0) for r in timed), 3)
+
+    def test_stall_boundaries_and_counter_reset(self):
+        rows = trace.read_trace(capture(120, 8) + [work(1), work(2, 0), work(3), work(4)])
+        rows[2]['pw'] = 0
+        rows[4]['refresh'] = 11111111
+        rows[6]['swap'] = 2
+        out = trace.with_intervals(rows)
+        self.assertNotIn('pw_delta', out[2])
+        self.assertNotIn('first_part', out[2])
+        for i in (4, 5, 6):
+            self.assertNotIn('gap', out[i])
+        for bad in ('fgtrace work game=1', 'fgtrace stick at=20', work(1, 0)):
+            with self.assertRaises(ValueError):
+                trace.read_trace(capture(120, 2) + [work(1), bad])
+
+    def test_script_timing_and_csv(self):
+        lines = capture(120, 36)
+        for n in range(1, 19):
+            lines.extend(ticket(n) + [work(n)])
+            lines[-2] += f' precpu=1000 guest=0 nvn={n+100}'
+        lines.extend(['fgtrace stick at=500000000 lx=0 ly=0 rx=0 ry=0',
+                      'fgtrace stick at=10000000 lx=0 ly=0 rx=-32767 ry=0',
+                      'fgtrace stick at=150000000 lx=0 ly=0 rx=-32767 ry=0'])
+        with tempfile.TemporaryDirectory() as folder:
+            log, output = Path(folder) / 'trace.log', Path(folder) / 'out.csv'
+            log.write_text('\n'.join(lines))
+            buf = io.StringIO()
+            args = ['fg_trace', str(log), '--stalls', '--csv', str(output), '--turn-window-ms', '200', '300']
+            with patch.object(sys, 'argv', args), contextlib.redirect_stdout(buf):
+                trace.main()
+            with output.open() as stream:
+                joined = list(csv.DictReader(stream))
+            self.assertEqual(int(joined[14]['stick_age']), int(joined[14]['entry']) - 10000000)
+            self.assertEqual(joined[-1]['stick_age'], '')
+            self.assertEqual(joined[14]['pw_delta'], '5000')
+            self.assertEqual(joined[14]['handoff_change'], '0')
+            self.assertEqual(joined[14]['replaycpu_delta'], '3000')
+            self.assertEqual(joined[14]['nvn'], '108')
+            self.assertEqual(joined[14]['nvn'], joined[15]['nvn'])
+            self.assertEqual(joined[15]['pw_delta'], '')
+            self.assertIn('turn intervals=6 new_tickets=3', buf.getvalue())
+            self.assertIn('later_hold intervals=12 new_tickets=6', buf.getvalue())
+
     def test_ticket_join_and_overlap(self):
         # The worker takes the job before the submitting thread returns.
         lines = ticket(2) + capture(120, 4) + ticket(1, post=0) + ticket(2)

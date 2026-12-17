@@ -1,12 +1,24 @@
 # Vela NPU TODO for Android
 
-Updated 2026-12-16 · SM8850 / HTP v81 · Vela v0.28.0 · Baseline commit `a2a2acb5`
+Updated 2026-12-17 · SM8850 / HTP v81 · Vela v0.28.0 · Baseline commit `a2a2acb5`
 
-**Current status** — [Phase 5B on device](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-5b-device-results) confirmed one fewer queue submission per SR frame with the direct fence. Neither switch gave a repeatable 1% low gain. Keep the [Phase 5 midpoint allowance](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-5-device-results), the [verified scheduling and decoder choices](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-3d-device-results) and [both pacing defaults](../dm/games/04007EF01F8AE000/README.md#vela-0280-cadence-follow-up). MLFI FG2 is now the only Vela frame generation (FG) model. Its graph and all six super-resolution (SR) graphs are unchanged. Earlier multi-model test results below describe previous builds.
+**Current status** — [Phase 6A on device](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-6a-device-results) found higher replay CPU time on slow frames in both 6A runs. SR queue and graph medians changed little. Rebuilt 5B also showed long handoffs. Keep automatic prewarm, the [Phase 5 midpoint allowance](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-5-device-results), the [verified scheduling and decoder choices](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-3d-device-results) and [both pacing defaults](../dm/games/04007EF01F8AE000/README.md#vela-0280-cadence-follow-up). MLFI FG2 is the only Vela frame generation (FG) model. Its graph and all six super-resolution (SR) graphs are unchanged. Earlier multi-model test results below describe previous builds.
 
-**Next run** — Use Turnip v27.0.0-R3 as the primary driver on a virtual display with Fire Emblem Fortune's Weave. Keep Mainline v32 for comparison with 3B and the system driver for short compatibility checks. Use MLFI FG2 at 2× with Auto (plan B) and serial fallback. Check upgrades from prior Vela selections and switching to Native FG, LSFG and Off.
+**Next check** — Phase 6A-4. Identify the work in replay parts 2 and 3, then 5, in the Fire Emblem battle scene. Compare CPU work and waiting time on ordinary and slow ticket transitions before changing SR/FG scheduling.
 
-**Order** — Skip all remaining phase 3 work. Phase 4 is retired. In phase 5, isolate the game-thread and replay spikes around turns before comparing latency modes at 2×. Follow with phase 6A using the phase 2 scheduling profiles. Defer low-motion policies, higher multipliers and system-driver tuning.
+**Order** — Phase 6A, then the 2× latency modes in phase 5, phase 6B and phase 7. Upgrade checks and switching to Native FG, LSFG and Off are on hold. Phase 3 follow-ups are skipped, phase 4 is retired and system driver tuning is out of scope.
+
+## Vulkan pipeline audit · 2026-12-17
+
+The standalone P0 experiment was reverted. Keep the [existing automatic prewarm](../dm/gfx/vk_android/vka_pso.c). When the renderer opens the cache, `pw_load` reads the driver's recorded keys and compatible profile seeds. `pw_start` launches workers subject to the existing driver and memory limits. No manual preparation or export is needed for normal upgrades.
+
+| Area | Existing behavior at `8d86bbb7` | Limits |
+|---|---|---|
+| Asynchronous compilation | The [launcher](app/src/main/java/dev/nxnative/android/Prefs.java) enables Background pipelines by default. [GameActivity](app/src/main/java/dev/nxnative/android/GameActivity.java) requests two workers. | The host [limits Turnip to one concurrent background compile](../dm/gfx/vk_android/vka_psogate.h) by default. Required draws can block. Mesh pipelines stay on the frame path and `DM_VK_CS_ASYNC` defaults to off. See the [Fire Emblem rendering notes](../dm/games/04007EF01F8AE000/README.md#rendering-fixes) before changing compute behavior. |
+| Reuse after updates | The host checks the device and cache UUID. On a shader library change the [retention policy](../dm/gfx/vk_android/vka_pckeep.h) compares shader keys and content hashes. The default permits up to one stale entry per two unchanged entries, including stale entries from prior updates. | The host keeps or rejects the whole driver cache. Reuse requires a verifiable stamp and surviving entries. Changed pipelines may need to compile again. A different driver can require a fresh cache. |
+| Compile stalls | [Long-frame logs](../dm/gfx/nvn/hle_nvn.c) report new pipelines and creation time. [Android timing](../dm/gfx/vk_android/vka_perf.c) adds prewarm waits and cache saves. The renderer also reports queue depth, skipped draws and waits. | [longframes.py](../dm/tools/longframes.py) classifies selected game frames. [fg_trace.py](../scripts/fg_trace.py) calculates display 1% lows separately. The logs alone do not establish how much pipeline work delayed a particular presentation. |
+
+- [x] **Offline** — Fixed [pipeline waits without new pipelines](../docs/reference/frame-rate.md#pipeline-waits-without-new-pipelines). The 50 ms synthetic frame with a 30 ms prewarm wait now classifies as `pipelines` with either zero or one new pipeline. [Tests](../dm/tools/tests/test_longframes.py) cover the threshold and unrelated slow frames.
 
 ## 1. Upgrade and restore scheduling · Complete
 
@@ -19,7 +31,7 @@ Host tests used simulated QNN calls and synthetic shader inputs. See the [build 
 
 ## 2. Compare the four plans · Short runs complete
 
-Use the same Fire Emblem battle save and follow the [device test guide](TESTING.md) with `dev.nxnative.android`, isolated saves, the system driver and Turnip.
+The completed runs used the same Fire Emblem battle save and the [device test guide](TESTING.md) with `dev.nxnative.android`, isolated saves, the system driver and Turnip.
 
 | Plan | `DM_VELA_DISPATCH` | Scheduling | SR / FG HVX threads | Comparison |
 |---|---|---|---|---|
@@ -115,14 +127,20 @@ The FG2-only scope supersedes the RIFE Ultra evaluation and dynamic model select
 - [x] **5B** Bound the [increase in original frame handoff time](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-5b-submission-timing) using the Phase 5 NVN summaries. Add [per-ticket diagnostics](README.md#frame-presentation-diagnostics) for the FPS tick, game CPU, enqueue, replay, queue waits, SR and reporting.
 - [x] Attach the SR input fence to its Vulkan part and publish ready tickets before performance reporting with Vela SR. Keep independent controls. Offscreen checks passed for 256 Vulkan readbacks, 18 failure cases, 4 ordinary splits, 48 reporting cases, 175 FG cases, 525 sequence cases, 4 K2 cases and 60 timestamp pairs. HTP execution was simulated.
 - [x] **5B device** Compare all four combinations of `DM_VK_FSR4_DIRECT_FENCE` and `DM_VK_FG_POST_STATS` in both orders with and without per-image tracing. Keep FG2 plan B, Turnip R3 and `DM_VK_FG_LEAD_120=1` at verified 120 Hz. Compare both controls off with both on during longer stick holds. See the [device results](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-5b-device-results).
-- [x] **FG2-only build** Remove the other four graphs, their shader paths and the preset controls. Verify the seven retained graph hashes, Auto and manual plans, prior Vela selections and [flow fallback](../dm/gfx/tests/t_vela_flow.cpp). The packaged shaders passed 35/35 grid cases and 5/5 missing-Edge-Snap cases. Both flow paths passed 175/175 sequence steps each with simulated HTP calls. Device verification is pending.
-- [ ] **5C** Trace game-thread CPU and guest waits before the FPS tick, then the first and last replay submissions for the same ticket. Check the 250–350 ms interval after direction changes against longer holds and vary the sampling offset. Distinguish delayed game work from replay backlog before tuning either.
-- [ ] Use 00 (both off) as the timing reference and 10 (direct fence only) as the first candidate for repeated trace-off comparisons at matched temperatures. Recheck 1% lows, three- and four-or-more-refresh gaps, p99 handoff and original latency before choosing defaults. The Phase 5B test build starts with both switches on.
+- [x] **FG2-only build** Remove the other four graphs, their shader paths and the preset controls. Verify the seven retained graph hashes, Auto and manual plans, prior Vela selections and [flow fallback](../dm/gfx/tests/t_vela_flow.cpp). The packaged shaders passed 35/35 grid cases and 5/5 missing-Edge-Snap cases. Both flow paths passed 175/175 sequence steps each with simulated HTP calls. Phase 5C verified Auto plan B on device. The upgrade and mode-switch matrix remains on hold.
+- [x] **5C diagnostics** — [Join](README.md#frame-presentation-diagnostics) the slowest display intervals to NVN frames and presentation tickets. Record CPU and guest waits before the FPS tick, first and last replay parts, pipeline counters and scripted stick changes under `DM_VK_FG_TRACE`. [Offline tests](../dm/tools/tests/test_fg_trace.py) cover ticket reuse, reordered feedback, changes of clock and swapchain, missing samples, counter resets and turn windows.
+- [x] **5C device** — [Compare short and long holds](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-5c-device-results) at 200–300, 250–350 and 300–400 ms. Check the slowest 1% against CPU, guest waits, replay and pipeline work. Use handoff growth when the absolute threshold flags every sample.
+- [x] Compare 00 (both off) and 10 (direct fence only) twice with tracing off at closely matched temperatures within each pair. Cross-check 1% lows and long intervals against traced layer samples, and compare p99 handoff and original latency using traced tickets. Run order and temperature limit the trace overhead estimate. Keep both switches enabled by default.
 - [ ] Evaluate Instant, Fast and Max Smooth at 2×. Compare input-to-display latency, missed presents and frame pacing at matched refresh rates. Keep latency selection independent of NPU scheduling.
 
 ## 6A. Evaluate adaptive scheduling · P1
 
-- [ ] Use phase 2 profiles to locate GPU waits and SR/FG contention. Evaluate cross-frame overlap and FG deadlines against the best fixed plan.
+- [x] **6A-1 instrumentation** — Add [per-part worker timing](README.md#frame-presentation-diagnostics) under `DM_VK_FG_TRACE=2`. Export complete sequences once per ticket transition and compare wall and CPU time by position in the sequence. [Analyzer tests](../dm/tools/tests/test_fg_trace.py) cover reordered, incomplete and conflicting records.
+- [x] **6A-2 instrumentation** — Separate SR setup, input recording, submission, input fence wait, dispatch queue and graph time. Keep the existing bridge entry point for ordinary runs. The offscreen check used a software Vulkan device, the packaged tensor shader, real fences and simulated graph calls. It verified direct and separate fence submissions, one and four graph calls per upscale and trace transitions. See 6A-3 for device timings.
+- [x] **6A-3 build preparation** — Rebuild the 5B control from `8e6d2b13` and package 6A. Both local test APKs use the same 21 profiles, FG2 and six SR graphs. The control uses its historical host, bridge and activity shader with only FG2 staged. The original APK was unavailable. Keep each host paired with its own bridge.
+- [x] **6A-3 device comparison** — [Rebuilt 5B → 6A → 6A → rebuilt 5B](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-6a-device-results) on Turnip v27.0.0-R3 with plan B, 4/2 HVX, a warmed cache and a verified 120 Hz layer clock. Compared 00 and 10 with tracing off and at level 1, then checked detailed replay at level 2 on 6A. Temperature and startup time varied. Keep the defaults.
+- [ ] **6A-4** — Associate each part with its command and submission boundaries. Separate CPU work, descheduling, synchronization and SR/FG overlap. Compare parts 2, 3 and 5 across launches without assuming fixed part numbers in other scenes. Match starting temperatures and time in scene for the next build comparison, record clock changes and flag audio restarts. Verify with tracing off before changing cross-frame overlap.
+- [ ] **6A-5** — Evaluate adaptive scheduling against the best fixed plan, including missed deadlines and fallback behavior.
 
 ## 6B. Evaluate low-motion policies · P2
 
@@ -131,7 +149,3 @@ The FG2-only scope supersedes the RIFE Ultra evaluation and dynamic model select
 ## 7. Evaluate 3× and 4× generation · P2
 
 - [ ] Measure the time and memory needed for multiple intermediate frames. Check frame order, cuts, history resets, input latency and sustained performance against 2× before deciding which modes to offer.
-
-## 8. System driver tuning · P3
-
-- [ ] Keep a short compatibility run per round. If tuning resumes, separate input copy, pack dispatch and fence wait before attributing the driver difference to a shader or the NPU.

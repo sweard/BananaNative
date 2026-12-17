@@ -98,6 +98,8 @@ struct Runtime {
     std::filesystem::path capture_root;
     VelaFlush flush{};
     double htp_ms{};
+    VelaSrTiming *detail{};
+    Clock::time_point input_start{};
 
     void import(Shared &s,int fd,VkDeviceSize bytes) {
         VkExternalMemoryBufferCreateInfo ext{VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_BUFFER_CREATE_INFO};
@@ -273,12 +275,24 @@ struct Runtime {
         HtpDispatch::Sample timing;
         execute_graph(false,job.graph,&job.tensors[0],&job.tensors[1],1,timing);
         job.htp_ms=timing.graph_ms;
+        if(detail) {
+            ++detail->graphs;
+            detail->fence_ns+=uint64_t(job.fence_ms*1e6);
+            detail->queue_ns+=uint64_t(timing.queue_ms*1e6);
+            detail->graph_ns+=uint64_t(job.htp_ms*1e6);
+            input_start=Clock::now();
+        }
     }
 
     VkCommandBuffer run_graph(VkCommandBuffer cb) {
         check(vkResetFences(dev,1,&active->fence),"reset FSR input fence");
         ownership(cb,0,false);
+        if(detail) {
+            detail->input_ns+=uint64_t(elapsed(input_start)*1e6);
+            input_start=Clock::now();
+        }
         auto next=flush(active->fence);
+        if(detail) detail->flush_ns+=uint64_t(elapsed(input_start)*1e6);
         if(!next) throw std::runtime_error("could not split game submission for HTP");
         infer(*active);
         htp_ms+=active->htp_ms;
@@ -350,6 +364,7 @@ VkCommandBuffer execute_htp(VkCommandBuffer cb,VkDeviceAddress scratch) { return
 Image image(VelaImage i) { return {i.image,VK_NULL_HANDLE,i.view,i.format,i.width,i.height,0}; }
 
 VkImageView Runtime::record(const VelaScene &s, VkCommandBuffer &cb) {
+    if(detail) input_start=Clock::now();
     prepare_sr(s,cb);
     htp_ms=0;
     const auto general=VK_IMAGE_LAYOUT_GENERAL, read=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
@@ -405,14 +420,20 @@ int vela_init(VkInstance instance,VkPhysicalDevice pd,VkDevice dev,uint32_t fami
     return initialized;
 }
 extern "C" __attribute__((visibility("default")))
-int vela_upscale(const VelaScene *s,VkCommandBuffer *cb,VelaFlush flush,VkImageView *view,double *ms) {
+int vela_upscale_timed(const VelaScene *s,VkCommandBuffer *cb,VelaFlush flush,VkImageView *view,double *ms,VelaSrTiming *detail) {
     auto *state=runtime.load();
     if(!state) return 0;
+    state->detail=detail;
     try {
         state->flush=flush;
         *view=state->record(*s,*cb);
+        state->detail=nullptr;
         *ms=state->htp_ms;
         return 1;
-    } catch(const std::exception &error) { log(error.what()); return 0; }
+    } catch(const std::exception &error) { state->detail=nullptr; log(error.what()); return 0; }
+}
+extern "C" __attribute__((visibility("default")))
+int vela_upscale(const VelaScene *s,VkCommandBuffer *cb,VelaFlush flush,VkImageView *view,double *ms) {
+    return vela_upscale_timed(s,cb,flush,view,ms,nullptr);
 }
 #include "framegen.inc"

@@ -3279,7 +3279,10 @@ NVN(nvnQueuePresentTexture, void, NVNqueue *q, NVNwindow *w, int idx) {
     if (o->presents == 1 || o->presents == 60 || o->presents == 300 || (o->presents > 300 && o->presents == g_pc_extra)) pc_log(o->presents);
     shp_report(o->presents);   // (DM_MEM_FILEBACK; the per-pool lines stop at 8, then every 64th)
 #ifdef __ANDROID__
-    uint64_t entry = mtl_present_trace() ? now_ns() : 0;
+    int trace_ticket = mtl_present_trace();
+    uint64_t entry_cpu = trace_ticket ? plat_clock_ns(CLOCK_THREAD_CPUTIME_ID) : 0;
+    uint64_t entry_wait = trace_ticket ? dm_guest_wait_total() : 0;
+    uint64_t entry = trace_ticket ? now_ns() : 0;
 #endif
     dm_fps_lock_tick();
 #ifdef __ANDROID__
@@ -3321,13 +3324,18 @@ NVN(nvnQueuePresentTexture, void, NVNqueue *q, NVNwindow *w, int idx) {
 #ifdef __ANDROID__
         uint64_t pf, tk = mtl_present_fenced(t, period_s, crop, o->origin_ll, &pf);
         if (entry) {
-            static _Thread_local uint64_t last_ticket, last_cpu;
+            static _Thread_local uint64_t last_ticket, last_cpu, last_wait;
             uint64_t pushed = now_ns(), cpu = plat_clock_ns(CLOCK_THREAD_CPUTIME_ID);
-            LOG("fgtrace source game=%llu entry=%llu capped=%llu ready=%llu pushed=%llu cpu=%llu sync=%llu",
+            uint64_t waits = dm_guest_wait_total();
+            int adjacent = last_ticket && last_ticket + 1 == tk;
+            LOG("fgtrace source game=%llu entry=%llu capped=%llu ready=%llu pushed=%llu cpu=%llu sync=%llu precpu=%lld guest=%lld nvn=%llu",
                 (unsigned long long)tk, (unsigned long long)entry, (unsigned long long)capped, (unsigned long long)t0,
-                (unsigned long long)pushed, (unsigned long long)(last_ticket && last_ticket + 1 == tk && cpu >= last_cpu ? cpu - last_cpu : 0),
-                (unsigned long long)atomic_load(&g_sync_ns));
-            last_ticket = tk; last_cpu = cpu;
+                (unsigned long long)pushed, (unsigned long long)(adjacent && cpu >= last_cpu ? cpu - last_cpu : 0),
+                (unsigned long long)atomic_load(&g_sync_ns),
+                adjacent && last_cpu && entry_cpu >= last_cpu ? (long long)(entry_cpu - last_cpu) : -1LL,
+                adjacent && entry_wait != UINT64_MAX && entry_wait >= last_wait ? (long long)(entry_wait - last_wait) : -1LL,
+                (unsigned long long)g_frame);   // same numbering as [longframe], before dump_frame advances it
+            last_ticket = tk; last_cpu = cpu; last_wait = waits;
         }
 #else
         uint64_t tk = mtl_present(t, period_s, crop, o->origin_ll), pf = mtl_last_fence();

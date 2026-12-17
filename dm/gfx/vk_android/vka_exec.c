@@ -1640,6 +1640,9 @@ static int vela_dlss(const p_dlss *o, vka_img *src, VkFormat fmt, vka_img *dst, 
                   ow == dst->w && oh == dst->h && dst->f.vk == VK_FORMAT_R8G8B8A8_UNORM &&
                   vka_fsr4_promote(iw, ih, ow, oh);
     int tw = promote ? 1920 : ow, th = promote ? 1080 : oh;
+    int trace = VKA_ENV("DM_VK_FG_TRACE", 0);
+    VelaSrTiming *detail = trace == 2 ? vka_part_sr() : NULL;
+    uint64_t setup = detail ? now_ns() : 0;
     VelaScene scene = {.target = {(uint32_t)tw,(uint32_t)th}, .frame = promote ? vka_replay_frame() : g_frame, .exposure = o->pre_exposure, .reset = o->reset};
     scene.color = vela_input(src, fmt, VK_IMAGE_ASPECT_COLOR_BIT, iw, ih);
     scene.depth = vela_input(vka_tex_get(o->tex[DLSS_DEPTH], g_cb), 0, VK_IMAGE_ASPECT_DEPTH_BIT, iw, ih);
@@ -1654,9 +1657,16 @@ static int vela_dlss(const p_dlss *o, vka_img *src, VkFormat fmt, vka_img *dst, 
     VkImageView result; double htp_ms;
     sr_rgb = VK_NULL_HANDLE;
     if (vka_gp_active) vka_gp_mark(g_cb, "vela-start", 0);
-    int trace = VKA_ENV("DM_VK_FG_TRACE", 0);
     uint64_t begin = vka_gp_active || trace ? now_ns() : 0;
-    if (!api->upscale(&scene, &g_cb, vela_flush, &result, &htp_ms)) {
+    if (detail) {
+        detail->calls++;
+        detail->setup_ns += begin - setup;
+        if (!api->upscale_timed) detail->incomplete = 1;
+    }
+    int ok = detail && api->upscale_timed ? api->upscale_timed(&scene, &g_cb, vela_flush, &result, &htp_ms, detail)
+                                         : api->upscale(&scene, &g_cb, vela_flush, &result, &htp_ms);
+    if (!ok) {
+        if (detail) detail->incomplete = 1;
         failed_size = size;
         VRED("FSR 4 HTP failed; using FSR 3.1");
         return 0;

@@ -180,7 +180,31 @@ Use one game process per log. The script joins `fgtrace send`, `gpu` and `show` 
 
 For FSR 4 with Vela, two independent live switches default to 1. `DM_VK_FSR4_DIRECT_FENCE` signals input readiness on the Vulkan submission that packs the tensor. Set it to 0 for the extra empty submission. `DM_VK_FG_POST_STATS` reports pacing and ADPF after waking the present thread when FSR 4 is selected and supported. Set it to 0 to report before publishing the ticket. Compare `original_ready_to_display` with both settings. Moving the publication point changes the start of `original_filled_to_display`.
 
-The optional `fgtrace source` and `replay` lines join both images by game ticket. The report counts per-ticket costs once. Older logs without these lines still work.
+The optional `fgtrace source`, `replay` and `work` lines join both images by game ticket. The report counts per-ticket costs once. Older logs without these lines still work.
+
+For a short diagnostic run, set `DM_VK_FG_TRACE=2` and use the same command with `--stalls --parts-csv parts.csv`. Level 1 keeps the lighter ticket summaries. Use level 1 on both builds for comparisons and repeat with tracing off for layer timing. Level 2 collects extra clocks and writes one line per replay part after publication.
+
+`parts.csv` contains one row per replay part on a valid transition to a new ticket. `idx` starts at 1 in execution order. Compare the same `idx` and total `parts` in the same scene. A parked submission may resume as another part. `wall` and `cpu` time the worker from queue activation through commit. The log retains the ticket summary even when more than 16 parts run. The analyzer omits incomplete sequences, overlapping parts, and sequences that disagree with the first or last timestamps in `work`. Older traces and inline replay have no part breakdown.
+
+SR fields are totals in nanoseconds within that part. Use `calls` for upscale attempts and `graphs` for completed graphs, including separate tiles. The SR percentiles exclude parts with no calls and those marked `incomplete=1` after an upscale failure or when the bridge lacks the optional timing entry point. Worker time includes SR. The following host timings overlap the ticket totals.
+
+| Field | Measured interval |
+|---|---|
+| `setup` | Preparing views and synchronizing the encoder before the upscale call |
+| `input` | Recording work up to the input flush, including initialization or resize on an extent change and work between tiles |
+| `flush` | Splitting and submitting the tensor commands, including encoder synchronization and any extra fence submission |
+| `fence` | Time the replay thread spends inside the input fence wait. GPU work can start before this wait |
+| `queue` | Waiting to enter HTP dispatch on the host |
+| `graph` | Host duration of the graph call, including backend overhead |
+
+Output recording after the last graph and other bookkeeping remain in the total. These times do not measure isolated GPU or HTP execution. Exclude resize and warm-up frames from steady-state comparisons.
+
+For slow frames, use `python3 scripts/fg_trace.py game.log --stalls --csv frames.csv`. Each valid `gap` belongs to its ending image. Filter the CSV on `slow1=1` for the slowest 1% in each swapchain and refresh window. The analyzer rounds the sample count up and breaks ties in sequence order. Only `advance=1` crosses into a new game ticket. A generated image and its following original share ticket data, so the second image has no new work deltas. Compare time ranges separately because they can overlap.
+
+- `nvn` matches the frame number in [long-frame logs](../docs/reference/frame-rate.md#pipeline-waits-without-new-pipelines). From the previous enqueue return to this FPS tick, `prewall` measures elapsed time, `precpu` measures presenting-thread CPU time and `guest` measures completed guest waits. The last two use −1 when unavailable. `handoff` runs from `ready` to `filled`.
+- `work` covers actual replay parts between consecutive presents on the replay worker. A parked submission can contribute multiple parts. `first_part` and `last_part` are their durations and coincide for one part. A negative `last_from_ready` means replay finished before `ready`. `pso_delta` counts new frame-path pipelines. `make_delta` measures pipeline creation and associated frame-path waits. `pw_delta` measures time waiting for a pipeline being built by another thread. Blank fields indicate missing measurements or an interval that cannot be compared.
+- `handoff_change` subtracts the previous ticket's handoff from this one. When every handoff takes more than half a refresh, use `growth_over_half_refresh` to count increases above that threshold. Compare `replay_delta` and `replaycpu_delta` for worker elapsed and CPU time, and `sr_delta` and `graph_delta` for SR elapsed and graph time. These durations overlap.
+- `fgtrace stick` timestamps scripted stick settings on the host clock. `stick_age` measures from the most recent change to source entry during a hold. Releases end a hold. Compare the default 250–350 ms window with later holds and repeat with `--turn-window-ms 200 300` and `--turn-window-ms 300 400`. These timestamps measure command publication. The game can sample the stick later.
 
 - **Game thread** — `entry` and `capped` bracket the FPS lock tick, including its checks. `ready` is the NVN frame timestamp after entering the graphics lock, before ticket reservation. `pushed` follows enqueue. `cpu` measures thread CPU time between consecutive enqueues on the same thread, with zero for unavailable. `sync` samples this frame's accumulated NVN sync waits.
 - **Replay** — `taken` starts the present job's fill function. A worker can reach it before `pushed`. Compare `ready_to_replay` and `replay_to_fill`. `perf` times reporting, with `post` indicating its placement and `direct` the configured fence policy. The analyzer differences cumulative totals between adjacent tickets for worker queue space, submission replay wall and CPU time, encoder waits, slot waits, memory joins, queue lock and submit calls, successful SR wall and graph time. These measurements overlap. Queue counters cover shared queue work. SR wall time includes preparation and synchronization. The difference from graph time cannot isolate GPU fence waits.

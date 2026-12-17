@@ -19,6 +19,7 @@
 // The game runs at most DM_VK_WORKER_FRAMES (default 1) presents ahead of the worker. DM_VK_WORKER=0 replays inline on the submitting thread, as before (waits pass).
 #if defined(__ANDROID__)
 #include "vka.h"
+#include "vka_vela.h"
 #include "vka_qsched.h"
 #include "../nvn/nvn_mtl.h"
 #include <stdlib.h>
@@ -193,8 +194,72 @@ static void qs_note_cb(void *c, int what, const qs_sub *s) {
     else VLOG("GPU wait: queue %llu submission %llu goes on after %.2f ms (%s) after queue %llu submission %llu", (unsigned long long)s->serial, (unsigned long long)s->fence,
               (wns() - s->t_park) / 1e6, w, (unsigned long long)g_last_serial, (unsigned long long)g_last_fence);
 }
+// One replay worker. A parked submission can commit several parts, including during
+// qs_force_all at present. Measure actual replay, not just FIFO dequeue times.
+enum { MAX_TRACE_PARTS = 16 };
+typedef struct {
+    uint64_t start, wall, cpu;
+    VelaSrTiming sr;
+} trace_detail;
+static struct {
+    int enabled;
+    uint64_t parts, first_begin, first_end, last_begin, last_end;
+    trace_detail detail[MAX_TRACE_PARTS];
+} g_parts;
+VelaSrTiming *vka_part_sr(void) {
+    if (!t_worker || g_parts.enabled != 2 || g_parts.parts >= MAX_TRACE_PARTS) return NULL;
+    return &g_parts.detail[g_parts.parts].sr;
+}
+static uint64_t trace_begin(void) {
+    if (!g_parts.enabled) return 0;
+    if (g_parts.enabled == 2 && g_parts.parts < MAX_TRACE_PARTS)
+        g_parts.detail[g_parts.parts].cpu = thread_cpu_ns();
+    return wns();
+}
+static void trace_part(uint64_t begin) {
+    uint64_t end = wns();
+    if (g_parts.enabled == 2 && g_parts.parts < MAX_TRACE_PARTS) {
+        trace_detail *d = &g_parts.detail[g_parts.parts];
+        d->start = begin;
+        d->wall = end - begin;
+        d->cpu = thread_cpu_ns() - d->cpu;
+    }
+    if (!g_parts.parts++) { g_parts.first_begin = begin; g_parts.first_end = end; }
+    g_parts.last_begin = begin; g_parts.last_end = end;
+}
+static void trace_present(uint64_t ticket) {
+    int enabled = VKA_ENV("DM_VK_FG_TRACE", 0);
+    if (!enabled && !g_parts.enabled) return;
+    if (enabled && g_parts.enabled) {
+        void mtl_create_ns(uint64_t *, uint64_t *);
+        uint64_t made, make, wait;
+        mtl_create_stats(NULL, &made);
+        mtl_create_ns(NULL, &make);
+        vka_pso_waits(NULL, &wait);
+        VLOG("fgtrace work game=%llu parts=%llu first_begin=%llu first_end=%llu last_begin=%llu last_end=%llu pso=%llu make=%llu pw=%llu",
+             (unsigned long long)ticket, (unsigned long long)g_parts.parts,
+             (unsigned long long)g_parts.first_begin, (unsigned long long)g_parts.first_end,
+             (unsigned long long)g_parts.last_begin, (unsigned long long)g_parts.last_end,
+             (unsigned long long)made, (unsigned long long)make, (unsigned long long)wait);
+        // Drain after publication. Do not log partial breakdowns across a toggle or overflow.
+        if (enabled == 2 && g_parts.enabled == 2 && g_parts.parts <= MAX_TRACE_PARTS) {
+            for (unsigned i = 0; i < g_parts.parts; ++i) {
+                const trace_detail *d = &g_parts.detail[i];
+                const VelaSrTiming *s = &d->sr;
+                VLOG("fgtrace part game=%llu idx=%u start=%llu wall=%llu cpu=%llu calls=%llu graphs=%llu setup=%llu input=%llu flush=%llu fence=%llu queue=%llu graph=%llu incomplete=%d",
+                     (unsigned long long)ticket, i + 1, (unsigned long long)d->start, (unsigned long long)d->wall,
+                     (unsigned long long)d->cpu, (unsigned long long)s->calls, (unsigned long long)s->graphs,
+                     (unsigned long long)s->setup_ns, (unsigned long long)s->input_ns, (unsigned long long)s->flush_ns,
+                     (unsigned long long)s->fence_ns, (unsigned long long)s->queue_ns, (unsigned long long)s->graph_ns, s->incomplete);
+            }
+        }
+    }
+    memset(&g_parts, 0, sizeof g_parts);
+    g_parts.enabled = enabled;
+}
 static int qs_run_cb(void *c, qs_sub *s) {
     (void)c;
+    uint64_t begin = trace_begin();
     vka_rp_queue_activate(s->serial); vka_rp_set_queue_origin(s->origin_ll);
     vka_gp_sub_frame(s->frame); vka_exec_sub_frame(s->frame); vka_rp_sub_cont(s->resumed || s->hi > 0); vka_rp_sub_begin();
     int parked = 0;
@@ -205,6 +270,7 @@ static int qs_run_cb(void *c, qs_sub *s) {
     }
     uint64_t sig = qs_commit(&g_qs, s->fence, !parked);
     vka_rp_sub_commit_sig(s->fence, sig);
+    if (begin) trace_part(begin);
     vka_qtrace(QT_COMMIT, s->serial, s->fence, sig, !parked, (uint32_t)vka_done(), (uint32_t)vka_fence_queued(), 0, NULL);
     qs_publish();
     g_last_serial = s->serial; g_last_fence = s->fence;
@@ -300,6 +366,7 @@ static void qs_stats(uint64_t ticket) {
 static void *worker_main(void *arg) {
     (void)arg; pthread_setname_np(pthread_self(), "vk-replay"); vka_fp_host("vk-replay");
     t_worker = 1; int qon = qs_on();
+    g_parts.enabled = VKA_ENV("DM_VK_FG_TRACE", 0);
     for (;;) {
         uint64_t t0 = wns();
         pthread_mutex_lock(&g_mu);
@@ -327,10 +394,12 @@ static void *worker_main(void *arg) {
             vka_qtrace(QT_SUB, j.serial, j.fence, j.frame, (uint32_t)j.w0kind, j.w0mode, j.w0value, 0, j.w0word);
             qs_submit(&g_qs, q); qs_poll(&g_qs); qs_publish();
         } else if (j.kind == J_SUB) {
+            uint64_t begin = trace_begin();
             vka_rp_queue_activate(j.serial); vka_rp_set_queue_origin(j.origin_ll);
             vka_gp_sub_frame(j.frame); vka_exec_sub_frame(j.frame); vka_rp_sub_begin();
             for (int i = 0; i < j.nh; i++) vka_rp_exec(j.h[i], j.fence);
             vka_rp_sub_commit(j.fence);
+            if (begin) trace_part(begin);
             free(j.h); free(j.ws); free(j.blk);
         } else if (j.kind == J_WAIT) {
             if (qon) { qs_sub *q = calloc(1, sizeof *q); q->serial = j.serial; q->wait_fence = j.fence; q->frame = j.frame; vka_qtrace(QT_SUB, j.serial, 0, j.frame, 3, 0, 0, 0, NULL); qs_submit(&g_qs, q); qs_publish(); }
@@ -340,6 +409,7 @@ static void *worker_main(void *arg) {
             if (qon) { qs_force_all(&g_qs, QS_WHY_PRESENT); qs_publish(); }
             vka_qtrace(QT_PRESENT, 0, 0, j.ticket, 0, 0, 0, 0, NULL);
             vka_present_fill(j.ticket, &j.t, j.period, j.has_crop ? j.crop : NULL, j.origin_ll, j.frame);
+            trace_present(j.ticket);
         } else if (j.kind == J_PWAIT) {
             mtl_present_wait(j.ticket);
         } else if (j.kind == J_FORGET) {

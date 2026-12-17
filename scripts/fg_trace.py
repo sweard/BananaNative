@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Analyze one Android DM_VK_FG_TRACE run. Input times and CSV fields are in ns."""
 import argparse
+from bisect import bisect_right
 import csv
 import math
 import re
@@ -18,18 +19,55 @@ TIMERS = 'room replay replaycpu encoder slot join qlock qcall sr graph'.split()
 TICKET_FIELDS = {
     'source': 'game entry capped ready pushed cpu sync',
     'replay': 'game taken perf post direct submits ' + ' '.join(TIMERS),
+    'work': 'game parts first_begin first_end last_begin last_end pso make pw',
 }
+OPTIONAL_FIELDS = 'precpu guest nvn stick_age'.split()
+PART_FIELDS = 'game idx start wall cpu calls graphs setup input flush fence queue graph incomplete'.split()
+PART_CONTEXT = 'seq swap nvn gen parts direct post gap slow1 stick_age handoff handoff_change'.split()
+STALL_COUNTERS = ('replay', 'replaycpu', 'sr', 'graph', 'pso', 'make', 'pw')
+INTERVAL_FIELDS = ('gap slow1 advance prewall handoff handoff_change first_part last_part last_from_ready'.split()
+                   + [k + '_delta' for k in STALL_COUNTERS])
+
+
+def join_parts(ticket):
+    # Keep a whole ticket or none. A missing middle record must not shift the part numbers.
+    work, detail = ticket.get('work'), ticket.get('detail')
+    if not work or not detail or len(detail) != work['parts']:
+        return
+    parts = [detail[i] for i in sorted(detail)]
+    end = work['first_begin']
+    for i, part in enumerate(parts, 1):
+        if part['idx'] != i or part['start'] < end or min(part['wall'], part['cpu']) < 0:
+            return
+        end = part['start'] + part['wall']
+    if (parts[0]['start'] == work['first_begin'] and parts[0]['start'] + parts[0]['wall'] == work['first_end']
+            and parts[-1]['start'] == work['last_begin'] and end == work['last_end']):
+        work['detail'] = parts
 
 
 def read_trace(lines):
     # Display reports arrive in batches. GPU results arrive on slot reuse.
     events, tickets = defaultdict(dict), defaultdict(dict)
+    sticks = []
     for number, line in enumerate(lines, 1):
-        match = re.search(r'\bfgtrace (send|show|gpu|source|replay) (.*)', line)
+        match = re.search(r'\bfgtrace (send|show|gpu|source|replay|work|stick|part) (.*)', line)
         if not match:
             continue
         kind, text = match.groups()
         data = {k: int(v) for k, v in re.findall(r'(\w+)=(-?\d+)', text)}
+        if kind == 'stick':
+            try:
+                sticks.append((data['at'], tuple(data[k] for k in ('lx', 'ly', 'rx', 'ry'))))
+            except KeyError:
+                raise ValueError(f'incomplete stick record on line {number}') from None
+            continue
+        if kind == 'part':
+            if not all(k in data for k in PART_FIELDS) or data['idx'] < 1:
+                raise ValueError(f'incomplete part record on line {number}')
+            detail = tickets[data['game']].setdefault('detail', {})
+            if detail.setdefault(data['idx'], data) != data:
+                raise ValueError(f'conflicting part on line {number}, use one run per log')
+            continue
         by_ticket = kind in TICKET_FIELDS
         fields = TICKET_FIELDS if by_ticket else FIELDS
         if not all(k in data for k in fields[kind].split()):
@@ -38,14 +76,27 @@ def read_trace(lines):
         if kind in sequence and sequence[kind] != data:
             raise ValueError(f'conflicting {kind} on line {number}, use one run per log')
         sequence[kind] = data
+    for ticket in tickets.values():
+        join_parts(ticket)
     rows = []
     for _, event in sorted(events.items()):
         if 'send' in event:
             ticket = tickets.get(event['send']['game'], {})
             rows.append({**event['send'], **event.get('gpu', {}), **event.get('show', {}),
-                         **ticket.get('source', {}), **ticket.get('replay', {})})
+                         **ticket.get('source', {}), **ticket.get('replay', {}), **ticket.get('work', {})})
     if not rows:
         raise ValueError('no fgtrace submissions found')
+    # Gameplay can be several display slots ahead. Match the command at source entry,
+    # not the time when the image appeared or when the log line was written.
+    times, axes = [], []
+    for at, state in sorted(sticks, key=lambda s: s[0]):
+        if not axes or axes[-1] != state:
+            times.append(at)
+            axes.append(state)
+    for row in rows:
+        i = bisect_right(times, row.get('entry', 0)) - 1
+        if i >= 0 and any(axes[i]):
+            row['stick_age'] = row['entry'] - times[i]
     return rows
 
 
@@ -55,6 +106,11 @@ def panel(row):
         if abs(hz - nominal) <= 1:
             return nominal
     return round(hz, 1)
+
+
+def adjacent(a, b):
+    return (b['seq'] == a['seq'] + 1 and b['game'] - a['game'] in (0, 1)
+            and a['swap'] == b['swap'] and panel(a) == panel(b))
 
 
 def summarize(rows):
@@ -114,7 +170,7 @@ def summarize(rows):
         if previous:
             p = previous
             delta_game = r['game'] - p['game']
-            if r['seq'] != p['seq'] + 1 or delta_game not in (0, 1) or r['swap'] != p['swap'] or panel(r) != panel(p):
+            if not adjacent(p, r):
                 counts['discontinuities'] += 1
             else:
                 # Both sends carry their ticket's counters. Difference only the
@@ -209,7 +265,97 @@ def cadence_30_to_60(rows):
     return groups
 
 
-def report(rows, cadence=False):
+def with_intervals(rows):
+    """Attach each valid interval to its ending image. Use the same tail as distribution()."""
+    out = []
+    for _, group in groupby(rows, lambda r: (r['swap'], panel(r))):
+        timed = []
+        previous = None
+        for row in group:
+            r = row.copy()
+            out.append(r)
+            a = previous
+            previous = r if r['result'] in (0, 1000001003) and r.get('actual', 0) > 0 else None
+            if not (a and previous and adjacent(a, r) and r['actual'] > a['actual']):
+                continue
+            r['gap'] = r['actual'] - a['actual']
+            r['slow1'] = 0
+            timed.append(r)
+            r['advance'] = r['game'] - a['game']
+            if not r['advance']:
+                continue  # generated -> original on the same ticket
+            if 0 < a.get('pushed', 0) <= r.get('entry', 0) and r.get('precpu', -1) >= 0:
+                r['prewall'] = r['entry'] - a['pushed']
+            if 0 < r.get('ready', 0) <= r['filled']:
+                r['handoff'] = r['filled'] - r['ready']
+                if 0 < a.get('ready', 0) <= a['filled']:
+                    r['handoff_change'] = r['handoff'] - (a['filled'] - a['ready'])
+            if r.get('parts', 0) and 0 < r['first_begin'] <= r['first_end'] <= r['last_end'] <= r['filled']:
+                r['first_part'] = r['first_end'] - r['first_begin']
+                if r['first_begin'] <= r['last_begin'] <= r['last_end']:
+                    r['last_part'] = r['last_end'] - r['last_begin']
+                    if r.get('ready', 0):
+                        r['last_from_ready'] = r['last_end'] - r['ready']
+            for key in STALL_COUNTERS:
+                if key in a and key in r and r[key] >= a[key]:
+                    r[key + '_delta'] = r[key] - a[key]
+        for r in sorted(timed, key=lambda r: -r['gap'])[:math.ceil(len(timed) / 100)]:
+            r['slow1'] = 1
+    return out
+
+
+def part_rows(rows):
+    for r in rows:
+        if r.get('advance') and 'first_part' in r:
+            for part in r.get('detail', ()):
+                yield {**{k: r[k] for k in PART_CONTEXT if k in r}, **part}
+
+
+def report_parts(rows):
+    groups = defaultdict(list)
+    for p in part_rows(rows):
+        groups[p['parts'], p['idx']].append(p)
+    for (count, idx), parts in sorted(groups.items()):
+        sr = [p for p in parts if p['calls'] and p['graphs'] and not p['incomplete']]
+        print(f'    part={idx}/{count} n={len(parts)} sr_samples={len(sr)} '
+              f"incomplete={sum(bool(p['incomplete']) for p in parts)}")
+        for key in ('wall', 'cpu', 'setup', 'input', 'flush', 'fence', 'queue', 'graph'):
+            samples = parts if key in ('wall', 'cpu') else sr
+            if samples:
+                stats = distribution([p[key] for p in samples])
+                print(f"      {key} p50_ms={stats['p50_ms']:.3f} p99_ms={stats['p99_ms']:.3f}")
+
+
+def stall_report(batch, window):
+    """Compare matched intervals without attributing a ticket's work twice."""
+    timed = [r for r in batch if 'gap' in r]
+    start, end = window
+    groups = {
+        'slowest_1pct': [r for r in timed if r['slow1']],
+        'other': [r for r in timed if not r['slow1']],
+        'turn': [r for r in timed if start * 1e6 <= r.get('stick_age', -1) < end * 1e6],
+        'later_hold': [r for r in timed if r.get('stick_age', -1) >= end * 1e6],
+    }
+    print(f'  scripted_turn_ms=[{start},{end})')
+    for label, samples in groups.items():
+        advancing = [r for r in samples if r['advance']]
+        measured = [r for r in advancing if 'handoff' in r and r['refresh'] > 0]
+        late = sum(r['handoff'] > r['refresh'] / 2 for r in measured)
+        changes = [r for r in measured if 'handoff_change' in r]
+        grew = sum(r['handoff_change'] > r['refresh'] / 2 for r in changes)
+        print(f'  {label} intervals={len(samples)} new_tickets={len(advancing)} '
+              f'handoff_over_half_refresh={late}/{len(measured)} growth_over_half_refresh={grew}/{len(changes)}')
+        for key in ('gap', 'prewall', 'precpu', 'guest', 'handoff', 'handoff_change', 'first_part', 'last_part',
+                    'last_from_ready', 'replay_delta', 'replaycpu_delta', 'sr_delta', 'graph_delta', 'make_delta', 'pw_delta'):
+            values = [r[key] for r in (samples if key == 'gap' else advancing)
+                      if key in r and (key in ('last_from_ready', 'handoff_change') or r[key] >= 0)]
+            if values:
+                stats = distribution(values)
+                print(f"    {key} n={len(values)} p50_ms={stats['p50_ms']:.3f} p99_ms={stats['p99_ms']:.3f}")
+        report_parts(advancing)
+
+
+def report(rows, cadence=False, window=None):
     # Do not bridge a refresh transition or a swapchain recreation.
     for (swap, hz), group in groupby(rows, lambda r: (r['swap'], panel(r))):
         batch = list(group)
@@ -221,6 +367,8 @@ def report(rows, cadence=False):
         if cadence:
             for group, values in sorted(cadence_30_to_60(batch).items()):
                 print('  original_to_generated', group, ' '.join(f'{k}={v}' for k, v in values.items()))
+        if window:
+            stall_report(batch, window)
         for name, samples in sorted(series.items()):
             stats = distribution(samples, name in ('display_interval', 'game_interval', 'entry_interval', 'ready_interval'))
             print(f'  {name} n={len(samples)}', ' '.join(f'{k}={v:.3f}' for k, v in stats.items() if k != 'n'))
@@ -230,21 +378,36 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('log', type=Path)
     parser.add_argument('--csv', type=Path, help='export joined measurements')
+    parser.add_argument('--parts-csv', type=Path, help='export complete replay breakdowns from DM_VK_FG_TRACE=2')
     parser.add_argument('--cadence-30-to-60', action='store_true',
                         help='compare game and display gaps for 2× FG at 30 game FPS on 60/90/120 Hz displays')
+    parser.add_argument('--stalls', action='store_true', help='compare the slowest display intervals and scripted turns')
+    parser.add_argument('--turn-window-ms', nargs=2, type=int, metavar=('START', 'END'), default=(250, 350),
+                        help='scripted stick interval for --stalls (default 250 350)')
     args = parser.parse_args()
+    if not 0 <= args.turn_window_ms[0] < args.turn_window_ms[1]:
+        parser.error('turn window must have 0 <= START < END')
     try:
         with args.log.open(encoding='utf-8', errors='replace') as f:
             rows = read_trace(f)
+        paths = [path.resolve() for path in (args.log, args.csv, args.parts_csv) if path]
+        if len(set(paths)) != len(paths):
+            parser.error('select separate log and CSV paths')
+        if args.stalls or args.csv or args.parts_csv:
+            rows = with_intervals(rows)
         if args.csv:
-            if args.log.resolve() == args.csv.resolve():
-                parser.error('select a separate CSV output')
             with args.csv.open('w', newline='', encoding='utf-8') as f:
                 fields = {**FIELDS, **TICKET_FIELDS}
-                writer = csv.DictWriter(f, list(dict.fromkeys(' '.join(fields.values()).split())))
+                names = list(dict.fromkeys(' '.join(fields.values()).split())) + OPTIONAL_FIELDS + INTERVAL_FIELDS
+                writer = csv.DictWriter(f, names)
                 writer.writeheader()
-                writer.writerows(rows)
-        report(rows, args.cadence_30_to_60)
+                writer.writerows({k: v for k, v in r.items() if k != 'detail'} for r in rows)
+        if args.parts_csv:
+            with args.parts_csv.open('w', newline='', encoding='utf-8') as f:
+                writer = csv.DictWriter(f, PART_CONTEXT + PART_FIELDS)
+                writer.writeheader()
+                writer.writerows(part_rows(rows))
+        report(rows, args.cadence_30_to_60, args.turn_window_ms if args.stalls else None)
     except (OSError, ValueError) as error:
         parser.error(str(error))
 

@@ -70,6 +70,7 @@ Keyboard in a window: J K U I are A B X Y, WASD the left stick, Shift + arrows t
 - [Window formats in NPU-generated frames on Android](../../../docs/reference/rendering.md#window-formats-in-npu-generated-frames-on-android).
 - [Frame generation's pacing fed on its own present backlog](../../../docs/reference/frame-rate.md#frame-generations-pacing-fed-on-its-own-present-backlog-android) with fixed 2× NPU interpolation during a camera pan.
 - [Uneven midpoint timing at 120 Hz](../../../docs/reference/frame-rate.md#uneven-midpoint-timing-at-120-hz-android) with FG2 at 2×. See the [device comparison](#vela-0280-phase-5-device-results) for the latency cost.
+- [Pipeline waits without new pipelines](../../../docs/reference/frame-rate.md#pipeline-waits-without-new-pipelines) during the [phase 5B timing investigation](#vela-0280-phase-5b-device-results). See the [phase 5C measurements](#vela-0280-phase-5c-device-results) for the warmed battle scene.
 - [Late original frame handoff with Vela SR](../../../docs/reference/frame-rate.md#late-original-frame-handoff-with-vela-sr-android) in the same battle pan. See the [device results](#vela-0280-phase-5b-device-results) for the remaining turn-related delays.
 - [The Switch 2's order inside a GOB](../../../docs/reference/nvn-objects.md#the-switch-2s-order-inside-a-gob): its native SDK 22.2.0 driver confirms the owning-device layout flag; its main initializes device flags `0x400` (offline evidence, not a gameplay retest).
 - [Scaled shared memory addresses](../../../docs/reference/shaders.md#scaled-shared-memory-addresses) and IMAD.HI adds a register pair, and IMAD.X its carry: the dark map.
@@ -345,6 +346,79 @@ Direct fencing reduced mean queue submissions per ticket from 10 to 9. The trace
 Eight of eleven fell 250–350 ms after a scripted stick command. With the same stick held for 5.25 s between direction changes, 12/48 handoffs in this bin exceeded 4.15 ms versus 24/2,467 outside it. Longer holds gave 39.673 FPS for 00 and 40.182 FPS for 11 in pooled 1% lows across two traced windows each. Command timing uses the source log timestamp, so this is a correlation. Track work before the FPS tick, guest waits and the start and finish of earlier replay jobs on the same ticket before changing scheduling.
 
 Complete 120-input summaries across the 20 Turnip windows generated 10,200/10,200 eligible pairs with no busy skips, errors or rejections. There were no missing display observations or gaps in the rolling layer samples. The 13.5 s system-driver check with both options on returned 810/810 displays, 59.98 FPS and a 27.12 FPS 1% low. Use it as a compatibility check only. The test stayed on USB, so it does not establish power savings.
+
+### Vela 0.28.0 Phase 5C device results
+
+**Measured 2026-12-17.** Fire Emblem 1.1.1 on SM8850 used an isolated battle save, the existing pipeline cache, Turnip v27.0.0-R3, FSR 4 HTP at 640×360 → 1280×720 and MLFI FG2 at 2×. Auto selected concurrent plan B with 4/2 HVX threads. Both Vulkan and SurfaceFlinger reported a 120 Hz clock on the 1920×1080 virtual display. Only the Turnip path was tested. The phone stayed on USB.
+
+**Presentation timing.** Each traced window covers 21 s from the first scripted left-stick command. Short holds alternated every 1.5 s in the order 00 → 10 → 10 → 00, then 00 → 10 after the long holds. The [switch order](../../../android/README.md#frame-presentation-diagnostics) is direct fence followed by post-publication reporting. Each row pools intervals within windows only. The 1% low is the reciprocal of the mean duration of the slowest 1%, rounded up to a whole number of intervals. All eight windows averaged 60.00 FPS together.
+
+| Hold | Switches | Intervals | 1% low (FPS) | 3 / ≥4 refreshes | Handoff p99 (ms) | Original ready to display p99 (ms) |
+|---|---|---:|---:|---:|---:|---:|
+| 1.5 s | 00 | 3,778 | 38.495 | 172 / 2 | 20.47 | 73.70 |
+| 1.5 s | 10 | 3,776 | 39.491 | 217 / 2 | 20.14 | 73.39 |
+| 5.25 s | 00 | 1,259 | 40.185 | 64 / 0 | 19.50 | 72.70 |
+| 5.25 s | 10 | 1,259 | 40.187 | 55 / 0 | 19.26 | 72.60 |
+
+**Slow frames.** Vulkan returned all 10,080 presentations. In 5,035 adjacent ticket transitions, the frame path recorded zero new pipelines, zero creation time and zero prewarm wait time. This result applies to the warmed battle scene. First visits and cache rebuilds remain unmeasured.
+
+Of the 101 slowest intervals, 97 crossed to a new ticket. Compared with the 4,540 transitions under 2.5 refreshes, median handoff rose from 15.82 to 17.62 ms, replay CPU from 8.15 to 9.89 ms, pre-tick game CPU from 9.47 to 10.30 ms and guest waits from 3.86 to 4.16 ms. Median SR graph time was 4.19 vs 4.20 ms. These measurements overlap. Every handoff exceeded half a refresh, so compare **growth** above half a refresh relative to the preceding ticket. It occurred in 12/97 tail transitions and 56/4,540 of the shorter transitions.
+
+All four gaps of at least four refreshes went from an original to a generated image. Present GPU work finished by its request in each case. The largest gap was 58.06 ms at 287.49 ms after a stick change. Handoff grew from 18.12 to 60.03 ms. Submission replay took 60.74 ms including 43.72 ms of CPU. The first and last of six parts lasted 0.36 and 0.06 ms. The four middle parts were not timed individually. The other three gaps were 33.17–33.18 ms, with 36.40–43.46 ms between NVN ready timestamps and replay CPU of 7.90–12.92 ms. These observations do not identify a common cause for all four.
+
+**Turn sensitivity.** For short holds, handoff grew by over half a refresh in 4/251, 3/252 and 3/250 transitions in the overlapping 200–300, 250–350 and 300–400 ms bins. It did so in 68/2,886 transitions at least 350 ms into a hold. For long holds these counts were 1/24, 1/24, 2/24 and 20/1,174. Only one of the four largest gaps fell in the central bin. The Phase 5B cluster did not recur consistently. The median handoff was much higher than in Phase 5B even for short gaps. The runs lack a matched old-build control, so the difference cannot be attributed to a code change.
+
+**Layer cross-check.** Early rolling polls matched only 4,766/5,040 traced images. Keep those windows for Vulkan diagnostics only. Denser polls matched all 5,040 images in the other four traced windows. For the short-hold trace comparison, take seconds 2–21 from the first layer timestamp in each capture. All adjacent polls overlapped by at least nine timestamps. Both trace-off pairs ran 10 then 00. The first pair ran at 38.1 °C and the second at 39.3–39.4 °C battery temperature. The traced pair ran 00 then 10 at 38.8–39.3 °C.
+
+| Switches | Trace-off lows, first / second (FPS) | Pooled off low (FPS) | Off 3 / ≥4 refreshes | Traced low (FPS) | Traced 3 / ≥4 refreshes |
+|---|---:|---:|---:|---:|---:|
+| 00 | 40.184 / 40.185 | 40.184 | 121 / 0 | 39.098 | 48 / 1 |
+| 10 | 40.182 / 39.100 | 39.609 | 111 / 1 | 39.097 | 75 / 1 |
+
+Direct fencing reduced queue submissions from ten to nine per ticket. The traced advantage in pooled short-hold lows did not repeat with tracing off. The matched layer windows averaged 59.99–60.02 FPS. A single four-refresh gap affected each traced low and the second untraced 10 low. Temperature and run order limit any estimate of trace overhead. Keep the current defaults.
+
+**Next measurement.** Across 34 complete 120-input summaries inside traced windows, FG2 generated 4,080/4,080 eligible pairs with no busy skips, errors or rejections. The host counted 41 overlapping SR and FG calls. This counter cannot measure HTP utilization. Time each replay part and separate SR synchronization from graph execution before evaluating an adaptive schedule against plan B.
+
+### Vela 0.28.0 Phase 6A device results
+
+**Measured 2026-12-17.** On SM8850 we repeated the [Phase 5C](#vela-0280-phase-5c-device-results) Fire Emblem 1.1.1 battle pan on a 1920×1080 virtual display with Turnip v27.0.0-R3. All four launches used the same isolated save copy and existing cache (618/618 pipeline keys taken), FSR 4 HTP at 640×360 → 1280×720, MLFI FG2 2×, Auto plan B with 4/2 HVX and the 120 Hz midpoint allowance. The original 5B APK was unavailable. We rebuilt `8e6d2b13` with its own host, bridge and activity shader, staging the same FG2 and six SR graphs as 6A.
+
+**Method.** Each launch included both [switch settings](../../../android/README.md#frame-presentation-diagnostics), 00 and 10, at trace levels 0 and 1. Level 2 added two more windows per 6A launch. Alternate full stick travel every 1.5 s for 21 s. Keep seconds 2–21 relative to the first layer timestamp, pooling intervals only within windows. The 20 accepted windows contain 22,774 intervals. All 66 layer polls per window reported 8,333,333 ns, with at least nine common timestamps between adjacent polls. All 13,677 traced Vulkan presentations matched the layer. Exclude a preliminary run with a changing clock. Compute 1% low from the mean of the slowest 1% of intervals rounded up in count.
+
+| Launch order | Battery (°C) | Trace off, 3 / ≥4 refreshes | Trace off, 1% low (FPS) | Level 1 handoff p50 / p99 (ms) | Level 1 replay CPU p50 (ms) |
+|---|---:|---:|---:|---:|---:|
+| 5B first | 33.9–34.5 | 28 / 0 | 40.189 | 13.86 / 16.65 | 5.53 |
+| 6A first | 35.1–36.6 | 120 / 1 | 39.611 | 16.29 / 20.55 | 8.59 |
+| 6A restart | 37.1–37.8 | 110 / 0 | 40.188 | 16.18 / 21.10 | 8.43 |
+| 5B last | 38.4–39.2 | 123 / 0 | 40.186 | 16.33 / 20.28 | 8.54 |
+
+Each trace-off row covers 2,277–2,278 intervals at 59.99–60.01 FPS. Only one gap reached four refreshes (33.18 ms, first 6A, 10, tracing off). Its cause is unknown. Neither 5B run reproduced the [earlier](#vela-0280-phase-5b-device-results) roughly 0.05 ms median handoff. The last 5B run resembled both 6A runs. Battery temperatures rose throughout, the first launch spent longer in the scene during clock setup and the runs were on USB. Reversing build order did not match temperatures. This comparison cannot isolate a version effect, thermal throttling or power use.
+
+| Build / switches | Level 1 intervals | 1% low (FPS) | 3 / ≥4 refreshes | Handoff p50 / p99 (ms) | Original ready to display p50 / p99 (ms) | SR graph p50 (ms) | Trace off low (FPS), 3 / ≥4 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 5B 00 | 2,277 | 40.187 | 77 / 0 | 14.53 / 19.85 | 65.38 / 72.54 | 4.16 | 40.187, 75 / 0 |
+| 5B 10 | 2,277 | 40.187 | 86 / 0 | 14.97 / 19.97 | 65.76 / 72.57 | 4.17 | 40.186, 76 / 0 |
+| 6A 00 | 2,278 | 40.186 | 117 / 0 | 16.30 / 21.27 | 65.99 / 74.48 | 4.19 | 40.187, 119 / 0 |
+| 6A 10 | 2,278 | 40.186 | 122 / 0 | 16.18 / 20.18 | 65.79 / 73.69 | 4.18 | 39.611, 111 / 1 |
+
+Direct fencing reduced queue submissions per ticket from ten to nine. The 1% lows give no repeatable reason to change either default. Original latency starts at NVN ready and excludes physical input. AAudio disconnected and reopened during the second 6A level 1 run with 00. Excluding that window changes pooled 6A level 1 handoff p99 from 20.88 to 20.42 ms and the low from 40.186 to 40.185 FPS. The audio interruptions did not overlap the detailed windows.
+
+**Detailed replay.** At level 2 the pooled 6A low was 40.186 FPS with 214 three-refresh intervals and none longer in 4,555 intervals. Handoff p50 / p99 was 16.20 / 20.75 ms versus 16.22 / 20.88 at level 1. This bounds the observed difference in this sample. All 2,277 ticket transitions had six complete parts, with one SR graph in part 4. Of the slowest 46 intervals, 43 crossed to a new ticket and three stayed on the same ticket. Compare those 43 with the 2,076 transitions under 2.5 refreshes.
+
+| Median (ms) | Shorter transitions | Slowest 1% crossing tickets |
+|---|---:|---:|
+| NVN ready interval | 33.170 | 34.833 |
+| Handoff | 16.082 | 18.325 |
+| Replay CPU | 8.375 | 10.129 |
+| Part 2 wall / CPU | 2.259 / 2.103 | 3.154 / 2.690 |
+| Part 3 wall / CPU | 4.399 / 3.962 | 5.159 / 4.654 |
+| Part 5 wall / CPU | 1.182 / 1.149 | 1.601 / 1.476 |
+| SR input fence / dispatch queue / graph | 3.642 / 0.001 / 4.179 | 3.591 / 0.001 / 4.172 |
+| FG host time | 17.005 | 17.133 |
+
+Both 6A launches showed higher CPU time in parts 2, 3 and 5 on three-refresh transitions. These indices describe the order in this scene. Identify the commands and waits in those parts before changing scheduling. The 58 ms gap from Phase 5C did not recur. The 4,556 traced 6A transitions recorded no new frame-path pipelines, creation time or prewarm waits. This says nothing about first visits.
+
+In 45 complete 120-input summaries inside traced windows, FG2 generated 5,400/5,400 eligible pairs with zero skips, cuts, errors or rejections. The 69 overlapping host calls do not measure HTP utilization. Keep automatic prewarm, plan B and serial fallback pending evidence of contention.
 
 ### AV1 movies on dav1d
 
