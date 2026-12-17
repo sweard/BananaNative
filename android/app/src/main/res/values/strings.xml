@@ -1631,6 +1631,12 @@
     <string name="vela_dispatch_b">B · Concurrent · 4 / 2</string>
     <string name="vela_dispatch_c">C · Serial · 4 / 2</string>
     <string name="vela_dispatch_adaptive">Adaptive · 4 / 2</string>
+    <string name="vela_latency">Frame generation latency</string>
+    <string name="vela_latency_balanced">Default (balanced)</string>
+    <string name="vela_latency_fast">Fast (quick response)</string>
+    <string name="vela_latency_instant">Instant (lowest latency)</string>
+    <string name="vela_latency_smooth">Max Smooth (smoothest motion)</string>
+    <string name="vela_latency_follow">Use global setting · %1$s</string>
     <string name="vela_fg2">MLFI FG2</string>
     <string name="vela_fg">Vela NPU 2× (%1$s)</string>
     <string name="vela_fg_experimental">Vela NPU 2× (%1$s, experimental)</string>

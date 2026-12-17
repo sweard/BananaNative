@@ -59,7 +59,7 @@ final class Lsfg {
     private static SharedPreferences prefs(Context c) { return Prefs.of(c); }
     // The settings: the main screen's defaults (Settings › Frame generation: "lsfg", "lsfg_mult", ...), then each game's own value of each (Game settings › Frame
     // generation, the in-game panel: "<key>@<title ID>"). A game without its own value takes the default; titleId null reads and writes the defaults
-    static final String[] KEYS = {"lsfg", "lsfg_mult", "lsfg_target", "lsfg_flow", "vela_fg", "vela_fg_model", VelaNpu.DISPATCH_KEY, "lsfg_quality", FgChoice.KEY};
+    static final String[] KEYS = {"lsfg", "lsfg_mult", "lsfg_target", "lsfg_flow", "vela_fg", "vela_fg_model", VelaNpu.DISPATCH_KEY, FgChoice.LATENCY_KEY, "lsfg_quality", FgChoice.KEY};
     private static String key(String k, String titleId) { return OwnSetting.key(k, titleId); }
     private static boolean bool(Context c, String k, String titleId, boolean d) { return OwnSetting.bool(Prefs.store(prefs(c)), k, titleId, d); }
     private static int num(Context c, String k, String titleId, int d) { return OwnSetting.num(Prefs.store(prefs(c)), k, titleId, d); }
@@ -189,6 +189,34 @@ final class Lsfg {
         return g;
     }
 
+    private static void latencyRows(Context c, LinearLayout box, String titleId, Runnable update) {
+        TextView heading = new TextView(c);
+        heading.setText(Tx.s(R.string.vela_latency));
+        heading.setPadding(0, 12, 0, 0);
+        box.addView(heading);
+        final int follow = -2;   // UI only. Removing the key restores inheritance.
+        String k = key(FgChoice.LATENCY_KEY, titleId);
+        OwnSetting.Store store = Prefs.store(prefs(c));
+        int current = FgChoice.latency(store, titleId);
+        int[] values = {FgChoice.BALANCED, FgChoice.FAST, FgChoice.INSTANT, FgChoice.MAX_SMOOTH};
+        String[] labels = {Tx.s(R.string.vela_latency_balanced), Tx.s(R.string.vela_latency_fast),
+                           Tx.s(R.string.vela_latency_instant), Tx.s(R.string.vela_latency_smooth)};
+        if (titleId != null) {
+            String global = labels[FgChoice.latency(store, null) - FgChoice.BALANCED];
+            values = new int[]{follow, FgChoice.BALANCED, FgChoice.FAST, FgChoice.INSTANT, FgChoice.MAX_SMOOTH};
+            labels = new String[]{Tx.s(R.string.vela_latency_follow, global), labels[0], labels[1], labels[2], labels[3]};
+            if (!store.has(k)) current = follow;
+        }
+        RadioGroup modes = choice(c, values, current, labels, mode -> {
+            SharedPreferences.Editor e = prefs(c).edit();
+            if (mode == follow) e.remove(k); else e.putInt(k, mode);
+            e.commit();
+            update.run();
+        });
+        modes.setOrientation(LinearLayout.VERTICAL);
+        box.addView(modes);
+    }
+
     /**
      * The settings rows (the main screen's dialog: titleId null, the defaults; a game's Game settings and the in-game panel: that game's own values, each written as
      * the game's own); apply runs after each change (in game: Native.frameGenSet). Returns the status line. Without LSFG in this build: Off and Native FG, a line
@@ -227,6 +255,7 @@ final class Lsfg {
             });
             backends.setOrientation(LinearLayout.VERTICAL);
             box.addView(backends);
+            latencyRows(c, plansBox, titleId, update);
             TextView dispatch = new TextView(c);
             dispatch.setText(Tx.s(R.string.vela_dispatch));
             dispatch.setPadding(0, 12, 0, 0);

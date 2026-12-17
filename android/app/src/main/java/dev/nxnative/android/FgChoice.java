@@ -21,6 +21,15 @@ final class FgChoice {
     static final int OFF = -1, LSFG = 0, NATIVE = 1;   // the engines: nxhost_framegen_engine's true is Native FG
     static final String KEY = "lsfg_engine";
 
+    // Matches vkft_response in vka_fgtime.h. An explicit -1 pins the midpoint
+    // for one game even when the global choice changes.
+    static final String LATENCY_KEY = "vela_latency";
+    static final int BALANCED = -1, FAST = 0, INSTANT = 1, MAX_SMOOTH = 2;
+    static int latency(OwnSetting.Store s, String titleId) {
+        int mode = OwnSetting.num(s, LATENCY_KEY, titleId, BALANCED);
+        return mode >= BALANCED && mode <= MAX_SMOOTH ? mode : BALANCED;
+    }
+
     /** One write to the settings file: put a boolean or an int */
     static final class Op {
         final String key; final Object value;   // Boolean or Integer

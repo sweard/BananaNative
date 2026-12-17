@@ -1551,6 +1551,12 @@
     <string name="vela_dispatch_b">B · 동시 · 4 / 2</string>
     <string name="vela_dispatch_c">C · 순차 · 4 / 2</string>
     <string name="vela_dispatch_adaptive">적응형 · 4 / 2</string>
+    <string name="vela_latency">프레임 생성 지연 모드</string>
+    <string name="vela_latency_balanced">기본값(균형)</string>
+    <string name="vela_latency_fast">Fast(빠른 반응)</string>
+    <string name="vela_latency_instant">Instant(최소 지연)</string>
+    <string name="vela_latency_smooth">Max Smooth(가장 부드럽게)</string>
+    <string name="vela_latency_follow">전역 설정 사용 · %1$s</string>
     <string name="vela_fg2">MLFI FG2</string>
     <string name="vela_fg">Vela NPU 2× (%1$s)</string>
     <string name="vela_fg_experimental">Vela NPU 2× (%1$s, 실험적 기능)</string>

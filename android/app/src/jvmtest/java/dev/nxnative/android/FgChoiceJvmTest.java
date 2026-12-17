@@ -77,6 +77,35 @@ public final class FgChoiceJvmTest {
         v.m.put("vela_fg_model@" + g, 99);
         check(!FgChoice.vela(v, g), "unknown Vela selection");
 
+        // The host uses -1 for the midpoint, not for inheritance.
+        Mem latency = new Mem();
+        String k = FgChoice.LATENCY_KEY, own = OwnSetting.key(k, g);
+        check(FgChoice.latency(latency, null) == -1 && FgChoice.latency(latency, g) == -1, "balanced on first use");
+        check(FgChoice.FAST == 0 && FgChoice.INSTANT == 1 && FgChoice.MAX_SMOOTH == 2, "host latency IDs");
+        for (int global = -1; global <= 2; global++) {
+            latency.m.put(k, global);
+            check(FgChoice.latency(latency, g) == global, "game follows global");
+            for (int local = -1; local <= 2; local++) {
+                latency.m.put(own, local);
+                check(FgChoice.latency(latency, g) == local, "explicit mode, including balanced");
+                check(FgChoice.latency(latency, null) == global && FgChoice.latency(latency, o) == global, "isolated game");
+            }
+            latency.m.remove(own);
+            check(FgChoice.latency(latency, g) == global, "resume following global");
+        }
+        latency.m.put(own, -1);
+        latency.m.put(k, FgChoice.INSTANT);
+        check(FgChoice.latency(latency, g) == -1, "explicit midpoint stays pinned");
+        latency.m.put(own, FgChoice.FAST);
+        for (int engine : new int[] {N, L, OFF}) {
+            latency.apply(FgChoice.pick(g, engine));
+            check(FgChoice.latency(latency, g) == FgChoice.FAST, "engine switch keeps latency");
+        }
+        for (int bad : new int[] {-2, 3, Integer.MAX_VALUE}) {
+            latency.m.put(own, bad);
+            check(FgChoice.latency(latency, g) == -1, "unknown latency uses midpoint");
+        }
+
         // the overlay's word: the host's status, else the pick
         check(FgChoice.overlayWord("1 generating (Native FG)", L).equals("Native FG"), "status Native FG");
         check(FgChoice.overlayWord("2 on, Native FG is not available for this game: no fg_mv row", N).equals("LSFG"), "fallback reads LSFG");

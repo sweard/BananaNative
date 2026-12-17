@@ -1536,6 +1536,12 @@
     <string name="vela_dispatch_b">B · 并发 · 4 / 2</string>
     <string name="vela_dispatch_c">C · 串行 · 4 / 2</string>
     <string name="vela_dispatch_adaptive">自适应 · 4 / 2</string>
+    <string name="vela_latency">插帧延迟模式</string>
+    <string name="vela_latency_balanced">默认（均衡）</string>
+    <string name="vela_latency_fast">Fast（快速）</string>
+    <string name="vela_latency_instant">Instant（最低延迟）</string>
+    <string name="vela_latency_smooth">Max Smooth（最流畅）</string>
+    <string name="vela_latency_follow">跟随全局 · %1$s</string>
     <string name="vela_fg2">MLFI FG2</string>
     <string name="vela_fg">Vela NPU 2× 插帧（%1$s）</string>
     <string name="vela_fg_experimental">Vela NPU 2× 插帧（%1$s，待验证）</string>

@@ -583,7 +583,7 @@ DM_VARIABLE_STEP	developer	Performance			text			both
 DM_VELA_DISPATCH	internal	Graphics			text			both						selected in the supported game settings	
 DM_VELA_FG	internal	Graphics			text			both						selected in the supported game settings	
 DM_VELA_FLOW	developer	Graphics			text			both							
-DM_VELA_LATENCY	developer	Diagnostics			text			both							
+DM_VELA_LATENCY	advanced	Graphics	Frame generation latency		choice	Default (balanced)=-1;Fast=0;Instant=1;Max Smooth=2	Default (balanced)	both		Frame generation > Frame generation latency					live
 DM_VELA_LOW_MOTION	developer	Diagnostics			text			both							
 DM_VELA_ROOT	internal	Graphics			text			both						model directory set by the launcher	
 DM_VK_ADDR_NOPLACE	developer	Memory			text			both							

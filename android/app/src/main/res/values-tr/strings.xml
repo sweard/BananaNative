@@ -1562,6 +1562,12 @@
     <string name="vela_dispatch_b">B · Eş zamanlı · 4 / 2</string>
     <string name="vela_dispatch_c">C · Sıralı · 4 / 2</string>
     <string name="vela_dispatch_adaptive">Uyarlanabilir · 4 / 2</string>
+    <string name="vela_latency">Kare oluşturma gecikmesi</string>
+    <string name="vela_latency_balanced">Varsayılan (dengeli)</string>
+    <string name="vela_latency_fast">Fast (hızlı tepki)</string>
+    <string name="vela_latency_instant">Instant (en düşük gecikme)</string>
+    <string name="vela_latency_smooth">Max Smooth (en akıcı)</string>
+    <string name="vela_latency_follow">Genel ayarı kullan · %1$s</string>
     <string name="vela_fg2">MLFI FG2</string>
     <string name="vela_fg">Vela NPU 2× (%1$s)</string>
     <string name="vela_fg_experimental">Vela NPU 2× (%1$s, deneysel)</string>

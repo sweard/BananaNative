@@ -32,6 +32,9 @@ final class VelaNpu {
         return offersFg(id) && FgChoice.vela(Prefs.store(Prefs.of(c)), id);
     }
     private static int fgModel(Context c, String id) { return fg(c, id) ? 1 : 0; }
+    private static String latencyEnv(Context c, String id) {
+        return "DM_VELA_LATENCY=" + FgChoice.latency(Prefs.store(Prefs.of(c)), id);
+    }
 
     // Stable dispatch IDs match vela/dispatch.h. Each game inherits the global plan.
     static final String DISPATCH_KEY = "vela_dispatch";
@@ -52,6 +55,7 @@ final class VelaNpu {
         if (dir == null) return;
         try (FileWriter w = new FileWriter(new File(dir, "ctl.txt"), true)) {
             w.write("env DM_VELA_DISPATCH=" + dispatch(c, id) + "\n");
+            if (fg(c, id)) w.write("env " + latencyEnv(c, id) + "\n");
             w.write("env DM_VELA_FG=" + fgModel(c, id) + "\n");
         } catch (IOException e) { Native.note("[RED] Vela live setting: " + e); }
     }
@@ -79,6 +83,7 @@ final class VelaNpu {
             }
             env.add("DM_VELA_ROOT=" + root.getPath());
             env.add("DM_VELA_DISPATCH=" + dispatch(c, id));
+            if (fg(c, id)) env.add(latencyEnv(c, id));
             env.add("DM_VELA_FG=" + fgModel(c, id));
         } catch (Exception e) { Native.note("[RED] Vela models: " + e); }
     }

@@ -24,6 +24,19 @@ class FgChoiceJvm(unittest.TestCase):
 
 
 class Wiring(unittest.TestCase):
+    def test_fg2_latency(self):
+        rows = (JAVA / 'Lsfg.java').read_text(encoding='utf-8')
+        prefs = (JAVA / 'Prefs.java').read_text(encoding='utf-8')
+        vela = (JAVA / 'VelaNpu.java').read_text(encoding='utf-8')
+        for source, group in ((rows, 'KEYS'), (prefs, 'GAME_SETTINGS')):
+            self.assertIn('FgChoice.LATENCY_KEY', source.split('String[] ' + group + ' = {', 1)[1].split('}', 1)[0])
+        self.assertIn('latencyRows(c, plansBox, titleId, update)', rows)
+        self.assertIn('plansBox.setVisibility(npu ? View.VISIBLE : View.GONE)', rows)
+        self.assertIn('if (mode == follow) e.remove(k)', rows)
+        self.assertIn('"DM_VELA_LATENCY=" + FgChoice.latency(', vela)
+        self.assertIn('env.add(latencyEnv(c, id))', vela)
+        self.assertIn('w.write("env " + latencyEnv(c, id)', vela)
+
     def test_launcher_uses_fgchoice(self):
         l = (JAVA / 'Lsfg.java').read_text(encoding='utf-8')
         self.assertIn('FgChoice.pick(titleId, choice)', l)

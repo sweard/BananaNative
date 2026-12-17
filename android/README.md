@@ -179,11 +179,13 @@ FG2 uses `decode_mlfi_s1` followed by `edge_snap480` on a 480×270 field, with a
 
 ### FG2 response modes
 
-The default is still the existing midpoint path. For a diagnostic run, set `DM_VELA_LATENCY` at launch or [change it live](TESTING.md#live-control) with FG2 active. This changes neither the NPU dispatch plan nor the replay variant. It has no effect on Native FG or LSFG.
+Select **MLFI FG2** under **Frame generation** to see **Frame generation latency**. Settings sets the global mode. Game settings and the in-game panel set a mode for one game. **Use global setting** removes only that override. Choosing **Default (balanced)** explicitly keeps the midpoint path for that game even if the global mode changes. The mode is independent of the NPU plan and replay variant. It has no effect on Native FG or LSFG.
+
+The in-game panel applies changes live. A manual `DM_VELA_LATENCY` line in an environment file or the game's **Extra environment** overrides the menu at launch. Remove it to use the menu consistently.
 
 | Value | Mode | Order within one source ticket |
 | --- | --- | --- |
-| -1 or unset | Control | Generate the midpoint and queue it before the original with the existing timing cap. |
+| -1 or unset | Default (balanced) | Generate the midpoint and queue it before the original with the existing timing cap. |
 | 0 | Fast | Same order and midpoint guard. A delayed original can take the next available refresh after the midpoint. |
 | 1 | Instant | Queue the original before inference, then predict half a source frame ahead. |
 | 2 | Max Smooth | Keep midpoint order and allow the first slot up to one source period of existing lead. |

@@ -1573,6 +1573,12 @@
     <string name="vela_dispatch_b">B · Simultáneo · 4 / 2</string>
     <string name="vela_dispatch_c">C · En serie · 4 / 2</string>
     <string name="vela_dispatch_adaptive">Adaptativo · 4 / 2</string>
+    <string name="vela_latency">Latencia de generación de fotogramas</string>
+    <string name="vela_latency_balanced">Predeterminado (equilibrado)</string>
+    <string name="vela_latency_fast">Fast (respuesta rápida)</string>
+    <string name="vela_latency_instant">Instant (mínima latencia)</string>
+    <string name="vela_latency_smooth">Max Smooth (máxima fluidez)</string>
+    <string name="vela_latency_follow">Usar el ajuste global · %1$s</string>
     <string name="vela_fg2">MLFI FG2</string>
     <string name="vela_fg">Vela NPU 2× (%1$s)</string>
     <string name="vela_fg_experimental">Vela NPU 2× (%1$s, experimental)</string>
