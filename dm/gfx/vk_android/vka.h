@@ -759,6 +759,12 @@ void vka_rw_commit(uint64_t fence);          // the submission's copies, logged 
 void vka_nan_dispatch(VkCommandBuffer cb, uint64_t key, vka_img *const *ims, int n);   // after a dispatch (its writes made visible): its float storage images, as a pass's attachments
 void vka_nan_commit(uint64_t fence);
 void vka_draw_stats(uint64_t *draws, uint64_t *skipped, uint64_t *dispatches, uint64_t *pipelines);
+// Trace level 2 only. Elapsed ticks on the replay worker, converted to ns at the end of its command loop.
+typedef struct {
+    uint64_t walk, writes, compare, sets, pipeline;
+    uint32_t cs_hits, cs_lookups, offered, emitted;
+} vka_record_cost;
+void vka_draw_trace(vka_record_cost *cost);
 void vka_draw_run_break(void);   // an instanced run (DM_VK_INSTANCE) is not extended past this point (an occlusion query boundary)
 void vka_oq_draw(void);          // vka_exec.c Occlusion queries: a draw about to be recorded in the open pass (begins a query while counting)
 void vka_oq_pass_end(void);      // the open pass ends, or a clear is recorded inside it: its query ends

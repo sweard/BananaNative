@@ -218,6 +218,8 @@ typedef struct {
     uint64_t serial, submit_fence, cmd_start, cmd_end, cmd_cpu;
     int continued, parked;
     trace_counts before, after;
+    vka_record_cost cost;
+    int core_start, core_end;
     VelaSrTiming sr;
 } trace_detail;
 static struct {
@@ -247,6 +249,8 @@ static trace_detail *trace_commands(uint64_t serial, uint64_t fence, int continu
         d->serial = serial;
         d->submit_fence = fence;
         d->continued = continued;
+        d->core_start = sched_getcpu();
+        vka_draw_trace(&d->cost);
         d->cmd_cpu = thread_cpu_ns();
         d->cmd_start = wns();
     }
@@ -255,6 +259,8 @@ static trace_detail *trace_commands(uint64_t serial, uint64_t fence, int continu
 static void trace_commands_end(trace_detail *d, int parked) {
     d->cmd_end = wns();
     d->cmd_cpu = thread_cpu_ns() - d->cmd_cpu;
+    d->core_end = sched_getcpu();
+    vka_draw_trace(NULL);
     d->parked = parked;
 }
 static void trace_part(uint64_t begin) {
@@ -290,7 +296,8 @@ static void trace_present(uint64_t ticket) {
                 const VelaSrTiming *s = &d->sr;
                 VLOG("fgtrace part game=%llu idx=%u start=%llu wall=%llu cpu=%llu calls=%llu graphs=%llu setup=%llu input=%llu flush=%llu fence=%llu queue=%llu graph=%llu incomplete=%d"
                      " serial=%llu submit_fence=%llu continued=%d parked=%d cmd_start=%llu cmd_end=%llu cmd_cpu=%llu"
-                     " draws=%llu dispatches=%llu skipped=%llu reads=%llu scans=%llu slot=%llu join=%llu encoder=%llu",
+                     " draws=%llu dispatches=%llu skipped=%llu reads=%llu scans=%llu slot=%llu join=%llu encoder=%llu"
+                     " core_start=%d core_end=%d walk=%llu writes=%llu compare=%llu sets=%llu pipeline=%llu cs_hits=%u cs_lookups=%u offered=%u emitted=%u",
                      (unsigned long long)ticket, i + 1, (unsigned long long)d->start, (unsigned long long)d->wall,
                      (unsigned long long)d->cpu, (unsigned long long)s->calls, (unsigned long long)s->graphs,
                      (unsigned long long)s->setup_ns, (unsigned long long)s->input_ns, (unsigned long long)s->flush_ns,
@@ -300,7 +307,10 @@ static void trace_present(uint64_t ticket) {
                      (unsigned long long)(d->after.draws - d->before.draws), (unsigned long long)(d->after.dispatches - d->before.dispatches),
                      (unsigned long long)(d->after.skipped - d->before.skipped), (unsigned long long)(d->after.reads - d->before.reads),
                      (unsigned long long)(d->after.scans - d->before.scans), (unsigned long long)(d->after.slot - d->before.slot),
-                     (unsigned long long)(d->after.join - d->before.join), (unsigned long long)(d->after.encoder - d->before.encoder));
+                     (unsigned long long)(d->after.join - d->before.join), (unsigned long long)(d->after.encoder - d->before.encoder),
+                     d->core_start, d->core_end, (unsigned long long)d->cost.walk, (unsigned long long)d->cost.writes,
+                     (unsigned long long)d->cost.compare, (unsigned long long)d->cost.sets, (unsigned long long)d->cost.pipeline,
+                     d->cost.cs_hits, d->cost.cs_lookups, d->cost.offered, d->cost.emitted);
             }
         }
     }

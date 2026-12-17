@@ -91,6 +91,20 @@ class TraceTests(unittest.TestCase):
                        b.replace('cmd_start=', 'cmd_start=1 missing='), b.replace('cmd_end=', 'cmd_end=999999999 missing=')):
             self.assertEqual(rows(a, broken), [])
         self.assertNotIn('cmd_wall', rows(first, second)[0])
+        self.assertNotIn('set_record', parts[0])
+        timing = (' core_start=2 core_end=4 walk=230 writes=560 compare=20 sets=320 pipeline=90'
+                  ' cs_hits=12 cs_lookups=13 offered=88 emitted=17')
+        detailed = rows(a + timing, b + timing.replace('core_end=4', 'core_end=-1'))
+        self.assertEqual([p['set_record'] for p in detailed], [300, 300])
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            trace.report_parts([dict(advance=1, first_part=1, parts=2, detail=detailed)])
+        self.assertIn('core_changed=1/1', buf.getvalue())
+        self.assertIn('core_changed=0/0', buf.getvalue())
+        for bad in ('', timing.replace(' walk=230', ''), timing.replace('compare=20', 'compare=400'),
+                    timing.replace('cs_hits=12', 'cs_hits=14'), timing.replace('emitted=17', 'emitted=90'),
+                    timing.replace('core_start=2', 'core_start=-2')):
+            self.assertEqual(rows(a + timing, b + bad), [])
+        self.assertEqual(rows(first + timing, second + timing), [])
 
     def test_replay_parts_follow_the_advancing_image_only(self):
         lines = capture(120, 6) + list(reversed(list(breakdown(2)))) + list(breakdown(3, 1))

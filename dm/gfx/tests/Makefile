@@ -53,6 +53,8 @@ t_nvn: t_nvn.c ../nvn/hle_nvn.c ../../host/crash.c ../../host/hle_bigstack.c t_h
 	clang $(CFLAGS) -DDM_TEST_NVN_SDK -fobjc-arc -o $@ t_nvn.c ../../host/crash.c ../../host/hle_bigstack.c t_host_stubs.c $(GFX) $(FW)
 t_vka_list_restart: t_vka_list_restart.c ../vk_android/vka_prim_restart.h
 	clang $(CFLAGS) -o $@ $<
+t_vka_push: t_vka_push.c ../vk_android/vka_push.h
+	$(CC) $(CFLAGS) -o $@ $<
 t_vka_fsr4_sgsr: t_vka_fsr4_sgsr.c ../vk_android/vka_fsr4_sgsr.h
 	$(CC) $(CFLAGS) -o $@ $<
 t_vka_ndsr_coverage: t_vka_ndsr_coverage.c ../vk_android/vka_ndsr_coverage.h

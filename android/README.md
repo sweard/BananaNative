@@ -192,6 +192,13 @@ Use `serial` (NVN queue) and `submit_fence` (reserved submission fence) to follo
 - `slot`, `join` and `encoder` measure slot reuse, memory joins and encoder waits within the part. These overlap the phase times. Wall time less CPU time includes scheduling delays and blocking. It cannot distinguish the two, and clock resolution can give small negative differences.
 - `prev_fg_overlap` measures the intersection with the preceding ticket's host FG call when adjacent timestamps exist. Even on a part containing SR, this is only an upper bound on overlap of the two graph calls. The analyzer leaves unavailable fields blank on older logs.
 
+The 6A-4 follow-up adds these optional fields at level 2. Earlier traces leave them empty. Durations are elapsed nanoseconds on the replay thread across the command loop. They include scheduling delays. Use `cmd_cpu` for thread CPU time and trace off for the primary pacing comparison.
+
+- `core_start` and `core_end` sample the worker CPU at the two boundaries. A negative value means unavailable. Matching IDs can miss migrations between samples.
+- `walk` covers resource resolution, `writes` covers stage descriptor preparation and `pipeline` covers the main graphics and compute pipeline lookups, including waits there.
+- `sets` covers successful set 0 updates and binding. It includes `compare`, the push decision. The analyzer subtracts that decision to report `set_record`. This includes descriptor allocation and updates for regular sets, or queuing the push when the encoder is active. It excludes later driver work on the encoder thread. These fields do not partition the whole loop.
+- `cs_hits` counts reuses of the last compute layout among `cs_lookups` attempts. `offered` and `emitted` count set 0 push writes before and after filtering. Regular descriptor sets are excluded.
+
 SR fields are totals in nanoseconds within that part. Use `calls` for upscale attempts and `graphs` for completed graphs, including separate tiles. The SR percentiles exclude parts with no calls and those marked `incomplete=1` after an upscale failure or when the bridge lacks the optional timing entry point. Worker time includes SR. The following host timings overlap the ticket totals.
 
 | Field | Measured interval |

@@ -26,6 +26,9 @@ PART_FIELDS = 'game idx start wall cpu calls graphs setup input flush fence queu
 COMMAND_FIELDS = ('serial submit_fence continued parked cmd_start cmd_end cmd_cpu '
                   'draws dispatches skipped reads scans slot join encoder').split()
 COMMAND_TIMES = 'pre_cmd cmd_wall post_cmd'.split()
+RECORD_TIMES = 'walk writes compare sets pipeline'.split()
+RECORD_COUNTS = 'cs_hits cs_lookups offered emitted'.split()
+RECORD_FIELDS = RECORD_TIMES + RECORD_COUNTS + ['core_start', 'core_end']
 PART_CONTEXT = 'seq swap nvn gen parts direct post gap slow1 stick_age handoff handoff_change'.split()
 STALL_COUNTERS = ('replay', 'replaycpu', 'sr', 'graph', 'pso', 'make', 'pw')
 INTERVAL_FIELDS = ('gap slow1 advance prewall handoff handoff_change first_part last_part last_from_ready'.split()
@@ -39,6 +42,7 @@ def join_parts(ticket):
         return
     parts = [detail[i] for i in sorted(detail)]
     commands = any(k in p for p in parts for k in COMMAND_FIELDS)
+    record = any(k in p for p in parts for k in RECORD_FIELDS)
     end = work['first_begin']
     for i, part in enumerate(parts, 1):
         if part['idx'] != i or part['start'] < end or min(part['wall'], part['cpu']) < 0:
@@ -52,6 +56,13 @@ def join_parts(ticket):
             part['pre_cmd'] = part['cmd_start'] - part['start']
             part['cmd_wall'] = part['cmd_end'] - part['cmd_start']
             part['post_cmd'] = end - part['cmd_end']
+        if record:
+            if (not commands or any(part.get(k, -1) < 0 for k in RECORD_TIMES + RECORD_COUNTS)
+                    or any(part.get(k, -2) < -1 for k in ('core_start', 'core_end'))
+                    or part['compare'] > part['sets'] or part['emitted'] > part['offered']
+                    or part['cs_hits'] > part['cs_lookups']):
+                return
+            part['set_record'] = part['sets'] - part['compare']
     if (parts[0]['start'] == work['first_begin'] and parts[0]['start'] + parts[0]['wall'] == work['first_end']
             and parts[-1]['start'] == work['last_begin'] and end == work['last_end']):
         work['detail'] = parts
@@ -343,8 +354,14 @@ def report_parts(rows):
         if commands:
             print('      commands', ' '.join(f'{k}={sum(p[k] for p in commands)}'
                                             for k in ('draws', 'dispatches', 'skipped', 'reads', 'scans', 'continued', 'parked')))
+        record = [p for p in parts if 'set_record' in p]
+        if record:
+            cores = [p for p in record if min(p['core_start'], p['core_end']) >= 0]
+            print('      recording', ' '.join(f'{k}={sum(p[k] for p in record)}' for k in RECORD_COUNTS),
+                  f"core_changed={sum(p['core_start'] != p['core_end'] for p in cores)}/{len(cores)}")
         for samples, keys in ((parts, ('wall', 'cpu')),
                               (commands, COMMAND_TIMES + ['cmd_cpu', 'slot', 'join', 'encoder']),
+                              (record, RECORD_TIMES + ['set_record']),
                               (sr, ('setup', 'input', 'flush', 'fence', 'queue', 'graph'))):
             if not samples:
                 continue
@@ -431,7 +448,8 @@ def main():
                 writer.writerows({k: v for k, v in r.items() if k != 'detail'} for r in rows)
         if args.parts_csv:
             with args.parts_csv.open('w', newline='', encoding='utf-8') as f:
-                writer = csv.DictWriter(f, PART_CONTEXT + PART_FIELDS + COMMAND_FIELDS + COMMAND_TIMES + ['prev_fg_overlap'])
+                writer = csv.DictWriter(f, PART_CONTEXT + PART_FIELDS + COMMAND_FIELDS + COMMAND_TIMES
+                                        + ['prev_fg_overlap'] + RECORD_FIELDS + ['set_record'])
                 writer.writeheader()
                 writer.writerows(part_rows(rows))
         report(rows, args.cadence_30_to_60, args.turn_window_ms if args.stalls else None)

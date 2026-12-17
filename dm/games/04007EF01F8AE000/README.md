@@ -97,6 +97,7 @@ Keyboard in a window: J K U I are A B X Y, WASD the left stick, Shift + arrows t
 - [A code update of a pack with an older library forced the whole shader build](../../../docs/reference/shaders.md#a-code-update-of-a-pack-with-an-older-library-forced-the-whole-shader-build-android): the launcher offered only 16,888 shaders for a code update (resolved, not run on a phone yet).
 - [Pending-write lookups on every uniform-word read in Vulkan replay](../../../docs/reference/rendering.md#pending-write-lookups-on-every-uniform-word-read-in-vulkan-replay-android): 2,235 draws spent 5.2-5.4 us a draw in `sets: walk` scanning `g_gw` under `g_tmu`; the sorted pending-write interval set cuts `sets: walk` to 2.1 us a draw and replay recording from 35-36 ms to 29.8 ms on Adreno 840.
 - [Repeated uniform reads for combined texture handles](../../../docs/reference/rendering.md#repeated-uniform-reads-for-combined-texture-handles-android) in the binding test for the uniform cube-map array.
+- [Repeated work in dispatch and push descriptor recording](../../../docs/reference/rendering.md#repeated-work-in-dispatch-and-push-descriptor-recording-android) in the [battle pan](#vela-0280-phase-6a-4-replay-device-results).
 
 ## Android
 
@@ -468,7 +469,46 @@ Both launches showed more CPU time in the command loops of parts 2, 3 and 5 on l
 
 The preceding host FG call overlapped parts 2 / 3 / 4 on 140 / 55 / 7 transitions in 6A and 120 / 40 / 6 in 6A-4. No long transition in either build overlapped the SR part. Across 32 complete 120-input summaries inside traced windows, FG2 generated 3,840/3,840 eligible pairs with zero skips, cuts, errors or rejections and one reported host overlap. Neither overlap measure establishes HTP occupancy.
 
-**Next measurement.** Separate command preparation from Vulkan recording for the repeated compute dispatches in part 2 and the draws in part 3. Compare by workload, CPU placement and clock before changing scheduling. Keep plan B and the serial fallback. Repeat the trace-off comparison at matched starting temperatures before claiming a frame pacing gain.
+**Follow-up (offline).** The [dispatch and descriptor changes](../../../docs/reference/rendering.md#repeated-work-in-dispatch-and-push-descriptor-recording-android) passed a synthetic workload with 366 compute dispatches and 452 draws per image. All 24 software Vulkan readbacks matched the CPU reference. The workload uses the measured call counts with synthetic shaders and descriptors. It cannot predict the game's cache hit rates or frame times.
+
+### Vela 0.28.0 Phase 6A-4 replay device results
+
+**Measured 2026-12-17.** The [replay update](../../../docs/reference/rendering.md#repeated-work-in-dispatch-and-push-descriptor-recording-android) lowered part 2 command CPU time in both runs. The trace-off count of long intervals fell by 20.8%, but 1% low did not improve consistently. The combined change has no demonstrated end-to-end latency gain.
+
+**Method.** Repeat the [previous battle pan](#vela-0280-phase-6a-4-device-results) on SM8850 with the same isolated save, Turnip v27.0.0-R3, 1080p virtual display, 640×360 → 1280×720 FSR 4 HTP, FG2 2×, plan B (4/2 HVX), direct fence, post-publication stats and midpoint allowance. The reference is 6A-4 at `c9f9673d`. Restart the game between runs with a minute idle and the same startup script. Use the same 19 s windows and alternate the trace order as shown below. All 1,056 layer polls reported 8,333,333 ns with at least eight shared timestamps between adjacent polls. All 9,116 traced presentations matched the layer. The 16 windows contained 18,220 display intervals.
+
+| Launch | Trace order | Battery (°C) | Trace off, 3 / ≥4 refreshes | Trace off, 1% low (FPS) | Level 1 replay CPU p50 (ms) | Level 2 part 2 / 3 command CPU p50 (ms) |
+|---|---|---:|---:|---:|---:|---:|
+| 6A-4 first | 0, 1, 2, 0 | 33.4–34.5 | 225 / 3 | 37.983 | 8.060 | 2.165 / 3.247 |
+| Update first | 0, 2, 1, 0 | 35.4–35.9 | 194 / 0 | 40.181 | 7.448 | 1.401 / 3.460 |
+| Update restart | 0, 1, 2, 0 | 36.7–37.4 | 172 / 4 | 36.007 | 10.357 | 1.939 / 5.057 |
+| 6A-4 last | 0, 2, 1, 0 | 37.7–38.4 | 237 / 2 | 39.050 | 8.263 | 2.232 / 3.361 |
+
+**Trace off.** Pool only within-window intervals. Both builds contributed 4,556 intervals each. The reference averaged 60.001 FPS, with a 38.509 FPS low and 467 intervals of at least three refreshes (10.25%). The update averaged 60.010 FPS, with a 37.980 FPS low and 370 long intervals (8.12%). The longest gaps were 41.463 and 58.058 ms. The update's 41.471 and 58.058 ms gaps ended 75 ms apart in the first pan after restart. Their cause is unknown. Excluding just the longest gap per build as a sensitivity check gives 39.051 and 39.049 FPS. Keep all gaps in the primary comparison.
+
+**Light trace.** Median / p99 values in ms. The update's first launch improved median replay and handoff, while its restart was slower than either reference run. At this trace level the reference had 157 long intervals and the update had 211. Compare pacing with tracing off.
+
+| Build | Replay CPU | Replay wall | Handoff | Original ready to display |
+|---|---:|---:|---:|---:|
+| 6A-4 | 8.148 / 11.986 | 15.632 / 20.545 | 14.957 / 19.620 | 61.244 / 68.479 |
+| Update | 9.113 / 12.137 | 16.389 / 20.665 | 15.620 / 19.723 | 61.034 / 70.619 |
+
+Of the update's 211 long intervals, 203 advanced to another game ticket. On these transitions the median time between ready signals rose from 33.114 to 34.707 ms compared with shorter intervals. Time between publications rose from 32.865 to 35.338 ms. The median time left between host present and the requested presentation fell from 12.488 to 5.952 ms. Host FG time changed from 12.596 to 12.723 ms. These observations cannot identify the cause of an untraced spike.
+
+**Detailed trace.** Each build had 1,138 complete six-part transitions. Part 2 issued 366 dispatches each time. Command CPU p50 fell from 2.191 to 1.738 ms. The update reused 408,542 of 416,508 compute layout lookups (98.09%). Part 3 had a median of 452 draws. Command CPU p50 rose from 3.291 to 4.269 ms. Matching by draws, dispatches, skips, uniform reads and scans gave 69 shared part 3 groups. Weighting each group's median by the smaller sample count gave 3.239 and 4.285 ms. Only the update has the extra stage clocks at level 2.
+
+| Updated part | Resource walk | Descriptor preparation | Push decision | Set 0 recording | Pipeline lookup | Emitted / offered writes |
+|---|---:|---:|---:|---:|---:|---:|
+| 2 | 0.175 | 0.851 | 0.081 | 0.139 | 0.085 | 3,585,838 / 4,153,700 |
+| 3 | 0.617 | 1.000 | 0.066 | 0.283 | 0.202 | 1,697,405 / 3,483,752 |
+
+The [stage measurements](../../../android/README.md#frame-presentation-diagnostics) are elapsed medians in ms. Descriptor preparation was the largest measured stage. The push decision alone was small. After matching part 3 workloads within each launch, command CPU on short versus long transitions was 3.381 versus 4.041 ms in the first update run and 5.317 versus 5.326 ms in the second. That difference did not repeat.
+
+**Limits.** Starting temperatures did not match. The worker started and ended parts 2 and 3 on CPUs 0–5 in every update sample. Mean policy 0 frequency samples during level 1 were 1,152, 1,142, 897 and 1,103 MHz in launch order. At level 2 they were 1,169, 1,099, 872 and 1,077 MHz. Polls cannot attribute a frequency to a specific command. The slower restart also affected part 5. Neither the probes nor clock variation can be isolated from these runs.
+
+**Checks.** Each launch took all 618 prewarm keys and made one pipeline on the frame path at startup (15.7–27.8 ms). All 4,553 traced battle transitions had zero pipeline creation and prewarm wait deltas. Across 32 complete 120-input summaries FG2 generated 3,840/3,840 eligible pairs with no cuts, skips, rejections or errors. No audio restart or red diagnostic appeared.
+
+**Next.** Compare the compute changes alone against 6A-4 and the combined build with identical probes, matched temperatures and balanced clock samples. Keep the untraced tail as the primary check. Examine part 3 descriptor preparation and the loss of time before presentation separately before attributing a regression to descriptor comparison.
 
 ### AV1 movies on dav1d
 
