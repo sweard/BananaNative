@@ -1,6 +1,7 @@
-// Exercise the cut decision independently of Vulkan and the device's HTP runtime.
+// Exercise cut and pause decisions independently of Vulkan and the HTP runtime.
 #include "../vk_android/vela/fg_activity.hpp"
 #include <cassert>
+#include <cstddef>
 #include <cmath>
 #include <cstdio>
 #include <initializer_list>
@@ -14,7 +15,54 @@ static uint32_t color(int x,int y) {
     return pixel;
 }
 
+static void low_motion() {
+    // The optional shader appends native counters after the unchanged grid.
+    static_assert(offsetof(FgActivity,detail)==(2+16*480*2)*sizeof(uint32_t));
+    static_assert(sizeof(FgActivity::Detail)==6*sizeof(uint32_t));
+    using L=FgLowMotion;
+    assert(L::select(nullptr)==L::Off && L::select("0")==L::Off && L::select("2x")==L::Off);
+    assert(L::select("1")==L::Observe && L::select("2")==L::Pause);
+    FgActivity a{};
+    L off{}, audit{}, apply{};
+    audit.mode=L::Observe;
+    apply.mode=L::Pause;
+    assert(off.idle(a) && audit.idle(a) && apply.idle(a));
+    // Native RGB saw a HUD update outside the grid's filtering footprint.
+    a.detail.veto=1;
+    assert(off.idle(a) && audit.idle(a) && !apply.idle(a));
+    a.changed=1;
+    const FgActivity::Detail noise{0,765,1000,2000,65535,600};
+    a.detail=noise;
+    for(int i=0;i<4;++i) {
+        assert(!off.idle(a) && !audit.idle(a));
+        assert(apply.idle(a)==(i>=2));
+    }
+    assert(!off.counts.pairs && audit.counts.pairs==6 && audit.counts.grid_idle==2);
+    assert(audit.counts.wake==1 && audit.counts.saved==2 && audit.counts.repeats==1);
+    assert(apply.counts.noise==2 && apply.counts.saved==2 && apply.counts.wake==1);
+    apply.counts={};  // Reporting must not rearm an already paused scene.
+    assert(apply.idle(a));
+    apply.reset();  // Lost ticket, resize, or history reset.
+    assert(!apply.idle(a) && !apply.idle(a) && apply.idle(a));
+    for(auto v : {FgActivity::Detail{1,765,1000,2000,65535,600}, // strong change
+                  FgActivity::Detail{0,764,1000,2000,65535,600}, // local
+                  FgActivity::Detail{0,765,1000,2001,65535,600}, // fade
+                  FgActivity::Detail{0,765,1000,2000,65534,600}, // periodic
+                  FgActivity::Detail{0,765,1000,2000,65535,59},  // isolated oblique drift
+                  FgActivity::Detail{0,765,1000,2000,65535,601}}) { // edge
+        a.detail=v;
+        assert(!apply.idle(a));
+        a.detail=noise;
+        assert(!apply.idle(a) && !apply.idle(a) && apply.idle(a));
+    }
+    a.detail={};
+    a.changed=0;
+    assert(apply.idle(a) && apply.streak==0);
+    std::puts("MLFI FG2 native repeats, low-motion audit, pause and immediate wake PASS");
+}
+
 int main() {
+    low_motion();
     FgActivity activity{};
     assert(!activity.mlfi_cut());
     constexpr uint32_t full=255*FgActivity::width*FgActivity::height;

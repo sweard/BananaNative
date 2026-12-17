@@ -5,6 +5,7 @@ struct VelaFgPasses {
     static constexpr auto general=VK_IMAGE_LAYOUT_GENERAL;
     static constexpr auto read=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     FgFlow flow;
+    FgLowMotion motion;
     FgPass pack, luma_pack, analyze, flow_decode, edge_snap, mask_decode, warp, predict;
     Image flows[2]{}, hud[2]{}, luma[2]{}, mask{};
     Buffer unused_rgb_buffer{}, activity{};
@@ -38,7 +39,19 @@ struct VelaFgPasses {
         constexpr auto buffer=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
         constexpr auto store=VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
         pack.group_height=luma_pack.group_height=analyze.group_height=mask_decode.group_height=warp.group_height=8;
-        analyze.init(sr.dev,path.parent_path()/"activity.spv",{sample,sample,buffer});
+        motion.mode=FgLowMotion::select(std::getenv("DM_VELA_LOW_MOTION"));
+        if(motion.mode!=FgLowMotion::Off) {
+            try {
+                analyze.init(sr.dev,path.parent_path()/"activity_detail.spv",{sample,sample,buffer});
+            } catch(const std::exception &error) {
+                log((std::string("Vela FG: detail probe unavailable, using grid: ")+error.what()).c_str());
+                analyze.destroy(sr.dev);
+                analyze.group_height=8;
+                motion.mode=FgLowMotion::Off;
+            }
+        }
+        if(motion.mode==FgLowMotion::Off)
+            analyze.init(sr.dev,path.parent_path()/"activity.spv",{sample,sample,buffer});
         luma_pack.init(sr.dev,path/"pack_mlfi_qrgb.spv",{sample,buffer,store},8);
         pack.init(sr.dev,path/"pack_mlfi_fused.spv",{sample,sample,buffer},16);
         mask_decode.init(sr.dev,path/"decode_mlfi_s3.spv",{buffer,store},12);
@@ -101,9 +114,10 @@ struct VelaFgPasses {
         const int pc[]{0,width,height,1};  // SDR, quantized FG2 input
         pack.record(cb,width/2,height,{FgResource::sample(prev,sampler),FgResource::sample(cur,sampler),
                     FgResource::storage(packed)},pc,sizeof(pc));
-        // The shader replaces every scanline. Only the two counters accumulate.
+        // The shader replaces every scanline. Reset only accumulating fields.
         auto *counters=static_cast<FgActivity *>(activity.mapped);
         counters->changed=counters->mlfi_diff=0;
+        if(motion.mode!=FgLowMotion::Off) counters->detail={};
         FgResource probe{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,{}, {activity.buffer,0,sizeof(FgActivity)}};
         analyze.record(cb,480,270,{FgResource::sample(prev,sampler),FgResource::sample(cur,sampler),probe});
         VkMemoryBarrier host{VK_STRUCTURE_TYPE_MEMORY_BARRIER,nullptr,VK_ACCESS_SHADER_WRITE_BIT,VK_ACCESS_HOST_READ_BIT};
@@ -111,7 +125,17 @@ struct VelaFgPasses {
                              0,1,&host,0,nullptr,0,nullptr);
     }
 
-    bool is_static() const { return !static_cast<const FgActivity *>(activity.mapped)->changed; }
+    bool is_static() {
+        bool idle=motion.idle(*static_cast<const FgActivity *>(activity.mapped));
+        auto &s=motion.counts;
+        if(s.pairs==120) {
+            log(("Vela FG2 low motion mode="+std::to_string(motion.mode)+" pairs=120 grid_idle="+
+                 std::to_string(s.grid_idle)+" repeats="+std::to_string(s.repeats)+" noise="+
+                 std::to_string(s.noise)+" saved="+std::to_string(s.saved)+" wake="+std::to_string(s.wake)).c_str());
+            s={};
+        }
+        return idle;
+    }
     bool scene_cut() const { return static_cast<const FgActivity *>(activity.mapped)->mlfi_cut(); }
 
     void decode(Runtime &sr,VkCommandBuffer cb,unsigned index,const Image &cur,VkSampler sampler,

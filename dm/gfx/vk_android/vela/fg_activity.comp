@@ -8,15 +8,44 @@ layout(binding=1) uniform sampler2D current;
 layout(binding=2, std430) buffer Activity {
     uint changed;
     uint mlfiDiff;
+#ifdef FG_DETAIL
+    uint rowPairs[16 * 480 * 2];
+    uint veto;
+    uint tiles;
+    uint brighter;
+    uint darker;
+    uint phases;
+    uint linked;
+#else
     uint rowPairs[];
+#endif
 } activity;
 
 shared uint moving;
 shared uint diff;
+#ifdef FG_DETAIL
+// Only the opt-in probe pays for native-resolution reads. A large change
+// on the filtered grid already rules out noise for the entire pair.
+shared uint strong;
+shared uint up;
+shared uint down;
+shared uint phases;
+shared uint linked;
+vec3 nativeDelta(ivec2 p) {
+    return texelFetch(current, p, 0).rgb - texelFetch(previous, p, 0).rgb;
+}
+bool neighbor(ivec2 p, ivec2 size) {
+    return all(greaterThanEqual(p, ivec2(0))) && all(lessThan(p, size)) &&
+           any(greaterThan(abs(nativeDelta(p)), vec3(0.5/255.0)));
+}
+#endif
 void main() {
     if (gl_LocalInvocationIndex == 0) {
         moving = 0;
         diff = 0;
+#ifdef FG_DETAIL
+        strong = up = down = phases = linked = 0;
+#endif
     }
     barrier();
     uvec2 p = gl_GlobalInvocationID.xy;
@@ -25,6 +54,9 @@ void main() {
         vec3 a = textureLod(previous, uv, 0).rgb;
         vec3 b = textureLod(current, uv, 0).rgb;
         vec3 delta = abs(a-b);
+#ifdef FG_DETAIL
+        if (any(greaterThan(delta, vec3(1.5/255.0)))) atomicOr(strong, 1u);
+#endif
         if (any(greaterThan(delta, vec3(0.5/255.0)))) atomicOr(moving, 1u);
 
         // MLFI's graph scalar saturates below the cut threshold on HTP v81.
@@ -44,4 +76,52 @@ void main() {
         atomicOr(activity.changed, 1u);
         atomicAdd(activity.mlfiDiff, diff);
     }
+#ifdef FG_DETAIL
+    // Partition the two UNORM history images exactly, including partial
+    // groups and resolutions that are not multiples of the activity grid.
+    uvec2 size = textureSize(current, 0);
+    const uvec2 grid = uvec2(480, 270);
+    // Snapshot before any invocation writes the native-resolution veto.
+    bool scan = strong == 0 && p.y < grid.y;
+    barrier();
+    if (scan) {
+        uvec2 end = (p+1u)*size/grid;
+        uvec2 start = p*size/grid;
+        for (uint y=start.y; y<end.y; ++y) for (uint x=start.x; x<end.x; ++x) {
+            ivec2 q = ivec2(x,y);
+            vec3 d = nativeDelta(q);
+            bool plus = any(greaterThan(d, vec3(0.5/255.0)));
+            bool minus = any(lessThan(d, vec3(-0.5/255.0)));
+            if (!plus && !minus) continue;
+            if ((plus && minus) || any(greaterThan(abs(d), vec3(1.5/255.0)))) {
+                atomicOr(strong, 1u);
+                continue;
+            }
+            if (plus) atomicAdd(up, 1u);
+            else atomicAdd(down, 1u);
+            // A moving edge produces adjacent changes. Periodic dither and
+            // thin stripes can instead occupy just a few positions modulo 4.
+            atomicOr(phases, 1u << ((y%4u)*4u+x%4u));
+            if (neighbor(q+ivec2(1,0), ivec2(size)) || neighbor(q+ivec2(-1,1), ivec2(size)) ||
+                neighbor(q+ivec2(0,1), ivec2(size)) || neighbor(q+ivec2(1,1), ivec2(size)))
+                atomicAdd(linked, 1u);
+        }
+    }
+    barrier();
+    if (gl_LocalInvocationIndex == 0) {
+        uvec2 origin = gl_WorkGroupID.xy*gl_WorkGroupSize.xy;
+        uvec2 span = min(origin+gl_WorkGroupSize.xy, grid)*size/grid - origin*size/grid;
+        uint n = up+down;
+        // Reject dense regions and coherent edges even at one code value.
+        if (strong != 0 || n*8 > span.x*span.y || (n>=12 && min(up,down)==0))
+            atomicOr(activity.veto, 1u);
+        else if (n != 0) {
+            atomicAdd(activity.tiles, 1u);
+            atomicAdd(activity.brighter, up);
+            atomicAdd(activity.darker, down);
+            atomicOr(activity.phases, phases);
+            atomicAdd(activity.linked, linked);
+        }
+    }
+#endif
 }

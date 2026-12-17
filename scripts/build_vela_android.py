@@ -46,9 +46,10 @@ def stage_framegen(source, graph, fg, compiler):
     """Stage Vela v0.28.0 SDR 2x interpolation for MLFI FG2."""
     target = fg / 'mlfi'
     target.mkdir(parents=True, exist_ok=True)
-    activity = fg / 'activity.spv'
-    subprocess.run([compiler, '--target-env=vulkan1.2', '-O', SOURCE / 'fg_activity.comp', '-o', activity], check=True)
-    subprocess.run([compiler.with_name('spirv-val'), '--target-env', 'vulkan1.2', activity], check=True)
+    for name, flags in [('activity.spv', []), ('activity_detail.spv', ['-DFG_DETAIL'])]:
+        activity = fg / name
+        subprocess.run([compiler, '--target-env=vulkan1.2', '-O', *flags, SOURCE / 'fg_activity.comp', '-o', activity], check=True)
+        subprocess.run([compiler.with_name('spirv-val'), '--target-env', 'vulkan1.2', activity], check=True)
     with tempfile.TemporaryDirectory() as tmp:
         intermediate = Path(tmp) / 'shader.spv'
         for name, (digest, constants) in FG_SHADERS.items():
@@ -79,7 +80,7 @@ def main():
     verify_graph(args.mlfi_graph, MLFI_DIGEST)
     fg = args.out / 'assets/vela/fg'
     # Do not silently package files left by a previous multi-model build.
-    allowed = {fg / 'mlfi' / MLFI_MODEL, fg / 'mlfi' / PREDICT, fg / 'activity.spv', fg / 'edge_snap480.spv'}
+    allowed = {fg / 'mlfi' / MLFI_MODEL, fg / 'mlfi' / PREDICT, fg / 'activity.spv', fg / 'activity_detail.spv', fg / 'edge_snap480.spv'}
     allowed.update(fg / 'mlfi' / (name + '.spv') for name in FG_SHADERS if name != 'edge_snap480')
     if any(p.is_file() and p not in allowed for p in fg.rglob('*')):
         parser.error('Unexpected frame generation assets. Use a fresh --out directory for MLFI FG2.')

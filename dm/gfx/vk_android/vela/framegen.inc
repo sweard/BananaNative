@@ -331,7 +331,7 @@ struct Framegen {
         previous_ticket=frame.ticket;
         wait();   // The host may release the source image as soon as record returns.
         out.pack_ms=Runtime::elapsed(start);
-        if(!pair) { passes.has_prior=false; return; }
+        if(!pair) { passes.motion.reset(); passes.has_prior=false; return; }
         // Keep the new history image and luma for immediate wake-up, but never
         // reuse flow or HUD state from before the pause.
         if(passes.is_static()) {
@@ -408,6 +408,7 @@ static int interpolate(bool extrapolate,int selected,const VelaFgInput *input,Vk
         fg->record(*input,copy_format,submit,*output,status,timing,extrapolate);
         ok=true;
     } catch(const std::exception &error) {
+        if(fg) fg->passes.motion.reset();
         log(error.what());
     }
     *stats=active->htp.finish(status,ok,output->busy,output->pack_ms,timing);

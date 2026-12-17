@@ -74,6 +74,7 @@ Keyboard in a window: J K U I are A B X Y, WASD the left stick, Shift + arrows t
 - [Late original frame handoff with Vela SR](../../../docs/reference/frame-rate.md#late-original-frame-handoff-with-vela-sr-android) in the same battle pan. See the [device results](#vela-0280-phase-5b-device-results) for the remaining turn-related delays.
 - [Adaptive NPU scheduling for FG2](../../../docs/reference/frame-rate.md#adaptive-npu-scheduling-for-fg2-android) under [offline evaluation](#vela-0280-phase-6a-5-adaptive-scheduling).
 - [FG2 original and prediction order](../../../docs/reference/frame-rate.md#fg2-original-and-prediction-order-android) in the [5D comparison](#vela-0280-phase-5d-response-modes).
+- [FG2 low-motion detection](../../../docs/reference/frame-rate.md#fg2-low-motion-detection-android) in the [6B device comparison](#vela-0280-phase-6b-low-motion).
 - [The Switch 2's order inside a GOB](../../../docs/reference/nvn-objects.md#the-switch-2s-order-inside-a-gob): its native SDK 22.2.0 driver confirms the owning-device layout flag; its main initializes device flags `0x400` (offline evidence, not a gameplay retest).
 - [Scaled shared memory addresses](../../../docs/reference/shaders.md#scaled-shared-memory-addresses) and IMAD.HI adds a register pair, and IMAD.X its carry: the dark map.
 - Pending clears land before a compute dispatch: battles and scene changes blown white.
@@ -638,6 +639,23 @@ Use complete pairs, omit the first three per window, hold publication and measur
 - Separately record 2,564 virtual-screen images with encoder timestamps. From five initially stationary starts per mode, measure stick injection to the first sustained horizontal shift in the battle area. Exclude immediate reversals. This includes capture latency and excludes touch hardware and physical scanout. The fixed lower-right labels stayed legible in the inspected crops. Prediction occasionally advanced in uneven steps. These samples do not establish moving-edge accuracy.
 - The three passes reported 14,645 generated pairs from 14,645 eligible pairs in completed FG2 blocks including boundaries. No false cuts on these pans. The menu transition did not establish a true cut. Test a known hard cut and overloaded prediction before changing the default.
 - Disconnect charging and sample over wireless ADB. Use only the reverse and repeated forward trace-off runs with active battery refresh (286 samples). The first run had cached readings. Whole-device power includes wireless and display overhead. The 0.16 W spread is too small to rank modes given the variation across runs. Original package, permissions, preferences, saves and display settings were verified after restoration.
+
+### Vela 0.28.0 Phase 6B low motion
+
+**Offline, 2026-12-17.** At the battle configuration's 1280×720 output, the default grid detected 18 of 32 synthetic single-pixel bright changes and none of 32 one-code changes. The [native probe](../../../docs/reference/frame-rate.md#fg2-low-motion-detection-android) detected all 64. A 120-pair sequence with exact holds, small fluctuations, HUD changes and horizontal motion changed the estimated FG calls from 105 to 70. These were generated fixtures, independent of any real game capture. Previous [animated scenes](#vela-0280-phase-3e-image-quality) kept the graph active.
+
+**Device, 2026-12-17.** Test 1.1.1 on SM8850 / Android 17 with Turnip v27.0.0-R3, a 1080p virtual display and a 120 Hz clock. Keep replay C, direct fence, post-publication statistics, midpoint response, FSR 4 from 640×360 to 1280×720 and concurrent FG2 B (4/2 HVX). Compare the filtered grid, native RGB observation with grid decisions, and native pause. Run forward then reverse, tracing off. Each launch covers the animated Continue prompt, the live battle with no input, eight left/right stick cycles at 55% with the unit overlay changing, and the battle settings panel.
+
+| Mode | FG calls / inputs | Pack (ms) | FG graph (ms) | Layer FPS | 1% low | ≥3 refreshes | ≥4 count | Device W |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Grid | 2,880 / 2,880 | 1.541 | 15.71 | 59.99 | 37.79 | 6.63% | 6 | 5.57 |
+| Observe | 2,880 / 2,880 | 1.571 | 15.72 | 60.00 | 37.98 | 6.90% | 6 | 5.41 |
+| Pause | 2,880 / 2,880 | 1.599 | 15.71 | 60.00 | 38.75 | 6.36% | 4 | 5.60 |
+
+- Use three complete 120-input blocks per scene. There were no idle pairs, cuts, errors or busy skips in these blocks. Observation added about 0.03 ms to mean packing including waits. Neither native mode found a new hold or wake. No additional inference saving was available.
+- Pool 18,686 display intervals from 24 separate 13-second windows, with all 1,032 layer polls at 8,333,333 ns. Compute 1% low from the mean of the longest ceil(N/100) intervals per mode. Sample whole-device discharge over wireless ADB with no charging source (586 readings). Grid averaged 5.83 then 5.31 W, Pause 5.83 then 5.37 W. The handset cooled before the second Grid run. The small aggregate power and tail differences do not establish an improvement.
+- Separately sample one automatic demonstration with dialogue and cuts per mode. Of 360 inputs each, Grid / Observe / Pause idled on 18 / 19 / 18, skipped three cuts each and made 339 / 338 / 339 FG calls. Across 14,160 logged probe pairs including starts and transitions, all 552 native repeats matched grid holds. There were no qualified noise holds, additional pauses or extra wakes. The one-pair difference between runs does not indicate a policy change.
+- Separately, replay the same 120-pair 720p synthetic sequence per mode on the device with the packaged bridge, Turnip and real FG2 inference, without SR. All 360 decisions matched the offline fixture. Both grid-based policies made 105 calls and native pause made 70. In Pause all 11 idle-to-active transitions ran inference on the first active pair. All three 2×2 HUD flashes triggered inference, two immediately after a pause. Keep the filtered grid as default.
 
 ### AV1 movies on dav1d
 

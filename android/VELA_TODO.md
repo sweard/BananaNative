@@ -2,11 +2,11 @@
 
 Updated 2026-12-17 · SM8850 / HTP v81 · Vela v0.28.0 · Baseline commit `a2a2acb5`
 
-**Current status** — [5D device comparison](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-5d-response-modes) covers the existing control and three opt-in FG2 response modes. Instant reduced original latency and showed earlier visible movement. Max Smooth reduced long intervals in every pass with more latency. Fast rarely changed a slot. No reliable power winner. Keep the control, [NPU B](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-6a-5-device-results) under Auto and replay C as defaults. Keep automatic prewarm, the [Phase 5 midpoint allowance](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-5-device-results), the [verified scheduling and decoder choices](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-3d-device-results) and [both pacing defaults](../dm/games/04007EF01F8AE000/README.md#vela-0280-cadence-follow-up). MLFI FG2 is the only Vela frame generation (FG) model. Its graph and all six super-resolution (SR) graphs are unchanged. Earlier multi-model test results below describe previous builds.
+**Current status** — [6B device comparison](#6b-evaluate-low-motion-policies--device-comparison-complete) found no additional FG pauses in the tested game scenes. Keep the grid and the midpoint mode selected. The [5D modes](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-5d-response-modes) remain diagnostic. Keep [NPU B](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-6a-5-device-results) under Auto and replay C as defaults. Keep automatic prewarm, the [Phase 5 midpoint allowance](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-5-device-results), the [verified scheduling and decoder choices](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-3d-device-results) and [both pacing defaults](../dm/games/04007EF01F8AE000/README.md#vela-0280-cadence-follow-up). MLFI FG2 is the only Vela frame generation (FG) model. Its graph and all six super-resolution (SR) graphs are unchanged. Earlier multi-model test results below describe previous builds.
 
-**Next check** — Stress Instant with delayed predictions, abrupt reversals and known cuts. Compare the next original against its deadline and inspect moving silhouettes and newly exposed edges. Keep the existing default until this is understood. Then evaluate low-motion behavior in 6B.
+**Next check** — No further runs are scheduled. Revisit the pause policy if a reproducible scene shows persistent one-code noise and the grid keeps invoking FG. Compare saved calls against new wakes, pack time and whole-device energy before considering a default change.
 
-**Order** — The 2× latency modes in phase 5, phase 6B and phase 7. Upgrade checks and switching to Native FG, LSFG and Off are on hold. Phase 3 follow-ups are skipped, phase 4 is retired and system driver tuning is out of scope.
+**Scope** — Skip the remaining 5D stress work, the Instant default decision and phase 7. Upgrade checks and switching to Native FG, LSFG and Off remain on hold. Phase 3 follow-ups are skipped, phase 4 is retired and system driver tuning is out of scope.
 
 ## Vulkan pipeline audit · 2026-12-17
 
@@ -133,7 +133,7 @@ The FG2-only scope supersedes the RIFE Ultra evaluation and dynamic model select
 - [x] Compare 00 (both off) and 10 (direct fence only) twice with tracing off at closely matched temperatures within each pair. Cross-check 1% lows and long intervals against traced layer samples, and compare p99 handoff and original latency using traced tickets. Run order and temperature limit the trace overhead estimate. Keep both switches enabled by default.
 - [x] **5D offline** — Implement [three FG2 response modes](README.md#fg2-response-modes) with the existing path as control. Check image order, history, idle, cuts, failed acquisition, serial fallback, presentation timing and source-to-display estimates. The [replay and image tests](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-5d-response-modes) do not establish a device 1% low gain.
 - [x] **5D on device** — [Three passes and a separate motion capture](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-5d-response-modes) covered original and visible response, display feedback, trace-off cadence, the Fast late flush, pan misclassification and unplugged power. Retain all three modes as diagnostics.
-- [ ] **5D follow-up** — Force prediction to run past the next publication and verify the next original is not starved. Check real cuts and moving edges before considering Instant as a default.
+- **Skipped** — Additional Instant overload, reversal and cut tests and the decision on making Instant the default. Retain the existing midpoint default.
 
 ## 6A. Evaluate adaptive scheduling · P1
 
@@ -150,10 +150,13 @@ The FG2-only scope supersedes the RIFE Ultra evaluation and dynamic model select
 - [x] **6A-5 offline** — Add an [adaptive policy](README.md#local-vela-npu-build-for-sm8850) on the existing 4/2 HVX context. Check concurrent submission, cutoff prediction, rejection, serial fallback and recovery. [Historical replay](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-6a-5-adaptive-scheduling) estimates slack. Timed waits can overrun their requested duration.
 - [x] **6A-5 on device** — [Four launches and 20 windows](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-6a-5-device-results) on Turnip at 120 Hz. Checked host deadlines separately from layer timing and verified live B ↔ Adaptive history continuity. An ARM64 test with simulated graph calls covered waits, timeout and sticky serial retry. Gameplay did not trigger a wait or rejection. Hardware energy counters were unusable.
 
-## 6B. Evaluate low-motion policies · P2
+## 6B. Evaluate low-motion policies · Device comparison complete
 
-- [ ] Preserve tiny HUD updates and slow camera motion. Measure the savings over exact-repeat detection before changing thresholds.
+- [x] **Offline** — Add [observer and opt-in pause modes](README.md#fg2-low-motion-diagnostics) and keep the default shader unchanged. Check the packaged SPIR-V on six sizes, including a non-aligned extent. Preserve all 840 tested small updates and motion pairs. The grid missed 337 in these deliberately difficult fixtures. Confirm 84 unchanged RGB pairs, 30 cut decisions and immediate wake with a bright HUD over noise.
+- [x] **Inference opportunity** — In six 120-pair synthetic sequences, the grid would request 630 FG calls. The candidate would request 421, avoiding 209 (33.2%). Native-resolution sampling can also wake FG more often. These counts cannot predict device power or the mix of still frames in real play.
+- [x] **Device** — Compare the [three policies on Turnip](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-6b-low-motion) at 120 Hz. The live battle, pan, Continue prompt, settings panel and separate dialogue clip showed no additional pauses or wakes. Keep the filtered grid. Power and 1% low varied across short runs.
+- [x] **Controlled wake** — Run the 720p sequence on the same GPU and HTP. All 360 decisions matched offline. Pause ran FG on the first active pair after all 11 holds and on all three small HUD flashes.
 
-## 7. Evaluate 3× and 4× generation · P2
+## 7. Evaluate 3× and 4× generation · Skipped
 
-- [ ] Measure the time and memory needed for multiple intermediate frames. Check frame order, cuts, history resets, input latency and sustained performance against 2× before deciding which modes to offer.
+- **Skipped** — No 3× or 4× evaluation. Retain 2× FG2.

@@ -56,7 +56,7 @@ def velaStage = providers.gradleProperty('nxVelaStage').getOrNull()
 if (velaStage && (nxLive || nxPlay)) throw new GradleException('The Vela stage is for local test builds')
 if (velaStage) {
     def fg = file(new File(velaStage, 'assets/vela/fg'))
-    def required = ['activity.spv', 'edge_snap480.spv', 'mlfi/mlfi_fg2_192_s160_3lvl_u8.bin',
+    def required = ['activity.spv', 'activity_detail.spv', 'edge_snap480.spv', 'mlfi/mlfi_fg2_192_s160_3lvl_u8.bin',
                     'mlfi/pack_mlfi_qrgb.spv', 'mlfi/pack_mlfi_fused.spv', 'mlfi/decode_mlfi_s1.spv',
                     'mlfi/decode_mlfi_s3.spv', 'mlfi/warp_mlfi.spv', 'mlfi/warp_predict.spv'].collect { new File(fg, it) } as Set
     if (fileTree(fg).files != required)

@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 
 // Layout shared with fg_activity.comp. Each row covers the full window width.
 struct FgActivity {
@@ -8,6 +9,19 @@ struct FgActivity {
     uint32_t changed, mlfi_diff;
     struct Pixel { uint32_t previous, current; };
     Pixel samples[rows][width];
+    struct Detail {
+        uint32_t veto, tiles, brighter, darker, phases, linked;
+
+        bool noise() const {
+            constexpr unsigned groups=((width+15)/16)*((height+7)/8);
+            // Require some adjacent changes (isolated diagonal samples can
+            // be a slow pan) but few enough to rule out connected contours.
+            uint32_t changed=brighter+darker;
+            return !veto && phases==0xffff && linked*50>=changed && linked*5<=changed &&
+                   4*tiles>=3*groups && brighter && darker &&
+                   brighter<=2*darker && darker<=2*brighter;
+        }
+    } detail;
 
     static int difference(uint32_t a, uint32_t b) {
         int error=0;
@@ -52,5 +66,46 @@ struct FgActivity {
     bool mlfi_cut() const {
         // The 480x270 grid contributes at most 33,048,000 to the sum.
         return mlfi_diff>0.22f*255*width*height && !horizontal_pan();
+    }
+};
+
+struct FgLowMotion {
+    enum Mode { Off, Observe, Pause };
+    static Mode select(const char *value) {
+        if(value && !std::strcmp(value,"1")) return Observe;
+        if(value && !std::strcmp(value,"2")) return Pause;
+        return Off;
+    }
+
+    Mode mode{};
+    unsigned streak{};
+    void reset() { streak=0; }
+
+    enum Reason { Motion, Repeat, Noise };
+    Reason classify(const FgActivity::Detail &d) {
+        if(!d.noise()) {
+            reset();
+            return !d.veto && !d.tiles ? Repeat : Motion;
+        }
+        if(streak<3) ++streak;
+        return streak==3 ? Noise : Motion;
+    }
+
+    struct Counts {
+        unsigned pairs{}, grid_idle{}, repeats{}, noise{}, saved{}, wake{};
+    } counts;
+
+    bool idle(const FgActivity &activity) {
+        bool grid=!activity.changed;
+        if(mode==Off) return grid;
+        auto why=classify(activity.detail);
+        bool candidate=why!=Motion;
+        ++counts.pairs;
+        counts.grid_idle+=grid;
+        counts.repeats+=why==Repeat;
+        counts.noise+=why==Noise;
+        counts.saved+=candidate && !grid;
+        counts.wake+=!candidate && grid;
+        return mode==Observe ? grid : candidate;
     }
 };

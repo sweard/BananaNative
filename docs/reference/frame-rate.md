@@ -605,6 +605,13 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 - **Fix:** In `vka_exec.c` put the input fence on the part writing the tensor and synchronize the encoder before checking the submission result. Keep its gate and the final timeline signal. In `vka_present.c` report on the same thread after publication when Vela SR is selected and supported. Use the [two independent controls and ticket timestamps](../../android/README.md#frame-presentation-diagnostics) to isolate each change.
 - **Found on:** [Fire Emblem Fortune's Weave](../../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-5b-device-results). Removing the extra submit reduced queue calls. Device results did not establish a consistent 1% low gain.
 
+### FG2 low-motion detection (Android)
+
+- **Symptom:** A tiny cursor can move while FG2 stays paused. Conversely, a stable image with one-code noise can keep running inference.
+- **Cause:** A 480×270 filtered grid does not cover every source texel. Averaging can hide small changes, while dispersed noise can affect many samples. A global mean difference cannot separate the two.
+- **Fix:** The [optional activity pass](../../android/README.md#fg2-low-motion-diagnostics) preserves the original grid and cut measurements. Inspect the native UNORM RGB on tiles that have no strong sampled change. A strong change anywhere vetoes pausing. For one-level differences require broad coverage, both signs, coverage of all 16 positions modulo 4×4 and a low but nonzero fraction of neighboring changes. Reset the noise streak on a discontinuity. The existing idle path still updates history and drops old flow. Extra reads and very faint movement mixed with noise are open risks.
+- **Found on:** Synthetic Vulkan readbacks for the [Fire Emblem battle configuration](../../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-6b-low-motion). The native checks caught thin lines missed by the filtered grid. A first candidate incorrectly paused oblique drift before checking neighboring changes.
+
 ### FG2 original and prediction order (Android)
 
 - **Symptom:** In 2× interpolation the current original waits for the midpoint graph, synthesis and presentation slot. Removing the first-slot guard can make the display alternate short and long intervals.

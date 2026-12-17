@@ -167,6 +167,12 @@ The in-game status shows requested and active plans, SR/FG thread settings, mean
 
 FG2 compares RGB on a 480×270 grid during input packing. A still pair puts FG in `paused` state and increments `idle`. The game frame is presented directly. Packing and history updates continue, so the first changed pair can run inference with fresh flow and HUD history. SR scheduling is unchanged.
 
+### FG2 low-motion diagnostics
+
+Set `DM_VELA_LOW_MOTION` before starting the game. Leave it unset or use `0` for the existing filtered grid. Mode `1` measures [native-resolution RGB changes](../docs/reference/frame-rate.md#fg2-low-motion-detection-android) alongside that grid and still uses the grid decision. Mode `2` pauses on identical RGB or a third consecutive pair with dispersed one-level noise. Both diagnostic modes cost additional GPU reads. If the optional pipeline cannot load, the original grid remains available.
+
+In the `BananaNPU` log, each 120-pair block reports `grid_idle`, native `repeats`, qualified `noise`, additional pauses (`saved`) and additional active pairs (`wake`). The candidate's idle count is `grid_idle + saved - wake`. These are pause decisions. Check cuts, busy skips and graph counts separately. Compare modes 0 and 1 to measure probe overhead, then 1 and 2 for the effect of actually pausing.
+
 FG2 checks for cuts before inference. It uses the mean of the larger of the absolute SDR luma difference and half the maximum channel difference on the 480×270 grid. This avoids relying on the graph's limited-range `mean_dy` output. A value above 0.22 triggers the motion check. A common horizontal shift of up to 5% of the picture width that aligns most of 16 scanlines allows interpolation through a pan. A confirmed cut copies the current frame and clears flow and HUD history.
 
 FG2 uses `decode_mlfi_s1` followed by `edge_snap480` on a 480×270 field, with a 192×112 mask. Set `DM_VELA_FLOW=0` before launch to use the decoder alone. If Edge Snap setup fails, the bridge falls back to the decoder alone. The initialization log reports the active flow path and dimensions.
