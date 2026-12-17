@@ -388,6 +388,51 @@ static VkResult vela_fg_submit(VkCommandBuffer cb, VkFence fence) {
     return vka_submit_fence(cb, 0, fence, 0);
 }
 
+// Compare explicit B and Adaptive against the same pre-generation grid slot.
+// A bridge return after this cutoff is a host miss, not display feedback.
+static int vela_scheduled(const vka_vela_api *api, const VelaFgInput *in, VkFormat fmt, VelaFgOutput *out,
+                          VelaDispatchStats *stats, double period, int adaptive, int reset) {
+    static VelaPredictor predictor;
+    static struct {
+        unsigned inputs, measured, missed, slack, pending, eligible, waits, expired, overrun, fallback;
+        uint64_t waited, peak;
+    } w;
+    if (reset || w.inputs == 120) memset(&w, 0, sizeof w);
+    if (reset || !in->interpolate) memset(&predictor, 0, sizeof predictor);
+    uint64_t refresh = vka_refresh_ns();
+    uint64_t deadline = in->interpolate ? vka_midpoint_deadline((uint64_t)(period * 0.5e9)) : 0;
+    uint64_t start = now_ns();
+    VelaSchedule s = vela_schedule(&predictor, refresh, deadline > start ? deadline - start : 0);
+    s.adaptive = adaptive;
+    int ok = api->interpolate_scheduled(VELA_FG_MLFI_FG2, in, fmt, vela_fg_submit, out, stats, &s);
+    uint64_t end = now_ns();
+    ++w.inputs;
+    w.fallback += stats->active != VELA_CONCURRENT_2;
+    w.pending += s.pending;
+    w.eligible += s.pending && s.allowance_ns;
+    w.slack += s.allowance_ns != 0;
+    w.expired += s.timed_out;
+    w.overrun += vela_overrun(&s);
+    w.waits += s.waited_ns != 0;
+    w.waited += s.waited_ns;
+    if (s.waited_ns > w.peak) w.peak = s.waited_ns;
+    if (ok && deadline && out->image && s.ready_ns && stats->active == VELA_CONCURRENT_2 &&
+        end > start + s.ready_ns + s.waited_ns) {
+        ++w.measured;
+        w.missed += end > deadline;
+        vela_complete(&predictor, &s, end - start);
+    } else {
+        // Do not carry a timing prediction across idle, cuts, resets or fallback.
+        memset(&predictor, 0, sizeof predictor);
+    }
+    if (w.inputs == 120 || VKA_ENV("DM_FG_TIMINGS", 0))
+        VLOG("Vela schedule policy=%s window=%u measured=%u host_miss=%u slack=%u sr_pending=%u eligible=%u waits=%u "
+             "expired=%u overrun=%u fallback_inputs=%u wait_total_us=%.1f wait_max_us=%.1f estimate_ms=%.3f",
+             adaptive ? "adaptive" : "B", w.inputs, w.measured, w.missed, w.slack, w.pending, w.eligible, w.waits,
+             w.expired, w.overrun, w.fallback, w.waited / 1e3, w.peak / 1e3, predictor.cost_ns / 1e6);
+    return ok;
+}
+
 static int vela_fg(int changed, uint64_t serial, int format, const int *crop, double period, uint64_t fence, vka_img **gen,
                    double *hold, double *out_period, double game_t) {
     static vka_img *output;
@@ -396,7 +441,9 @@ static int vela_fg(int changed, uint64_t serial, int format, const int *crop, do
     static double last;
     static int failed, previous_plan = -1, previous_active = -1;
     static unsigned idle_count;
-    const int plan = vela_requested_plan(VKA_ENV("DM_VELA_DISPATCH", VELA_AUTO));
+    static int previous_policy = VELA_AUTO;
+    const int policy = VKA_ENV("DM_VELA_DISPATCH", VELA_AUTO);
+    const int plan = vela_requested_plan(policy);
     const char *model = "MLFI FG2";
     if (changed || previous_plan != plan) {
         last = 0;
@@ -463,7 +510,12 @@ static int vela_fg(int changed, uint64_t serial, int format, const int *crop, do
     last = game_t;
     VelaFgOutput out = {0};
     VelaDispatchStats stats = {0};
-    int ok = api->interpolate_dispatch(VELA_FG_MLFI_FG2, &input, copy_fmt, vela_fg_submit, &out, &stats);
+    int adaptive = policy == VELA_ADAPTIVE;
+    int reset = ticket == 1 || policy != previous_policy;
+    int scheduled = (adaptive || policy == VELA_CONCURRENT_2) && api->interpolate_scheduled;
+    int ok = scheduled ? vela_scheduled(api, &input, copy_fmt, &out, &stats, period, adaptive, reset)
+                       : api->interpolate_dispatch(VELA_FG_MLFI_FG2, &input, copy_fmt, vela_fg_submit, &out, &stats);
+    previous_policy = policy;
     vka_tex_drop(im);
     static const char *const plans[] = {"baseline", "A", "B", "C"};
     int idle = ok == VELA_FG_IDLE;
@@ -471,9 +523,10 @@ static int vela_fg(int changed, uint64_t serial, int format, const int *crop, do
     idle_count += idle;
     int active = vela_dispatch(stats.active);
     int timings = VKA_ENV("DM_FG_TIMINGS", 0);
-    if (active != previous_active || !ok || stats.inputs == 120 || timings) {
+    const char *requested = adaptive ? (scheduled ? "Adaptive" : "Adaptive (legacy bridge)") : plans[plan];
+    if (reset || active != previous_active || !ok || stats.inputs == 120 || timings) {
         previous_active = active;
-        VLOG("Vela %s requested=%s active=%s %s HVX SR/FG=4/%d%s", model, plans[plan], plans[active],
+        VLOG("Vela %s requested=%s active=%s %s HVX SR/FG=4/%d%s", model, requested, plans[active],
              vela_concurrent(active) ? "concurrent" : "serial", vela_fg_threads(active), plan != active ? " fallback" : "");
         if (stats.inputs && (stats.pairs || idle_count || !ok)) {
             unsigned attempts = stats.fg_calls + stats.busy;
@@ -494,8 +547,9 @@ static int vela_fg(int changed, uint64_t serial, int format, const int *crop, do
         snprintf(fg, sizeof fg, " · FG %.2f ms", stats.fg_calls ? stats.fg_ms / stats.fg_calls : out.htp_ms);
     if (stats.pairs || idle_count) snprintf(counts, sizeof counts, " · %u/%u · idle %u · busy %u · cut %u · overlap %llu",
                                stats.generated, stats.pairs, idle_count, stats.busy, stats.cuts, (unsigned long long)stats.overlaps);
-    snprintf(status, sizeof status, "%s %s · %s%s%s · HVX 4/%d%s%s%s%s", model, idle ? "paused" : "2x", plans[plan],
-             plan == active ? "" : " -> ", plan == active ? "" : plans[active], vela_fg_threads(active), sr, fg, counts,
+    int show_active = adaptive || plan != active;
+    snprintf(status, sizeof status, "%s %s · %s%s%s · HVX 4/%d%s%s%s%s", model, idle ? "paused" : "2x", requested,
+             show_active ? " -> " : "", show_active ? plans[active] : "", vela_fg_threads(active), sr, fg, counts,
              out.busy ? " · busy" : !out.image && !idle ? " · waiting" : "");
     reason("%s", status);
     *out_period = period/2;

@@ -59,7 +59,7 @@ t_vka_fsr4_sgsr: t_vka_fsr4_sgsr.c ../vk_android/vka_fsr4_sgsr.h
 	$(CC) $(CFLAGS) -o $@ $<
 t_vka_ndsr_coverage: t_vka_ndsr_coverage.c ../vk_android/vka_ndsr_coverage.h
 	$(CC) $(CFLAGS) -o $@ $<
-t_vela_dispatch: t_vela_dispatch.cpp ../vk_android/vela/htp_dispatch.hpp ../vk_android/vela/dispatch.h
+t_vela_dispatch: t_vela_dispatch.cpp ../vk_android/vela/htp_dispatch.hpp ../vk_android/vela/dispatch.h ../vk_android/vela/schedule.h
 	$(CXX) -std=c++20 -O1 -g -Wall -pthread -o $@ $<
 t_vela_activity: t_vela_activity.cpp ../vk_android/vela/fg_activity.hpp
 	$(CXX) -std=c++20 -O1 -g -Wall -o $@ $<

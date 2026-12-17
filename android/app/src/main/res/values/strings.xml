@@ -1630,6 +1630,7 @@
     <string name="vela_dispatch_a">A · Concurrent · 4 / 4</string>
     <string name="vela_dispatch_b">B · Concurrent · 4 / 2</string>
     <string name="vela_dispatch_c">C · Serial · 4 / 2</string>
+    <string name="vela_dispatch_adaptive">Adaptive · 4 / 2</string>
     <string name="vela_fg2">MLFI FG2</string>
     <string name="vela_fg">Vela NPU 2× (%1$s)</string>
     <string name="vela_fg_experimental">Vela NPU 2× (%1$s, experimental)</string>

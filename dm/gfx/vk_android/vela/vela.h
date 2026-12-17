@@ -1,6 +1,7 @@
 #pragma once
 #include <vulkan/vulkan.h>
 #include "dispatch.h"
+#include "schedule.h"
 
 typedef VkCommandBuffer (*VelaFlush)(VkFence);
 typedef VkResult (*VelaFgSubmit)(VkCommandBuffer, VkFence);
@@ -48,6 +49,7 @@ int vela_upscale_timed(const VelaScene *, VkCommandBuffer *, VelaFlush, VkImageV
 // A defined format reinterprets the crop's bytes in the window format before scaling.
 enum { VELA_FG_OFF, VELA_FG_MLFI_FG2 };
 int vela_interpolate_dispatch(int, const VelaFgInput *, VkFormat, VelaFgSubmit, VelaFgOutput *, VelaDispatchStats *);
+int vela_interpolate_scheduled(int, const VelaFgInput *, VkFormat, VelaFgSubmit, VelaFgOutput *, VelaDispatchStats *, VelaSchedule *);
 #ifdef __cplusplus
 }
 #endif

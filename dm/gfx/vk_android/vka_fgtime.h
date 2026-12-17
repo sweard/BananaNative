@@ -93,4 +93,13 @@ static inline uint64_t vkft_next(uint64_t *last, int64_t *frac, uint64_t now, ui
     *last = want;
     return want;
 }
+
+// Latest host submission that can still use the next chained midpoint slot.
+// Preview on copies with no cap or late-frame correction. Advancing from
+// "now" would move the deadline whenever the producer was already late.
+static inline uint64_t vkft_deadline(uint64_t last, int64_t frac, uint64_t period, uint64_t refresh, uint64_t vsync) {
+    if (!last || !refresh || !vsync || period < refresh) return 0;
+    uint64_t target = vkft_next(&last, &frac, 0, period, refresh, vsync, 1, 1, 0, 1, 0);
+    return target - refresh;
+}
 #endif

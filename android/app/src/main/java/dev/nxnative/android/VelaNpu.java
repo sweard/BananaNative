@@ -35,10 +35,10 @@ final class VelaNpu {
 
     // Stable dispatch IDs match vela/dispatch.h. Each game inherits the global plan.
     static final String DISPATCH_KEY = "vela_dispatch";
-    static final int AUTO = -1, BASELINE = 0, PLAN_A = 1, PLAN_B = 2, PLAN_C = 3;
+    static final int AUTO = -1, BASELINE = 0, PLAN_A = 1, PLAN_B = 2, PLAN_C = 3, ADAPTIVE = 4;
     static int dispatch(Context c, String id) {
         int plan = OwnSetting.num(Prefs.store(Prefs.of(c)), DISPATCH_KEY, id, AUTO);
-        return plan >= AUTO && plan <= PLAN_C ? plan : BASELINE;
+        return plan >= AUTO && plan <= ADAPTIVE ? plan : BASELINE;
     }
     static String[] dlssModes() {
         String[] modes = Tx.arr(R.array.arr_dlss_modes);

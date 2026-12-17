@@ -1,5 +1,6 @@
 #pragma once
 #include "dispatch.h"
+#include "schedule.h"
 #include <atomic>
 #include <chrono>
 #include <mutex>
@@ -17,6 +18,8 @@ struct HtpDispatch {
 
     struct Sample {
         double queue_ms{}, graph_ms{};
+        VelaSchedule *schedule{};
+        Clock::time_point entry{};
     };
     struct Frame {
         bool pair{}, cut{}, ran{}, idle{};
@@ -47,6 +50,20 @@ struct HtpDispatch {
     template<class Execute>
     bool run(bool fg, Sample &sample, Execute execute, bool wait_for_sr=true) {
         auto start=Clock::now();
+        if(fg && sample.schedule && active.load()==VELA_CONCURRENT_2) {
+            auto &s=*sample.schedule;
+            s.ready_ns=std::chrono::duration_cast<std::chrono::nanoseconds>(start-sample.entry).count();
+            s.allowance_ns=vela_allowance(&s,s.ready_ns);
+            s.pending=(in_flight.load() & 1u)!=0;
+            if(wait_for_sr && s.adaptive && s.pending && s.allowance_ns) {
+                // Give an already executing SR a bounded head start. Release
+                // the exclusive gate before FG so later SR can still overlap.
+                // A timeout goes straight to B. Recheck rejection under lock.
+                std::unique_lock drain(gate,std::defer_lock);
+                s.timed_out=!drain.try_lock_until(start+std::chrono::nanoseconds(s.allowance_ns));
+                s.waited_ns=std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now()-start).count();
+            }
+        }
         auto invoke=[&](bool parallel) {
             sample.queue_ms+=elapsed(start);
             const unsigned bit=fg ? 2u : 1u;

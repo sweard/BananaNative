@@ -370,14 +370,18 @@ struct Framegen {
 } // namespace
 
 extern "C" __attribute__((visibility("default")))
-int vela_interpolate_dispatch(int selected,const VelaFgInput *input,VkFormat copy_format,VelaFgSubmit submit,
-                              VelaFgOutput *output,VelaDispatchStats *stats) {
+int vela_interpolate_scheduled(int selected,const VelaFgInput *input,VkFormat copy_format,VelaFgSubmit submit,
+                               VelaFgOutput *output,VelaDispatchStats *stats,VelaSchedule *schedule) {
     static Framegen *fg{};  // Lifetime of the game; replaced only on its present thread.
     Runtime *active=runtime.load();
     if(!active || selected!=VELA_FG_MLFI_FG2) return 0;
     const int plan=vela_dispatch(input->dispatch);
     HtpDispatch::Frame status;
     HtpDispatch::Sample timing;
+    if(schedule) {
+        timing.schedule=schedule;
+        timing.entry=HtpDispatch::Clock::now();
+    }
     bool ok=false;
     try {
         // QNN cannot change HVX threads after first execution. Drain GPU users
@@ -405,4 +409,10 @@ int vela_interpolate_dispatch(int selected,const VelaFgInput *input,VkFormat cop
     *stats=active->htp.finish(status,ok,output->busy,output->pack_ms,timing);
     output->htp_overlaps=stats->overlaps;
     return ok && status.idle ? VELA_FG_IDLE : int(ok);
+}
+
+extern "C" __attribute__((visibility("default")))
+int vela_interpolate_dispatch(int selected,const VelaFgInput *input,VkFormat copy_format,VelaFgSubmit submit,
+                              VelaFgOutput *output,VelaDispatchStats *stats) {
+    return vela_interpolate_scheduled(selected,input,copy_format,submit,output,stats,nullptr);
 }

@@ -127,7 +127,27 @@ static void spike_feedback(void) {
     CHECK(vkft_arrive(h, 130, 5357, 0, 0) == 1, "exactly 3.5 periods");
 }
 
+static void midpoint_deadline(void) {
+    const uint64_t r = 8000000, last = t0 + 40 * r, vsync = last - 3 * r;
+    CHECK(!vkft_deadline(0, 0, 2*r, r, vsync) && !vkft_deadline(last, 0, 2*r, r, 0) &&
+          !vkft_deadline(last, 0, 2*r, 0, vsync) && !vkft_deadline(last, 0, r-1, r, vsync), "unavailable timing");
+    CHECK(vkft_deadline(last, 0, 2*r, r, vsync) == last+r, "two refresh midpoint");
+    CHECK(vkft_deadline(last, -(int64_t)r/2, r+r/2, r, vsync) == last, "fraction carried");
+    for (int i = 0; i < 1000; ++i) {
+        uint64_t period = r + rnd(3*r), v = vsync + rnd(r);
+        int64_t frac = jit(r/2);
+        uint64_t limit = vkft_deadline(last, frac, period, r, v);
+        for (int late = 0; late <= 1; ++late) {
+            uint64_t copy = last;
+            int64_t f = frac;
+            uint64_t target = vkft_next(&copy, &f, limit+late, period, r, v, 1, 1, 1, 1, 1);
+            CHECK(target == limit + (1+late)*r, "predicted floor at cutoff %d", i);
+        }
+    }
+}
+
 int main(int argc, char **argv) {
+    midpoint_deadline();
     spike_feedback();
     midpoint_lead();
     CHECK(vkft_id(0, 7, 0) == 0 && vkft_id(7, 7, 0) == 7, "tracing off");

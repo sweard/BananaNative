@@ -1572,6 +1572,7 @@
     <string name="vela_dispatch_a">A · In parallelo · 4 / 4</string>
     <string name="vela_dispatch_b">B · In parallelo · 4 / 2</string>
     <string name="vela_dispatch_c">C · In serie · 4 / 2</string>
+    <string name="vela_dispatch_adaptive">Adattivo · 4 / 2</string>
     <string name="vela_fg2">MLFI FG2</string>
     <string name="vela_fg">Vela NPU 2× (%1$s)</string>
     <string name="vela_fg_experimental">Vela NPU 2× (%1$s, sperimentale)</string>

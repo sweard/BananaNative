@@ -72,6 +72,7 @@ Keyboard in a window: J K U I are A B X Y, WASD the left stick, Shift + arrows t
 - [Uneven midpoint timing at 120 Hz](../../../docs/reference/frame-rate.md#uneven-midpoint-timing-at-120-hz-android) with FG2 at 2×. See the [device comparison](#vela-0280-phase-5-device-results) for the latency cost.
 - [Pipeline waits without new pipelines](../../../docs/reference/frame-rate.md#pipeline-waits-without-new-pipelines) during the [phase 5B timing investigation](#vela-0280-phase-5b-device-results). See the [phase 5C measurements](#vela-0280-phase-5c-device-results) for the warmed battle scene.
 - [Late original frame handoff with Vela SR](../../../docs/reference/frame-rate.md#late-original-frame-handoff-with-vela-sr-android) in the same battle pan. See the [device results](#vela-0280-phase-5b-device-results) for the remaining turn-related delays.
+- [Adaptive NPU scheduling for FG2](../../../docs/reference/frame-rate.md#adaptive-npu-scheduling-for-fg2-android) under [offline evaluation](#vela-0280-phase-6a-5-adaptive-scheduling).
 - [The Switch 2's order inside a GOB](../../../docs/reference/nvn-objects.md#the-switch-2s-order-inside-a-gob): its native SDK 22.2.0 driver confirms the owning-device layout flag; its main initializes device flags `0x400` (offline evidence, not a gameplay retest).
 - [Scaled shared memory addresses](../../../docs/reference/shaders.md#scaled-shared-memory-addresses) and IMAD.HI adds a register pair, and IMAD.X its carry: the dark map.
 - Pending clears land before a compute dispatch: battles and scene changes blown white.
@@ -560,6 +561,52 @@ All three variants had a median of 452 draws and one dispatch in part 3. Fragmen
 **Four-refresh events.** Sparse logging recovered all four in-window gaps (A1, B1, C2, B2) by matching both endpoints to adjacent layer timestamps. One more C1 event ended outside the window. All four crossed tickets, with 41.82–49.54 ms between publications and 12.42–12.81 ms in generation. Three had a three-refresh target step plus one extra refresh of delay. B1 requested a four-refresh step. The three separate level 2 gaps in A showed 35.41–43.86 ms between ready signals and 3.96–6.04 ms of additional handoff time. These examples implicate both source timing and handoff variability. They cannot establish the cause of the untraced gaps.
 
 **Checks.** All 1,980 layer polls reported 8,333,333 ns with at least nine shared timestamps between adjacent polls. The 30 windows contained 34,160 intervals. All 13,678 traced presentations matched the layer. Each launch took 618/618 prewarm keys and made one startup pipeline (10.7–29.4 ms). Across 6,833 traced transitions, pipeline creation and prewarm wait deltas stayed zero. In 47 complete 120-input summaries FG2 generated 5,640/5,640 eligible pairs with zero skips, cuts, errors or rejections. After the test the installed APK, display settings, app preferences, grants and both save trees matched the pre-test checks.
+
+### Vela 0.28.0 Phase 6A-5 adaptive scheduling
+
+**Offline, 2026-12-17.** The [isolation run](#vela-0280-phase-6a-4-isolation-device-results) recorded only two overlapping host calls in 47 complete FG2 summaries covering 5,640 eligible pairs. A long display interval alone cannot establish NPU contention. Keep replay variant 2 and Auto on fixed B. Test [Adaptive](../../../docs/reference/frame-rate.md#adaptive-npu-scheduling-for-fg2-android) separately.
+
+Replay each original → generated transition using the previous requested timestamp plus half a refresh to reconstruct the prior target. Assume two refreshes per output, zero fractional carry and the prior target's grid phase. The recordings lack the exact post-pack graph entry time. Use the full recorded host generation span as the estimated cost and decide at its start. These are opportunities with simulated contention. The traces cannot tell which calls actually found SR executing.
+
+| 120 Hz capture | Transitions | ≥3 refreshes | Spare time with full guard | Of which ≥3 refreshes | Host returns after projected cutoff |
+|---|---:|---:|---:|---:|---:|
+| [Isolation](#vela-0280-phase-6a-4-isolation-device-results) | 6,833 | 1,337 | 2,345 | 0 | 151 |
+| [Replay](#vela-0280-phase-6a-4-replay-device-results) | 4,553 | 807 | 1,559 | 1 | 111 |
+| [Initial 6A-4](#vela-0280-phase-6a-4-device-results) | 4,553 | 696 | 1,584 | 0 | 130 |
+
+With the same refresh drift tolerance, a quarter-refresh guard classified 339 long crossings in the isolation data as having spare time. A full refresh brought this to zero. The two earlier captures were checked separately. Adding 0.5, 1 or 2 ms capped by each allowance produced no additional modeled submit misses at unchanged cost. This calculation excludes scheduler wake latency and changes to subsequent frames. It does not establish an FPS, power or image quality gain.
+
+### Vela 0.28.0 Phase 6A-5 device results
+
+**Measured 2026-12-17.** Retain Auto on fixed B. [Adaptive](../../../docs/reference/frame-rate.md#adaptive-npu-scheduling-for-fg2-android) had no opportunity to wait for SR in the sampled game workload. Neither FPS nor 1% low establishes an advantage.
+
+**Method.** Repeat the [6A-4 isolation pan](#vela-0280-phase-6a-4-isolation-device-results) on SM8850, Android 17, game 1.1.1 and Turnip v27.0.0-R3. Use the same APK, save, 1080p virtual display at 120 Hz, FSR 4 HTP from 640×360 to 1280×720 and MLFI FG2 2×. Keep replay C (variant 2), direct fence, post-publication stats and the midpoint allowance. Launch explicit NPU B → Adaptive → Adaptive → B, all on concurrent 4/2 HVX. Each launch has two trace-off windows around levels 1, 2 and sparse feedback. Alternate levels 1 and 2 in opposite orders on successive launches. Use 19 seconds per window.
+
+**Display.** All 1,320 layer polls reported 120 Hz. The eight trace-off windows use the [same 1% low calculation](#vela-0280-phase-6a-4-isolation-device-results) as 6A-4. Temperatures span each launch's five measurement windows. Clock means cover the trace-off sweeps.
+
+| NPU policy | Battery (°C) | Intervals | FPS | 1% low | 3 / ≥4 refreshes | ≥3 share | CPU policy 0 / 6 (MHz) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| B1 | 33.7–35.2 | 2,277 | 59.999 | 40.187 | 138 / 0 | 6.061% | 1141 / 891 |
+| Adaptive 1 | 35.9–37.3 | 2,277 | 59.998 | 40.186 | 127 / 0 | 5.578% | 1229 / 883 |
+| Adaptive 2 | 37.8–38.7 | 2,276 | 59.985 | 40.186 | 136 / 0 | 5.975% | 1245 / 904 |
+| B2 | 38.2–38.9 | 2,277 | 59.996 | 39.611 | 119 / 1 | 5.270% | 1245 / 904 |
+
+Pooled B / Adaptive ran at 59.998 / 59.991 FPS with 1% lows of 39.897 / 40.186. Omitting just the longest interval in each pool gives 40.186 for both. B2's 33.178 ms gap had no trace. The ≥3 share changed direction between passes. Temperatures and clocks varied. USB power was connected at full charge. All 14 energy channels returned zero. Power remains unmeasured.
+
+**Dispatch.** Count complete 120-input blocks within each sweep, dropping the first report after each trace change to avoid boundary mixing. These include sweep margins outside the 19 s display windows. A host miss means the bridge returned after its predicted submission cutoff.
+
+| NPU policy | Generated / eligible pairs | Positive allowance | SR active at FG admission | Waits | Host overlaps | Host misses | SR / FG graph (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| B | 6,240 / 6,240 | 1,866 | 0 | 0 | 77 | 165 (2.64%) | 4.203 / 15.537 |
+| Adaptive | 6,240 / 6,240 | 1,770 | 0 | 0 | 58 | 187 (3.00%) | 4.205 / 15.534 |
+
+There were no timeouts, wait overruns, rejections, fallback inputs, busy skips, idle skips, cuts or errors in those blocks. Overlap counts both arrival orders. SR may start after FG checks for pending work. The counters cannot establish simultaneous execution on HTP.
+
+**Timing.** All 9,119 traced images matched the layer. Of 542 intervals lasting at least three refreshes, 520 crossed to a new source ticket. At level 1, comparing two versus three refreshes across tickets, median source publication gaps were 33.01 / 36.75 ms, FG host spans 16.99 / 16.95 ms and presentation lead 11.08 / 6.05 ms. No new pipelines were recorded in traced transitions. Separate sparse windows caught three long gaps of 33.174 / 49.754 / 33.177 ms after publication gaps of 45.285 / 62.532 / 45.998 ms. The longest one was on Adaptive. FG started 0.046 ms after publication. The source of the delay before publication remains open.
+
+**Switching and fallback.** A separate live run interleaved five policy changes with six 39-input pans. All three switches between B and Adaptive preserved FG history. Switching into manual NPU C (serial 4/2) and back to Adaptive each primed one input and then generated 38 of 38 pairs. Replay stayed on variant 2 throughout.
+
+On the same device, ARM64 tests with simulated graph callbacks exercised the actual gate. With SR already running, Adaptive waited on 120/120 pairs with spare time and 0/120 with a tight budget. Under forced timeout, all 120 waits expired and submission continued. The p99 wait was 2.873 ms. Both producers passed rejection, latched serial retry and reselection checks. Real QNN rejection and any benefit under sustained contention remain unverified.
 
 ### AV1 movies on dav1d
 

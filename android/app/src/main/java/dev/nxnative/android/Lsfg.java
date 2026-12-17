@@ -231,8 +231,8 @@ final class Lsfg {
             dispatch.setText(Tx.s(R.string.vela_dispatch));
             dispatch.setPadding(0, 12, 0, 0);
             plansBox.addView(dispatch);
-            int[] plans = {VelaNpu.AUTO, VelaNpu.BASELINE, VelaNpu.PLAN_A, VelaNpu.PLAN_B, VelaNpu.PLAN_C};
-            String[] modes = {Tx.s(R.string.game_auto), Tx.s(R.string.vela_dispatch_base),
+            int[] plans = {VelaNpu.AUTO, VelaNpu.ADAPTIVE, VelaNpu.BASELINE, VelaNpu.PLAN_A, VelaNpu.PLAN_B, VelaNpu.PLAN_C};
+            String[] modes = {Tx.s(R.string.game_auto), Tx.s(R.string.vela_dispatch_adaptive), Tx.s(R.string.vela_dispatch_base),
                               Tx.s(R.string.vela_dispatch_a), Tx.s(R.string.vela_dispatch_b), Tx.s(R.string.vela_dispatch_c)};
             RadioGroup scheduling = choice(c, plans, VelaNpu.dispatch(c, titleId), modes, plan -> {
                 prefs(c).edit().putInt(key(VelaNpu.DISPATCH_KEY, titleId), plan).commit();
