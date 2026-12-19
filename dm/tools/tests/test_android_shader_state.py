@@ -142,6 +142,9 @@ class Jvm(unittest.TestCase):
         self.assertIn('Build all', row); self.assertIn('Settings › Storage', row); self.assertIn('Build all', note); self.assertNotIn('Prepare again', row + note)
         row, note = self.java('ondemand', 0).split('\t')
         self.assertNotIn('Build all', row + note, 'not a dump: no Build all on its page'); self.assertIn('Import a library', row); self.assertIn('Import a library', note)
+        for dump in (1, 0):   # a game with no NVN shaders (ShaderLibs.noShaderStep): nothing to build and no library to import
+            note = self.java('ondemand', dump, 0).split('\t')[1]
+            self.assertIn('builds them as you play.', note); self.assertNotIn('Build all', note); self.assertNotIn('Import a library', note)
         self.assertIn('Storage \u203a Prepare again', self.java('legacy', 1)); self.assertNotIn('Prepare', self.java('legacy', 0)); self.assertIn('Import a library', self.java('legacy', 0))
 
     def test_need(self):

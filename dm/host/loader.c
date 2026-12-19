@@ -383,6 +383,16 @@ static void *force_lookup(const char *name) {
     }
     return NULL;
 }
+// nn::ro::LookupSymbol must give guest callers the same replacement as a named relocation.
+// Require a loaded definition first: games probe for optional SDK exports. Host code uses
+// guest_sym to call the original. force_lookup updates hit counts and can resolve a guest alias.
+void *guest_lookup_symbol(const char *name) {
+    pthread_rwlock_wrlock(&g_modules_mu);
+    void *p = loaded_sym(name);
+    void *forced = p ? force_lookup(name) : NULL;
+    pthread_rwlock_unlock(&g_modules_mu);
+    return forced ? forced : p;
+}
 // Generic host: the list serves several games, so entries a game does not reference are only noted; with DM_FORCE_STRICT=1 it still fails loudly (for checking a mistyped list)
 static void force_check(void) {
     unsigned unused = 0; int strict = getenv("DM_FORCE_STRICT") != NULL;
@@ -438,6 +448,14 @@ static void read_layout(module_t *m, const char *dir) {
         else if (!strncmp(key, "UE_CVAR:", 8)) {
             if (m->n_ue_cvar == (int)(sizeof m->ue_cvar / sizeof *m->ue_cvar) || strlen(key + 8) >= sizeof m->ue_cvar[0].name) die("%s: too many Unreal console variables, or too long a name: %s", path, key);
             snprintf(m->ue_cvar[m->n_ue_cvar].name, sizeof m->ue_cvar[0].name, "%s", key + 8); m->ue_cvar[m->n_ue_cvar++].off = v;
+        }
+        else if (!strcmp(key, "ALIAS_CUT")) {
+            unsigned i = m->n_alias_cut;
+            if (i >= sizeof m->alias_cut / sizeof *m->alias_cut || (v & 3) ||
+                sscanf(line, "# %*s %*s %x %x", &m->alias_cut[i].old_word, &m->alias_cut[i].new_word) != 2)
+                die("%s: invalid ALIAS_CUT", path);
+            m->alias_cut[i].off = v;
+            m->n_alias_cut++;
         }
         else if (!strcmp(key, "BUILD_ID")) sscanf(line, "# %*s %32s", m->build_id);
 #if PLAT_ANDROID
@@ -525,7 +543,24 @@ void dm_fps_state_apply(void) {
     // The frame limit (DM_FPS_LIMIT, on Android the profile's fps_limit) caps the step too (hle_fpslock.c dm_fps_step_fold)
     dm_fps_step_fold();
 }
+// The SDK placement loop is a single change. Validate every original word before writing any.
+static void apply_alias_cuts(module_t *m, uint64_t alias) {
+    if (!m->n_alias_cut || alias >= (64ull << 30)) return;
+    if (m->n_alias_cut != sizeof m->alias_cut / sizeof *m->alias_cut || m->text_end > m->size)
+        die("%s: incomplete alias placement loop", m->name);
+    for (unsigned i = 0; i < m->n_alias_cut; i++) {
+        uint64_t off = m->alias_cut[i].off;
+        if (off >= m->text_end || m->text_end - off < 4 || (i && off <= m->alias_cut[i-1].off) ||
+            *(uint32_t *)(m->base + off) != m->alias_cut[i].old_word)
+            die("%s: alias placement mismatch at %#llx", m->name, (unsigned long long)off);
+    }
+    for (unsigned i = 0; i < m->n_alias_cut; i++)
+        *(uint32_t *)(m->base + m->alias_cut[i].off) = m->alias_cut[i].new_word;
+}
+
 static void install_key_page(module_t *m) {
+    const char *as = getenv("DM_ALIAS_SIZE");
+    apply_alias_cuts(m, as && *as ? strtoull(as, NULL, 0) : DM_GAME_MEM_ALIAS);
     if (m->key_page_off + m->key_page_size > m->size) die("%s: key page out of range", m->name);
     uint64_t *page = (uint64_t *)(m->base + m->key_page_off);
     memset(page, 0, m->key_page_size);

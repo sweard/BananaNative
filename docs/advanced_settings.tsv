@@ -47,6 +47,9 @@ DM_CHEATS_ON	developer	Packing			text			both
 DM_CHEATS_WINDOW	internal	Packing			text			both						Mac or iOS only	
 DM_CODEC_STATS	developer	Diagnostics			text			both							
 DM_CODEC_THREAD	developer	Performance			text			both							
+DM_CODEC_VPX_HW	developer	Game			text			both							
+DM_CODEC_VPX_HW_FAIL	developer	Diagnostics			text			both							
+DM_CODEC_VPX_THREADS	developer	Performance			text			both							
 DM_CONTROL_NACP	developer	Game			text			both							
 DM_COOP	developer	Game			text			both							
 DM_COOP_INTERNET	developer	Game			text			both							
@@ -562,6 +565,7 @@ DM_TIME	developer	Game			text			both
 DM_TIME_OFFSET	developer	Game			text			both							
 DM_TOUCH_HAPTICS	developer	Input			text			both							
 DM_TOUCH_LOG	developer	Diagnostics			text			both							
+DM_TOUCH_MOUSE	developer	Input			text			both							
 DM_TZ	developer	Game			text			both							
 DM_UDC_SELFTEST	developer	Diagnostics			text			both							
 DM_UE_COARSER_MESHES	developer	Game			text			both							
@@ -717,6 +721,7 @@ DM_VK_GUEST_CAPTURE	developer	Diagnostics			text			both
 DM_VK_GUEST_FPCR	developer	Diagnostics			text			both							
 DM_VK_GUEST_KEEP	developer	Diagnostics			text			both							
 DM_VK_GUEST_LOG	developer	Diagnostics			text			both							
+DM_VK_GUEST_MAILBOX	developer	Diagnostics			text			both							
 DM_VK_GUEST_SPLIT	developer	Diagnostics			text			both							
 DM_VK_GW_SORT_KEEP	developer	Graphics			text			both							
 DM_VK_HALF_BCAST	developer	Graphics			text		1 (half-subgroup shuffles to broadcast+select) with Turnip, 0 with other drivers	both							
@@ -750,6 +755,7 @@ DM_VK_INSTANCE	advanced	Performance	Instanced draws		toggle			game		Game setting
 DM_VK_INSTANCE_FAST	developer	Diagnostics			text			both							
 DM_VK_KGSL_FILTER	developer	Graphics			text			both							
 DM_VK_KGSL_PERF	developer	Diagnostics			text			both							
+DM_VK_KILL_DEMOTE	developer	Graphics			text			both							
 DM_VK_LAYER	advanced	Graphics	Shaders while playing		toggle			game		Game settings > Shaders while playing					
 DM_VK_LAYER_DIR	internal	Graphics			text			both						set by the launcher	
 DM_VK_LAYER_DROP	developer	Graphics			text			both							
@@ -810,8 +816,10 @@ DM_VK_PASS_CLEARS	developer	Graphics			text			both
 DM_VK_PASS_KEEP	developer	Graphics			text			both							
 DM_VK_PCACHE	developer	Diagnostics			text			both							
 DM_VK_PCACHE_KEEP	developer	Memory			text			both							
+DM_VK_PCACHE_SAVE_PREWARM	developer	Memory			text			both							
 DM_VK_PCACHE_SAVE_S	developer	Memory			text			both							
 DM_VK_PCACHE_SAVE_SLOW_S	developer	Memory			text			both							
+DM_VK_PCACHE_SKIP_UNCHANGED	developer	Memory			text			both							
 DM_VK_PFB_SPV_DIR	internal	Diagnostics			text			both						test harness	
 DM_VK_PICTURE_ASPECT	developer	Graphics			text			both							
 DM_VK_PICTURE_SIZE	developer	Graphics			text			both							

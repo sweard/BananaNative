@@ -505,6 +505,17 @@ static void quad_shuffle(uint64_t key, int stage, uint32_t **w, size_t *nb) {
     static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VLOG("pixel shader %016llx: shuffles within the quad read through quad operations (helper invocations take part; DM_VK_QUAD_SHUFFLE=0: as built)", (unsigned long long)key);
     free(*w); *w = o; *nb = on_ * 4;
 }
+// A pixel shader's early discards ahead of implicit derivatives made demotions to a helper invocation (vka_spv_kill_demote: implicit derivatives across a diverged OpKill
+// quad are undefined in SPIR-V, and both Turnip and Qualcomm read stale or wrong values from the discarded lane; Metal's discard_fragment() preserves helper lanes). Done in
+// lib_words, so every variant and retype has it. Latched at device init (V.demote; DM_VK_KILL_DEMOTE=0, restart: as built). Logged for the first few shaders
+static void kill_demote(uint64_t key, uint32_t **w, size_t *nb) {
+    if (!V.demote) return;
+    size_t on_ = 0; int ch = 0; char e[256] = ""; uint32_t *o = vka_spv_kill_demote(*w, *nb / 4, &on_, &ch, e, sizeof e);
+    if (!o) { if (e[0]) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("pixel shader %016llx: early discards not made demotions: %s", (unsigned long long)key, e); } return; }
+    static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VLOG("pixel shader %016llx: %d early discard%s ahead of implicit derivatives made demotion%s to a helper invocation (DM_VK_KILL_DEMOTE=0: as built)",
+                                                            (unsigned long long)key, ch, ch == 1 ? "" : "s", ch == 1 ? "" : "s");
+    free(*w); *w = o; *nb = on_ * 4;
+}
 // The library's words for a module, made ready for this device: subgroups of one lane where the stage has none (single_lane), quad shuffles of a pixel shader (quad_shuffle),
 // a geometry shader's empty runs filled (gs_fill)
 static void prep_words(const dmsh_vk_entry *e, uint64_t key, uint32_t **w, size_t *nb) {
@@ -518,7 +529,8 @@ static void prep_words(const dmsh_vk_entry *e, uint64_t key, uint32_t **w, size_
     vka_tf_prep(key, w, nb);   // a transform feedback capture variant's words get their capture (vka_tf.c; a key of no variant, every library key among them: untouched)
 }
 // A library module's words. With the mesh draws drawn through compute (V.memu, vka_memu.c), a pixel shader of per-primitive inputs is only ever drawn behind the generated
-// vertex shader: every module of it is made from its words with those inputs flat (vka_memu_fs_flat), so the variants and retypes made from them are too
+// vertex shader: every module of it is made from its words with those inputs flat (vka_memu_fs_flat), so the variants and retypes made from them are too; likewise a
+// pixel shader's early discards made demotions (kill_demote)
 static uint32_t *lib_words(const vka_shlib *L, const dmsh_vk_entry *e, const dmsh_vk_module *m, size_t *nb, char *err, size_t errn) {
     uint32_t *w = vka_shlib_spirv(L, m, nb, err, errn);
     if (w && e && e->stage == DMSH_VK_STAGE_CS) {
@@ -558,6 +570,7 @@ static uint32_t *lib_words(const vka_shlib *L, const dmsh_vk_entry *e, const dms
             static _Atomic int n; if (!atomic_fetch_add(&n, 1)) VLOG("shaderInt64: none on this device: modules that use 64-bit integers only for buffer addresses are made without them, as SPIR-V 1.5 (the first: %016llx)", key);
         } else { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("shader %016llx: uses 64-bit integers %s and the device has no shaderInt64: its pipelines are refused", key, e2[0] ? e2 : "beyond buffer addresses"); }
     }
+    if (w && e && e->stage == DMSH_VK_STAGE_FS) kill_demote(e->key, &w, nb);   // early discards ahead of implicit derivatives made demotions, in every module of a pixel shader
     return w;
 }
 static void resolve_uniform_images(vka_shader *s, uint32_t *w, size_t nw, int only_lower);

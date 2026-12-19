@@ -169,12 +169,13 @@ final class GameSettings {
         Profile prof = Profile.of(g.titleId);
         java.util.List<String> items = new java.util.ArrayList<>();
         items.add(on ? Tx.s(R.string.game_shaders_while_playing_on_turn) : Tx.s(R.string.game_shaders_while_playing_off_turn));
-        if (dump) items.add(PrepareText.buildAllLabel(ShaderLibs.minutes(prof != null ? prof.shaderTotal : 0)));
+        boolean build = dump && !ShaderLibs.noShaderStep(g.titleId);   // Build all: not for a game with no NVN shaders (nothing to build)
+        if (build) items.add(PrepareText.buildAllLabel(ShaderLibs.minutes(prof != null ? prof.shaderTotal : 0)));
         items.add(Tx.s(R.string.game_import_a_library));
         new PadFocus.Builder(a).setTitle(Tx.s(R.string.game_shaders))
                 .setItems(items.toArray(new String[0]), (d, w) -> {
                     if (w == 0) { Prefs.layerBuild(a, g.titleId, !on); again.run(); }
-                    else if (dump && w == 1) a.prepareShaders(g);
+                    else if (build && w == 1) a.prepareShaders(g);
                     else PackUi.importLibraryPick(a, g, again);
                 }).setNegativeButton(Tx.s(R.string.common_close), null).show();
     }
@@ -231,7 +232,7 @@ final class GameSettings {
             sw.addView(layerSwitch(a, g, again).view);
         }
         LinearLayout b = Ui.add(card, Ui.row(a), 8);
-        if (dump) b.addView(Ui.action(a, 0, Tx.s(R.string.common_prepare_shaders), Ui.Kind.TONAL, v -> a.prepareShaders(g)), Ui.weight());
+        if (dump && !ShaderLibs.noShaderStep(g.titleId)) b.addView(Ui.action(a, 0, Tx.s(R.string.common_prepare_shaders), Ui.Kind.TONAL, v -> a.prepareShaders(g)), Ui.weight());
         LinearLayout.LayoutParams lp = Ui.weight();
         if (b.getChildCount() > 0) lp.setMarginStart(Ui.dp(a, 8));
         b.addView(Ui.action(a, 0, Tx.s(R.string.game_import_a_library), dump ? Ui.Kind.QUIET : Ui.Kind.TONAL, v -> PackUi.importLibraryPick(a, g, again)), lp);

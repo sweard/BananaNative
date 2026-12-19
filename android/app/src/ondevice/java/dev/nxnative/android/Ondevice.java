@@ -1066,7 +1066,7 @@ final class Ondevice {
                 File pd = f.packDir;
                 String lp = PackCheck.shaders(pd, r.titleId);
                 String env = Prefs.layerEnv(a, r.titleId);
-                boolean code = f.build != null || again && !Boolean.TRUE.equals(f.code), shaders = lp != null;
+                boolean code = f.build != null || again && !Boolean.TRUE.equals(f.code), shaders = lp != null && !ShaderLibs.noShaderStep(r.titleId);   // (a game with no NVN shaders needs no library)
                 // Shaders are the player's choice whenever the game plays without them (ShaderState.need): the layer builds them all as it runs (Pack.shadersOnDemand), or
                 // the host plays an older library of the pack meanwhile (the layer filling what it lacks when it covers the game). A code update keeps that library: the
                 // shaders depend on the profile's shader inputs, not on the code. Only a pack nothing can play needs the shaders
@@ -1106,7 +1106,7 @@ final class Ondevice {
             // what it makes, how long, and the space it needs, plainly; where the files go is in Details
             String head = (r.version == 0 ? Tx.s(R.string.prepare_base_game) : "Update " + r.version) + (r.untested ? Tx.s(R.string.prepare_untested_version_try_anyway) : "") + ", " + r.dlc + " DLC.\n\n";
             String space = Tx.s(R.string.prepare_n_nneeds_about_1_5) + String.format(Locale.getDefault(), "%.1f", r.free / 1073741824.0) + Tx.s(R.string.prepare_gb_free_now);
-            String text = covered ? head + PrepareText.codeOnlyText(ShaderLibs.minutesText(prof.shaderTotal)) + space
+            String text = covered || ShaderLibs.noShaderStep(r.titleId) ? head + PrepareText.codeOnlyText(ShaderLibs.minutesText(prof.shaderTotal), !ShaderLibs.noShaderStep(r.titleId)) + space
                     : String.format(Locale.getDefault(), "%s, %d DLC.\n\nThe app makes the game's pack from your dump: rewrites the game's code (a few minutes) and translates %,d shaders (%s in the background, best on the charger). You can pause any time.\n\nNeeds about 1.5 GB of free space (%.1f GB free now).",
                     (r.version == 0 ? Tx.s(R.string.prepare_base_game) : "Update " + r.version) + (r.untested ? Tx.s(R.string.prepare_untested_version_try_anyway) : ""), r.dlc, prof.shaderTotal,
                     ShaderLibs.jobMinutesText(prof.shaderTotal), r.free / 1073741824.0);
@@ -1137,7 +1137,7 @@ final class Ondevice {
             LinearLayout box = new LinearLayout(a);
             box.setOrientation(LinearLayout.VERTICAL);
             Ui.add(box, Ui.body(a, text), 0);
-            Ui.Setting all = alsoShaders(covered, false);
+            Ui.Setting all = alsoShaders(covered && !ShaderLibs.noShaderStep(r.titleId), false);   // no box for a game with no NVN shaders (nothing to build)
             if (all != null) Ui.add(box, all.view, 8);
             Ui.add(box, Ui.details(a, where), 8);
             Ui.add(box, Ui.small(a, Tx.s(R.string.prepare_have_a_pack_made_elsewhere)), 16);

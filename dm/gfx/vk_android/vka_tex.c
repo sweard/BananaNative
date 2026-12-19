@@ -743,6 +743,12 @@ static vka_img *img_create_(const tex_t *t, const vka_fmt *f, uint32_t base, int
     VkImageCreateInfo ci = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .pNext = nfl ? &fli : NULL, .flags = fl, .imageType = it, .format = f->vk, .extent = {im->w, im->h, im->depth}, .mipLevels = im->levels,
         .arrayLayers = im->layers, .samples = (VkSampleCountFlagBits)im->samples, .tiling = VK_IMAGE_TILING_OPTIMAL, .usage = u, .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED};
     if (!res && img_linear_zero(im, ci, fls, (uint32_t)nfl)) return im;
+    // Some Turnip builds choose compression from the base format alone. An RGB9E5 view cannot
+    // decode UBWC blocks written through R32_UINT. Keep the view list in the creation chain.
+    _Static_assert(VKFL_RGB9E5 == VK_FORMAT_E5B9G9R9_UFLOAT_PACK32 && VKFL_R32_UINT == VK_FORMAT_R32_UINT, "vka_fmtlist.h packed views");
+    VkImageCompressionControlEXT compression = {VK_STRUCTURE_TYPE_IMAGE_COMPRESSION_CONTROL_EXT,
+        .pNext = (void *)ci.pNext, .flags = VK_IMAGE_COMPRESSION_DISABLED_EXT};
+    if (V.image_compression_control && vkfl_rgb9e5_storage(&im->fl, f->vk, u)) ci.pNext = &compression;
     VkResult r = vk.vkCreateImage(V.dev, &ci, NULL, &im->img);
     if (r && res) { VRED_ONCE("sparse residency image of serial %llu: vkCreateImage %d: dense images instead", (unsigned long long)t->serial, r); *why = 2; free(im); return NULL; }
     if (r) { VRED("texture serial %llu %ux%ux%u format %#x (VkFormat %d) levels %u layers %u samples %u: vkCreateImage %d", (unsigned long long)t->serial, im->w, im->h, im->depth, d->format, f->vk, im->levels, im->layers, im->samples, r); free(im); return NULL; }

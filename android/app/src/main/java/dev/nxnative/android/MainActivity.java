@@ -2440,7 +2440,7 @@ public final class MainActivity extends Activity {
         if (packDir.equals(pendingPackPick)) Folders.pickedPack(this, id, packDir.getPath());   // a pack folder the user picked is remembered for this game's next pick and updates
         String note = "";
         String lp = Pack.libraryProblem(packDir, id);
-        if (lp != null) note += Pack.shadersOnDemand(packDir, id, Prefs.layerEnv(this, id)) ? " " + ShaderState.onDemandNote(Pack.isDump(game)) : " " + lp;
+        if (lp != null) note += Pack.shadersOnDemand(packDir, id, Prefs.layerEnv(this, id)) ? " " + ShaderState.onDemandNote(Pack.isDump(game), !ShaderLibs.noShaderStep(id)) : " " + lp;
         String name;
         try { name = Pack.read(packDir).name; } catch (IOException e) { name = id; }
         Toast.makeText(this, Tx.s(R.string.home_added_name, name.isEmpty() ? id : name) + note, Toast.LENGTH_LONG).show();
@@ -2580,7 +2580,7 @@ public final class MainActivity extends Activity {
         if (lp != null && Pack.shadersOnDemand(new File(g.packDir), g.titleId, Prefs.layerEnv(this, g.titleId))) {   // no library to play on, the shader layer builds what the game asks for as it runs: no question
             if (!Prefs.layerExplained(this, g.titleId)) {   // the first start of this game on demand: once, what to expect (Prefs.layerExplained)
                 Prefs.markLayerExplained(this, g.titleId);
-                new PadFocus.Builder(this).setTitle(Tx.s(R.string.home_shaders_build_as_you_play)).setMessage(PrepareText.LAYER_FIRST_RUN())
+                new PadFocus.Builder(this).setTitle(Tx.s(R.string.home_shaders_build_as_you_play)).setMessage(PrepareText.LAYER_FIRST_RUN(!ShaderLibs.noShaderStep(g.titleId)))
                         .setPositiveButton(Tx.s(R.string.common_play), (d, w) -> start(g)).setNegativeButton(Tx.s(R.string.common_cancel), null).show();
                 return;
             }

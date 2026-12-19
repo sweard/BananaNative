@@ -92,7 +92,39 @@ static void cache_slot_reuse(void) {
     munmap(m, 4 * pg);
 }
 
-int main(void) {    crash_install();
+static void range_generations(void) {
+    size_t pg = (size_t)sysconf(_SC_PAGESIZE), len = 128 * pg;
+    uint8_t *m = mmap(NULL, 2 * len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (m == MAP_FAILED) exit(2);
+    nvn_dirty_add_range(m, len);
+    nvn_dirty_add_range(m + len, len);
+    const void *span = nvn_dirty_span(m, len);
+    // Leave a gap so fault_run cannot release both ends in a single protection run.
+    nvn_dirty_protect(m, pg);
+    nvn_dirty_protect(m + len - pg, pg);
+    nvn_dirty_protect(m + len, len);
+    uint64_t stamp = nvn_dirty_now();
+    ((volatile uint8_t *)m)[len] = 1;
+    size_t lo, hi;
+    EXPECT("other range leaves span clean", 0, nvn_dirty_since_span(span, m, len, stamp));
+    EXPECT("other range leaves bounds clean", 0, nvn_dirty_bounds_since(span, m, len, stamp, &lo, &hi));
+    ((volatile uint8_t *)m)[len - 1] = 2;
+    EXPECT("last page is dirty", 1, nvn_dirty_since_span(span, m, len, stamp));
+    EXPECT("first page is still clean", 0, nvn_dirty_since_span(span, m, pg, stamp));
+    EXPECT("last page in bounds", 1, nvn_dirty_bounds_since(span, m, len, stamp, &lo, &hi));
+    EXPECT("end of range", len, hi);
+    stamp = nvn_dirty_now();
+    nvn_dirty_remove_range(m);
+    nvn_dirty_add_range(m, len);
+    EXPECT("registration after stamp", 1, nvn_dirty_since_span(span, m, len, stamp));
+    nvn_dirty_remove_range(m);
+    nvn_dirty_remove_range(m + len);
+    munmap(m, 2 * len);
+}
+
+int main(void) {
+    crash_install();
+    range_generations();
 
     for (int i = 0; i < 65; i++) {
         void *p = page_map();

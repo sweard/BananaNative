@@ -12,6 +12,9 @@
 #ifndef VKA_PSOGATE_H
 #define VKA_PSOGATE_H
 #include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
 
 enum { VKPG_CAP = 4,                // DM_VK_PSO_SLOTS default: compiles at once at most (vkpg_cap_default: 1 on Turnip)
        VKPG_CAP_MAX = 8,            // ... and the most it may ask for
@@ -123,5 +126,118 @@ static inline uint64_t vkpg_save_wait_ns(uint64_t now_ns, uint64_t last_ns, int 
     if (s < 1) s = 1;
     uint64_t period = (uint64_t)s * 1000000000ull;
     return now_ns >= last_ns && now_ns - last_ns < period ? period - (now_ns - last_ns) : 0;
+}
+
+// The pipeline cache blob last read or written (its size, this device's vendorID, deviceID and pipelineCacheUUID from VkPhysicalDeviceProperties, and a 64-bit hash of
+// the whole VK_SUCCESS blob), so a save whose blob matches it (a fingerprint match, not a byte comparison) is skipped. Size + UUID alone was not enough: a driver can replace entries at equal length, and the UUID names compatibility,
+// not content
+typedef struct {
+    size_t size;
+    uint32_t vendor, device;
+    uint8_t uuid[16];
+    uint64_t hash;
+    int valid;
+} vkpg_pcache_stamp;
+
+// A 64-bit hash of len bytes for the skip above: XXH64 (seed 0), written here from its published specification (nothing vendored; the unit test checks it against
+// the reference values). A non-cryptographic fingerprint: equal hashes are a fingerprint match, not proof of equal bytes, and the unit test checks the mutations it
+// tries (single bits, words next to special values) change it, not that no change can collide. The word-wise FNV and the multiply-fold hash used before both had inputs that cancelled a change (a word XORed with the state
+// difference; a multiply factor of 0 or all ones). Not cryptographic: the blobs are the driver's own
+static inline uint64_t vkpg_rd64_(const uint8_t *p) {
+    return (uint64_t)p[0] | (uint64_t)p[1] << 8 | (uint64_t)p[2] << 16 | (uint64_t)p[3] << 24 | (uint64_t)p[4] << 32 | (uint64_t)p[5] << 40 | (uint64_t)p[6] << 48 | (uint64_t)p[7] << 56;
+}
+#define VKPG_XP1 0x9E3779B185EBCA87ull
+#define VKPG_XP2 0xC2B2AE3D27D4EB4Full
+#define VKPG_XP3 0x165667B19E3779F9ull
+#define VKPG_XP4 0x85EBCA77C2B2AE63ull
+#define VKPG_XP5 0x27D4EB2F165667C5ull
+static inline uint64_t vkpg_rotl64_(uint64_t x, int r) { return (x << r) | (x >> (64 - r)); }
+static inline uint64_t vkpg_xround_(uint64_t acc, uint64_t in) { acc += in * VKPG_XP2; acc = vkpg_rotl64_(acc, 31); return acc * VKPG_XP1; }
+static inline uint64_t vkpg_xmerge_(uint64_t acc, uint64_t v) { acc ^= vkpg_xround_(0, v); return acc * VKPG_XP1 + VKPG_XP4; }
+static inline uint64_t vkpg_hash64(const void *data, size_t len) {
+    const uint8_t *p = (const uint8_t *)data;
+    size_t left = len;   // (a count, not an end pointer: p is never moved past the input)
+    uint64_t h;
+    if (left >= 32) {
+        uint64_t v1 = VKPG_XP1 + VKPG_XP2, v2 = VKPG_XP2, v3 = 0, v4 = 0 - VKPG_XP1;
+        do {
+            v1 = vkpg_xround_(v1, vkpg_rd64_(p)); v2 = vkpg_xround_(v2, vkpg_rd64_(p + 8));
+            v3 = vkpg_xround_(v3, vkpg_rd64_(p + 16)); v4 = vkpg_xround_(v4, vkpg_rd64_(p + 24));
+            p += 32; left -= 32;
+        } while (left >= 32);
+        h = vkpg_rotl64_(v1, 1) + vkpg_rotl64_(v2, 7) + vkpg_rotl64_(v3, 12) + vkpg_rotl64_(v4, 18);
+        h = vkpg_xmerge_(h, v1); h = vkpg_xmerge_(h, v2); h = vkpg_xmerge_(h, v3); h = vkpg_xmerge_(h, v4);
+    } else h = VKPG_XP5;
+    h += (uint64_t)len;
+    for (; left >= 8; p += 8, left -= 8) { h ^= vkpg_xround_(0, vkpg_rd64_(p)); h = vkpg_rotl64_(h, 27) * VKPG_XP1 + VKPG_XP4; }
+    if (left >= 4) {
+        uint64_t w = (uint64_t)p[0] | (uint64_t)p[1] << 8 | (uint64_t)p[2] << 16 | (uint64_t)p[3] << 24;
+        h ^= w * VKPG_XP1; h = vkpg_rotl64_(h, 23) * VKPG_XP2 + VKPG_XP3; p += 4; left -= 4;
+    }
+    for (; left > 0; p++, left--) { h ^= (uint64_t)*p * VKPG_XP5; h = vkpg_rotl64_(h, 11) * VKPG_XP1; }
+    h ^= h >> 33; h *= VKPG_XP2; h ^= h >> 29; h *= VKPG_XP3; h ^= h >> 32;
+    return h;
+}
+
+static inline uint32_t vkpg_rd32_(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+// The pipeline cache header (VkPipelineCacheHeaderVersionOne: headerSize 32, version VK_PIPELINE_CACHE_HEADER_VERSION_ONE, vendorID, deviceID, pipelineCacheUUID; read
+// little-endian) of the device given: 1 when data is such a cache
+static inline int vkpg_pcache_header_ok(const void *data, size_t n, uint32_t vendor, uint32_t device, const uint8_t uuid[16]) {
+    if (!data || n < 32 || !uuid) return 0;
+    const uint8_t *p = (const uint8_t *)data;
+    uint32_t hl = vkpg_rd32_(p), ver = vkpg_rd32_(p + 4), ven = vkpg_rd32_(p + 8), dev = vkpg_rd32_(p + 12);
+    return hl == 32 && ver == 1 && ven == vendor && dev == device && !memcmp(p + 16, uuid, 16);
+}
+
+static inline int vkpg_pcache_unchanged(const vkpg_pcache_stamp *last, size_t cur_size, uint32_t vendor, uint32_t device, const uint8_t cur_uuid[16], uint64_t cur_hash) {
+    if (!last || !last->valid || !cur_size || !cur_uuid) return 0;
+    return last->size == cur_size && last->hash == cur_hash && last->vendor == vendor && last->device == device && memcmp(last->uuid, cur_uuid, 16) == 0;
+}
+
+static inline void vkpg_pcache_mark(vkpg_pcache_stamp *last, size_t size, uint32_t vendor, uint32_t device, const uint8_t uuid[16], uint64_t hash) {
+    if (!last || !uuid) return;
+    last->size = size;
+    last->vendor = vendor; last->device = device;
+    memcpy(last->uuid, uuid, 16);
+    last->hash = hash;
+    last->valid = size > 0;
+}
+
+// The cache file's stamp <file>.lib (vka_pckeep.h) as last known on disk: its hash (valid 0: none, or not known). A save whose blob is skipped as unchanged still learns
+// shader keys (vka_shader_made), and a file read without its stamp, or with a stale one, needs it written: the stamp is kept apart from the blob, and written whenever
+// its text differs from the one on disk
+typedef struct { uint64_t hash; int valid; } vkpg_lib_stamp;
+
+static inline void vkpg_lib_known(vkpg_lib_stamp *s, const void *txt, size_t len) {   // the stamp read at load (txt NULL: none on disk)
+    if (!s) return;
+    s->valid = txt != NULL; s->hash = txt ? vkpg_hash64(txt, len) : 0;
+}
+
+// Forward declaration: the atomic writer below
+static inline int vkpg_write_atomic(const char *path, const char *tmp, const void *data, size_t len);
+
+// The stamp text txt (len bytes) to path through tmp unless it is the one already there: 1 written, 0 already there, -1 not written (its removal attempted: a run that cannot
+// trust its stamp starts empty, as before). txt NULL (no library known, or the text could not be made) is not written: path is removed, as the save before did
+static inline int vkpg_lib_sync(vkpg_lib_stamp *s, const char *path, const char *tmp, const void *txt, size_t len) {
+    if (!s || !path || !tmp) return -1;
+    if (!txt) { unlink(path); s->valid = 0; s->hash = 0; return -1; }
+    uint64_t h = vkpg_hash64(txt, len);
+    if (s->valid && s->hash == h) return 0;
+    if (vkpg_write_atomic(path, tmp, txt, len)) { s->valid = 1; s->hash = h; return 1; }
+    unlink(path); s->valid = 0; s->hash = 0;
+    return -1;
+}
+
+// Replace path with len bytes through tmp and rename (1 on success; tmp removed on failure, the file path held before kept). An atomic replacement, not a durable one
+// (no fsync); data NULL is refused, as the writer before did
+static inline int vkpg_write_atomic(const char *path, const char *tmp, const void *data, size_t len) {
+    FILE *f = (path && tmp && data) ? fopen(tmp, "wb") : NULL;
+    if (f) {
+        int ok = len == 0 || fwrite(data, 1, len, f) == len;
+        if (fclose(f)) ok = 0;
+        if (ok && !rename(tmp, path)) return 1;
+    }
+    if (tmp) unlink(tmp);
+    return 0;
 }
 #endif

@@ -138,6 +138,16 @@ final class ShaderLibs {
     }
 
     /**
+     * Whether Prepare has no shaders step for the game (Profile.noShaderStep, build.gradle noShaderStepOf): its profile says it has no NVN shaders, its shader map has no
+     * rows and it names no shader_groups, so there is nothing to split or translate and the pack has no shader library (pack_android.py packs such a game without one).
+     * The launcher then offers no shader build (Prepare's "Also build all shaders now", Build all, Prepare shaders, the update card) and every job of it is code only (Job)
+     */
+    static boolean noShaderStep(String titleId) {
+        Profile p = titleId == null ? null : Profile.of(titleId);
+        return p != null && p.noShaderStep;
+    }
+
+    /**
      * The older library whose missing update is optional, null when it is not (the update is then as it was: the card with its button, or the automatic delta update): the
      * library the host plays (the newest of this APK's own ABI, {@link #playable}, never an older ABI that vka_abi_compat.h follows) made from the profile's own inputs
      * (inputs: Profile.shaderInputs; other tables change what a key's entry holds, which the layer cannot see), and a layer that covers what it lacks ({@link #layerCovers}).

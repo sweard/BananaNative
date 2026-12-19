@@ -167,6 +167,9 @@ HLE_FORCE("_ZN2nn2oe21TryPopLaunchParameterEPmPvm", "launch parameter: what the 
     LOG("oe::TryPopLaunchParameter: %zu bytes from the profile (%s)", len, DM_GAME_LAUNCH_PARAM);
     return 1;
 }
+// The SDK otherwise queries the application proxy, which the host does not open. No TensorRT runtime is provided.
+HLE_FORCE("_ZN2nn2oe19IsTensorRtSupportedEv", "TensorRT unavailable on the host", unsigned, h_oe_TensorRt, void) { return 0; }
+
 // Tears of the Kingdom (SDK 20.5.22): the index of the program that launched this one in a multi-program application. The SDK asks the applet proxy, which the host never opens
 // (null read in applet::GetPreviousProgramIndex right after the window setup); DM_PREV_PROGRAM, the program that started this one with oe::ExecuteProgram, else -1, launched from HOME
 HLE_FORCE("_ZN2nn2oe23GetPreviousProgramIndexEv", "previous program index: the program that started this one (DM_PREV_PROGRAM), else launched from HOME, -1", int, h_oe_PrevProgram, void) {

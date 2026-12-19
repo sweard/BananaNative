@@ -71,7 +71,7 @@ endforeach()
 # The host: every C file of dm/host but the Apple-only ones (the same wildcard as the Makefile, so a new hle_*.c needs no change here)
 file(GLOB HOST_C CONFIGURE_DEPENDS ${HOST}/*.c)
 list(REMOVE_ITEM HOST_C ${HOST}/hle_movie_avc.c)   # VideoToolbox: dm/host/plat/movie_avc_android.c stands in
-list(APPEND HOST_C ${HOST}/plat/plat_android.c ${HOST}/plat/movie_avc_android.c ${HOST}/plat/front_android.c)
+list(APPEND HOST_C ${HOST}/plat/plat_android.c ${HOST}/plat/movie_avc_android.c ${HOST}/plat/movie_vpx_android.c ${HOST}/plat/front_android.c)
 # The in-host online services (dm/host/online, hle_online.c): inert unless DM_ONLINE_HOSTS is set
 file(GLOB ONLINE_C CONFIGURE_DEPENDS ${HOST}/online/*.c)
 list(APPEND HOST_C ${ONLINE_C})

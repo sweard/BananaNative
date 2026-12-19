@@ -191,7 +191,44 @@ static int test_notify_worker_lifecycle(void) {
     if (bad) puts("FAIL AudioOut release worker lifetime");
     return bad;
 }
+// Two 320-frame buffers on a device requesting 240 frames. Give the producer
+// one callback to refill a returned descriptor, overwriting its storage immediately.
+static int test_short_tail(void) {
+    enum { BLOCK = 320, BURST = 240 };
+    int16_t pcm[2][BLOCK * 2], out[BURST * 2];
+    gbuf b[2];
+    aout a = {.ch = 2, .guest_out = 1};
+    atomic_init(&a.state, STATE_STARTED); atomic_init(&a.vol, 0x3f800000u);
+    for (int i = 0; i < 2; i++) {
+        for (int j = 0; j < BLOCK * 2; j++) pcm[i][j] = i * BLOCK * 2 + j;
+        b[i] = (gbuf){pcm[i], sizeof pcm[i], sizeof pcm[i]};
+        a.q[i] = b + i;
+    }
+    atomic_store(&a.q_tail, 2);
+    for (int burst = 0; burst < 4; burst++) {
+        pull_device(&a, (uint8_t *)out, sizeof out);
+        for (int j = 0; j < BURST * 2; j++)
+            if (out[j] != burst * BURST * 2 + j) return 1;
+        if (atomic_load(&a.q_played) != (burst + 1) * BURST / BLOCK) return 1;
+        if (!burst) {
+            if (atomic_load(&a.rel_tail) != 1 || a.rel[0] != b) return 1;
+            atomic_store(&a.rel_head, 1);
+            for (int j = 0; j < BLOCK * 2; j++) pcm[0][j] = 4 * BLOCK + j;
+        }
+        if (burst == 1) { a.q[2] = b; atomic_store(&a.q_tail, 3); }
+    }
+    if (atomic_load(&a.under_n) || a.staged_size || atomic_load(&a.rel_tail) != 3) return 1;
+    // A flush must also clear a tail when the last descriptor is already released.
+    a.q[3] = b; atomic_store(&a.q_tail, 4);
+    pull_device(&a, (uint8_t *)out, sizeof out);
+    pthread_mutex_init(&a.m, NULL);
+    int ok = au_release_pending(&a) && !a.staged_size && atomic_load(&a.q_played) == 4 && atomic_load(&a.rel_tail) == 4;
+    pthread_mutex_destroy(&a.m);
+    return !ok;
+}
+
 int main(void) {
+    if (test_short_tail()) { puts("FAIL short guest PCM tail"); return 1; }
     if (test_master_volume() || test_surround_output() || test_output_lifetime() || test_inflight_limit() || test_notify_worker_lifecycle()) return 1;
     char out[64], ev[64]; uint8_t prm[16]; gbuf b[3]; static int16_t pcm[3][4800 * 2];
     h_au_InitParam(prm);

@@ -1748,6 +1748,39 @@ __attribute__((noinline)) static void rec_grow(rec_blk *b, size_t m) {
 // Room for m more bytes at the block's end: rec_room takes them, rec_free_room leaves them free
 static inline __attribute__((always_inline)) uint8_t *rec_free_room(rec_blk *b, size_t m) { if (b->n + m > b->cap) rec_grow(b, m); return b->buf + b->n; }
 static inline __attribute__((always_inline)) uint8_t *rec_room(rec_blk *b, size_t m) { uint8_t *p = rec_free_room(b, m); b->n += m; return p; }
+#include "nvn_accel.h"
+// The Vulkan replay does not yet execute ray queries. Preserve the descriptor data in guest storage
+// and report its packed size in GPU order. Never enqueue the application's short-lived CPU pointers.
+static void as_write(rec_blk *b, uint64_t dst, const void *data, uint64_t bytes) {
+    const uint8_t *src = data;
+    while (bytes) {
+        uint64_t n = bytes > 16384 ? 16384 : bytes;
+        uint8_t *p = rec_room(b, 24 + n);
+        put_hdr(p, OP_UPDATE_UB, (uint32_t)(24 + n));
+        memcpy(p + 8, &dst, 8); memcpy(p + 16, &n, 8); memcpy(p + 24, src, n);
+        dst += n; src += n; bytes -= n;
+    }
+}
+static void as_submit(rec_blk *b, const void *record) {
+    p_as_build op; memcpy(&op, record, sizeof op);
+    for (uint64_t i = 0; i < op.count; i++) {
+        const nvn_as_build *a = &op.builds[i];
+        uint64_t bytes = nvn_as_storage(a->count);
+        if (!a->destination || bytes > a->destination_size || (a->count && !a->geometries)) {
+            LOG("[RED] invalid acceleration structure destination or geometry array"); continue;
+        }
+        nvn_as_build header = {.flags = a->flags, .operation = a->operation, .count = a->count, .destination_size = bytes};
+        as_write(b, a->destination, &header, sizeof header);
+        as_write(b, a->destination + sizeof header, a->geometries, a->count * sizeof(nvn_as_geometry));
+        for (uint64_t j = 0; j < op.post_count; j++) {
+            const nvn_as_post *post = &op.post[j];
+            if (post->type || !post->address || i > (UINT64_MAX - post->address) / 8) {
+                LOG("[RED] unsupported acceleration structure postbuild report %u", post->type); continue;
+            }
+            as_write(b, post->address + 8 * i, &bytes, sizeof bytes);
+        }
+    }
+}
 // A recording's records in order, appended to b and ending in OP_END: compact records expanded (rec_expand), the called lists' pieces already in the list (CallCommands).
 // The one place a control list becomes the canonical stream the replay, the capture and the replay walkers read (nvnQueueSubmitCommands). A piece runs what its command memory
 // holds at submit: the records that fit in it (nvn_piece_record).
@@ -1760,10 +1793,11 @@ static void rec_linear(rec_blk *b, uint64_t handle) {
         const uint8_t *p = ctl_addr(v), *pe = p + ctl_chunk_bytes(v), *run = p;   // [run, p): records not copied yet
         for (;;) {
             int ok = nvn_piece_record((const void *)(uintptr_t)handle, v, p, pe, &h);
-            if (ok && !rec_compact(h.op)) { p += h.size; continue; }
+            if (ok && !rec_compact(h.op) && h.op != OP_AS_BUILD) { p += h.size; continue; }
             if (p > run) memcpy(rec_room(b, (size_t)(p - run)), run, (size_t)(p - run));
             if (!ok) break;
-            b->n += rec_expand(p, rec_free_room(b, REC_EXPAND_MAX));
+            if (h.op == OP_AS_BUILD) as_submit(b, p + 8);
+            else b->n += rec_expand(p, rec_free_room(b, REC_EXPAND_MAX));
             p += h.size; run = p;
         }
     }
@@ -3874,18 +3908,20 @@ NVN(nvnDeviceGetTexelFetchHandle, NVNtextureHandle, const NVNdevice *d, int tex)
 NVN(nvnDeviceGetTimestampInNanoseconds, uint64_t, const NVNdevice *d, const NVNcounterData *c) { (void)d; return nvn_timestamp_to_ns(c->timestamp); }
 // Current GPU time (ns): the same clock as the counter timestamps -- the guest clock (guest_ns, nvn_mtl.m gpu_ticks)
 NVN(nvnDeviceGetCurrentTimestampInNanoseconds, uint64_t, const NVNdevice *d) { (void)d; return guest_ns(); }
-// Ray tracing (NVN2): the memory an acceleration structure needs, and the scratch memory to build and to update it, written to three 64-bit outputs (Nintendo Switch 2 Welcome Tour's
-// nn::gfx wrapper, main+0x6130cc in v262144, passes its result struct at +0, +8 and +0x10 and does not clear it first). Unhooked, the call was a red stub that wrote nothing, and the game
-// sized its ray tracing heap from what was on the stack: a 4 GiB + 4 KiB pool at boot (0x100001000, round_up(0xffffffff) + a page), which took the application pool past 9 GB
-// with its first textures (MapPhysicalMemory refused, abort at CoreSystem::Allocate's null check). The replay has no ray tracing (its programs are not translated and nothing builds
-// or traces a structure), so each size is a small aligned 256 bytes, never 0, for an allocator that checks it
-NVN_NOPROTO(nvnDeviceCalculateAccelerationStructureMemoryRequirements, void, const NVNdevice *d, const void *info, uint64_t *size, uint64_t *build_scratch, uint64_t *update_scratch) {
-    (void)d; (void)info;
-    if (size) *size = 256;
+// NVN2 reports storage, build scratch and update scratch in bytes. Descriptor packing needs one
+// aligned staging block. With no hardware traversal backend the compact and original layouts coincide.
+NVN_NOPROTO(nvnDeviceCalculateAccelerationStructureMemoryRequirements, void, const NVNdevice *d, const nvn_as_build *info, uint64_t *size, uint64_t *build_scratch, uint64_t *update_scratch) {
+    (void)d;
+    if (size) *size = nvn_as_storage(info ? info->count : 0);
     if (build_scratch) *build_scratch = 256;
     if (update_scratch) *update_scratch = 256;
-    ONCE_LOG("nvnDeviceCalculateAccelerationStructureMemoryRequirements: 256 bytes each (no ray tracing on the host)");
+    ONCE_LOG("NVN2 acceleration structures: descriptor storage only, ray traversal unavailable");
 }
+NVN_NOPROTO(nvnCommandBufferBuildAccelerationStructures, void, NVNcommandBuffer *c, uint64_t count, const nvn_as_build *builds, uint64_t npost, const nvn_as_post *post) {
+    if ((count && !builds) || (npost && !post)) { LOG("[RED] missing acceleration structure descriptors"); return; }
+    *REC(c, OP_AS_BUILD, p_as_build) = (p_as_build){count, builds, npost, post};
+}
+NVN_NOPROTO(nvnDeviceRegisterFastClearStencil, NVNboolean, NVNdevice *d, int v) { (void)d; (void)v; return 1; }
 NVN(nvnDeviceRegisterFastClearColor, NVNboolean, NVNdevice *d, const float *c, NVNformat f) { (void)d; (void)c; (void)f; return 1; }
 // Same as the color one: a fast clear value is only a hint to the Tegra hardware (Tears of the Kingdom registers its depth clear at startup)
 NVN(nvnDeviceRegisterFastClearDepth, NVNboolean, NVNdevice *d, float v) { (void)d; (void)v; return 1; }

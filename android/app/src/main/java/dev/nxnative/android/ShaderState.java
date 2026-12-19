@@ -68,10 +68,14 @@ final class ShaderState {
                         : Words.s("prepare_this_game_s_file_is", "This game's file is not one the phone can prepare, so the whole set comes from a computer: build it there (scripts/pack_android.py) and add it with Import a library."));
     }
 
-    /** One sentence after a pack was imported, picked or added that has no shaders for this app version and plays on the layer (PackUi, Folders, MainActivity) */
-    static String onDemandNote(boolean dump) {
-        return Words.s("prepare_it_has_no_shaders_for", "It has no shaders for this app version: the game plays and builds them as you play. ")
-                + (dump ? Words.s("prepare_build_all_on_the_game", "Build all on the game's page makes the whole set now.") : Words.s("prepare_import_a_library_on_the", "Import a library on the game's page takes a library built on a computer."));
+    /**
+     * One sentence after a pack was imported, picked or added that has no shaders for this app version and plays on the layer (PackUi, Folders, MainActivity).
+     * shaderStep: the game has a shader set to build (false for a game with no NVN shaders, ShaderLibs.noShaderStep: no Build all, no library to import)
+     */
+    static String onDemandNote(boolean dump, boolean shaderStep) {
+        String note = Words.s("prepare_it_has_no_shaders_for", "It has no shaders for this app version: the game plays and builds them as you play. ");
+        if (!shaderStep) return note.trim();
+        return note + (dump ? Words.s("prepare_build_all_on_the_game", "Build all on the game's page makes the whole set now.") : Words.s("prepare_import_a_library_on_the", "Import a library on the game's page takes a library built on a computer."));
     }
 
     // ---- Whether shaders are optional (the maintainer's rule: a shader build is always the player's choice, recommended where it helps; it is required only when

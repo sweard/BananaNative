@@ -181,6 +181,7 @@ enum {
     OP_DLSS,   // NVN2's DLSS evaluation (p_dlss; hle_nvn.c "NVN2's DLSS")
     OP_DEPTH_BOUNDS,   // SetDepthBounds (p_depth_bounds; nvn_dbnd.h)
     OP_PATCH_SIZE,   // SetPatchSize (p_patch_size)
+    OP_AS_BUILD,   // expanded into inline buffer updates at submit
     OP_COUNT_
 };
 // Payload (immediately follows op_hdr)

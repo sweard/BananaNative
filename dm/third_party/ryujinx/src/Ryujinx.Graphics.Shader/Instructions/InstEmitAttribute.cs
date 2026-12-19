@@ -36,6 +36,8 @@ namespace Ryujinx.Graphics.Shader.Instructions
 
             Operand primVertex = hasPrimitiveVertex ? context.Copy(GetSrcReg(context, srcB)) : null;
 
+            // Capture the byte address before ALD can overwrite its own address register.
+            Operand address = phys ? context.Copy(GetSrcReg(context, srcA)) : null;
             for (int index = 0; index < alSize + 1; index++)
             {
                 Register rd = new(dest + index, RegisterType.Gpr);
@@ -47,7 +49,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
 
                 if (phys)
                 {
-                    Operand offset = context.ISubtract(GetSrcReg(context, srcA), Const(AttributeConsts.UserAttributeBase));
+                    Operand offset = context.ISubtract(address, Const(AttributeConsts.UserAttributeBase - index * 4));
                     Operand vecIndex = context.ShiftRightU32(offset, Const(4));
                     Operand elemIndex = context.BitwiseAnd(context.ShiftRightU32(offset, Const(2)), Const(3));
 
@@ -116,6 +118,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
 
         internal static void EmitAst(EmitterContext context, int srcA, int data, int imm11, int alSize, bool p, bool phys)
         {
+            Operand address = phys ? context.Copy(GetSrcReg(context, srcA)) : null;
             for (int index = 0; index < alSize + 1; index++)
             {
                 if (data + index > RegisterConsts.RegisterZeroIndex)
@@ -127,7 +130,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
 
                 if (phys)
                 {
-                    Operand offset = context.ISubtract(GetSrcReg(context, srcA), Const(AttributeConsts.UserAttributeBase));
+                    Operand offset = context.ISubtract(address, Const(AttributeConsts.UserAttributeBase - index * 4));
                     Operand vecIndex = context.ShiftRightU32(offset, Const(4));
                     Operand elemIndex = context.BitwiseAnd(context.ShiftRightU32(offset, Const(2)), Const(3));
                     Operand invocationId = AttributeMap.HasInvocationId(context.TranslatorContext.Definitions.Stage, isOutput: true)

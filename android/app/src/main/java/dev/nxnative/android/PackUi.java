@@ -243,7 +243,7 @@ final class PackUi {
             String shaders = lp == null ? Tx.s(R.string.prepare_has_this_apps_library, BuildConfig.NX_DMSH_VK_CHAIN)
                     : Pack.playableLibrary(target, g.titleId) != null || Pack.legacyLibrary(target, g.titleId) != null
                     ? Tx.s(R.string.prepare_its_shaders_are_of_an)
-                    : Pack.shadersOnDemand(target, g.titleId, Prefs.layerEnv(a, g.titleId)) ? ShaderState.onDemandNote(Pack.isDump(new File(g.gameDir)))
+                    : Pack.shadersOnDemand(target, g.titleId, Prefs.layerEnv(a, g.titleId)) ? ShaderState.onDemandNote(Pack.isDump(new File(g.gameDir)), !ShaderLibs.noShaderStep(g.titleId))
                     : lp + " " + Tx.s(R.string.prepare_card_offers_fix);
             Ui.explain(a, Tx.s(R.string.prepare_pack_imported), shaders, "Pack folder: " + target + (old != null ? "\n" + Tx.s(R.string.prepare_old_pack_folder_kept, old.toString()) : ""))
                     .setPositiveButton(android.R.string.ok, null).show();

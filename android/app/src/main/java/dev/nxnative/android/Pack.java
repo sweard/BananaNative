@@ -190,7 +190,7 @@ final class Pack {
      * offers it. The game plays as before until the player asks
      */
     static boolean shaderUpdateAvailable(File dir, String titleId) {
-        return libraryProblem(dir, titleId) != null && playableLibrary(dir, titleId) != null && !deltaAutomatic(dir, titleId);
+        return !ShaderLibs.noShaderStep(titleId) && libraryProblem(dir, titleId) != null && playableLibrary(dir, titleId) != null && !deltaAutomatic(dir, titleId);
     }
 
     /**
@@ -199,7 +199,7 @@ final class Pack {
      */
     static boolean deltaAutomatic(File dir, String titleId) {
         Profile p = Profile.of(titleId);
-        return p != null && ShaderLibs.autoDelta(deltaShaders(dir, titleId), p.shaderTotal, playableLibrary(dir, titleId) != null || legacyLibrary(dir, titleId) != null);
+        return p != null && !p.noShaderStep && ShaderLibs.autoDelta(deltaShaders(dir, titleId), p.shaderTotal, playableLibrary(dir, titleId) != null || legacyLibrary(dir, titleId) != null);
     }
 
     /**

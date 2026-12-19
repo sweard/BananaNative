@@ -76,6 +76,8 @@ typedef struct {
     int64_t patch_off;         // patch area relative to the base; negative = before the base (image too large, see patch_nso.py FAR), and size does not include it
     uint64_t image_size, file_image_len, patch_len;   // only with the patch area before the base: whole image (with bss and key page), length of the image part of the file, patch area length
     uint64_t back_off, back_len;   // a second patch area after the image (patch_nso.py TWO: a text longer than a B reaches), inside size; 0 = none
+    struct { uint64_t off; uint32_t old_word, new_word; } alias_cut[10];
+    unsigned n_alias_cut;
     char build_id[33];         // First 16 bytes of the NSO build ID (hex); empty for older build outputs
     unsigned key_idx[4];       // key page index of each thread slot (K18, KTLS, KTLR, KGATE)
     const Elf64_Dyn *dyn;
@@ -125,6 +127,7 @@ size_t dm_sdk_swkbd_workbuf_offset(void);   // ShowKeyboardArg.workBuf offset de
 #define DM_SDK_OLD(major) ((major) > 0 && (major) <= 10)   // SDK 10 and older: NVN API 53, the shared-font address points at the TTF itself
 int dm_game_imports(const char *prefix);   // main or an NRO imports a symbol whose name starts with prefix (loader.c)
 void *guest_sym(const char *name);
+void *guest_lookup_symbol(const char *name);   // nn::ro global lookup, including forced replacements
 void *guest_next_sym(const void *caller, const char *name);
 void *guest_module_sym(uintptr_t base, const char *name);
 module_t *module_of(const void *p);

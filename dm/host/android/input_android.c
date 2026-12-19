@@ -1,5 +1,5 @@
 // The launcher's input, motion, rumble and lifecycle calls (input_android.h) into the host: gamepads → dm_pad_set_player, the on-screen controls and phone shakes → dm_input_set
-// (the touch gamepad's path, as on iOS), touchscreen fingers → dm_touch_set, the phone's sensors → dm_motion_set_switch, game vibration → the launcher's rumble callback
+// (the touch gamepad's path, as on iOS), touchscreen fingers → dm_touch_set (or dm_mouse_set with DM_TOUCH_MOUSE=1 or the launcher's Touch input Mouse, nxhost_touch_mouse), the phone's sensors → dm_motion_set_switch, game vibration → the launcher's rumble callback
 #include "../hle.h"
 #include "../front.h"
 #include "../hle_haptics.h"
@@ -71,7 +71,7 @@ static void publish_touch_pad(void) {   // under g_mu
 static void publish_fingers(void) {   // under g_mu
     _Static_assert(sizeof(nxin_finger) == sizeof(dm_touch), "finger layout");
     dm_touch t[16]; int n = nxin_touch_fingers(&g_touch, (nxin_finger *)t, 16);
-    dm_touch_set(t, n);
+    if (g_touch.mouse) dm_mouse_set(t, n); else dm_touch_set(t, n);   // the touch screen as a mouse (DM_TOUCH_MOUSE=1): the emulated mouse's fingers
 }
 static nxin_map g_map; static int g_map_on = -1;   // DM_PAD_MAP (the launcher's Button mapping), read once
 static const nxin_map *pad_map(void) {   // under g_mu
@@ -249,9 +249,13 @@ bool nxhost_input_axes(int device, const int *axes, const float *values, int n) 
 bool nxhost_input_axis(int device, int axis, float value) { return nxhost_input_axes(device, &axis, &value, 1); }
 void nxhost_input_deadzone(float dz) { pthread_mutex_lock(&g_mu); g_dz = dz < 0 ? 0 : dz > 0.9f ? 0.9f : dz; pthread_mutex_unlock(&g_mu); }
 
+static void touch_release_all(void);
 void nxhost_input_touch(int action, int id, float x, float y) {
     pthread_mutex_lock(&g_mu); touch_once();
     if (g_held) { pthread_mutex_unlock(&g_mu); return; }
+    // DM_TOUCH_MOUSE=1, once the game has set up its pointer (dm_mouse_active, hle_hid.c): the fingers held so far are let go where they went, then every touch drives the mouse
+    int mouse = dm_mouse_active();
+    if (mouse != g_touch.mouse) { touch_release_all(); g_touch.mouse = mouse; LOG("input: the touch screen %s", mouse ? "drives the emulated mouse (the on-screen controls are not hit)" : "is the touch screen again"); }
     int r = nxin_touch_event(&g_touch, action, id, x, y);
     if (r & 1) publish_touch_pad();
     if (r & 2) publish_fingers();
@@ -272,6 +276,15 @@ void nxhost_touch_controls_enable(bool on) {
     if (g_touch.enabled != on) { touch_release_all(); g_touch.enabled = on; }
     pthread_mutex_unlock(&g_mu);
 }
+// The launcher's Touch input (Mouse or not): fingers held on the mouse are let go to it first, while it still answers; the next touch then goes where dm_mouse_active says
+void nxhost_touch_mouse(bool on) {
+    pthread_mutex_lock(&g_mu); touch_once();
+    if (g_touch.mouse && !on) touch_release_all();
+    pthread_mutex_unlock(&g_mu);
+    dm_mouse_mode(on);
+}
+// The launcher's Mouse settings (Mouse position, Drag and drop action, Drag and drop window): straight to the emulated mouse
+void nxhost_touch_mouse_config(int keep, int hold, int window_ms) { dm_mouse_config(keep, hold, window_ms); }
 int nxhost_touch_controls_set(const nxhost_touch_control *c, int n) {
     pthread_mutex_lock(&g_mu); touch_once();
     int kept = 0, r = nxin_touch_set_layout(&g_touch, c, n, &kept);

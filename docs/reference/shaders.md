@@ -2,6 +2,13 @@
 
 ## Containers by engine
 
+### Missing pixel coverage and unsupported Ampere attribute and reduction instructions
+
+- **Symptom:** A covered pixel is discarded, or translation stops at Ampere opcode 0x920 or a SURED form.
+- **Cause:** PIXLD.COVMASK left its destination unset. AL2P lacked a decoder entry. SURED matched a single order and eviction encoding.
+- **Fix:** Read word zero of the fragment input SampleMask. Add the attribute byte offset to the source register for AL2P. Decode the three-bit reduction operation independently of the order and eviction fields while checking reserved fields and operand sizes.
+- **Found on:** [Battle for Neighborville](https://github.com/seedds/nxnative/commit/9085e4116), [Metroid Prime 4](https://github.com/seedds/nxnative/commit/e86111427) and [Pokémon Scarlet](https://github.com/seedds/nxnative/commit/71f334fd5).
+
 ### Super Evil Megacorp PAK2 shader resources
 
 - **Symptom:** the intro and HUD draw. The 3D scene is black, and the host reports `shader … is not in the shader map` when it starts drawing the world. The split finds only shaders in `main`.
@@ -16,6 +23,13 @@
 - **Cause:** Both formats begin with PAK2.
 - **Fix:** Match the version and the reserved upper word of the entry count before entering the Super Evil Megacorp reader.
 - **Found on:** [nxnative regression](https://github.com/seedds/nxnative/commit/e44161e5c).
+
+### Loose Unity assets skipped before the second pass
+
+- **Symptom:** The split reports `NameError: name 'args' is not defined` for serialized files such as `Data/resources.assets` and omits their shaders.
+- **Cause:** When a stripped asset needs a type tree from a bundle, `scan_whole_data` catches `unityfs.NoTree` but refers to the caller's job variable. The outer scanner classifies the resulting exception as an unreadable file.
+- **Fix:** Pass the original scan job to the deferred reader so the second pass can read it with the collected trees. The loose asset test in `test_unity_compute.py` exercises both passes.
+- **Found on:** [Overcooked! 2 - Nintendo Switch 2 Edition](../../dm/games/04006FD0080B2001/README.md).
 
 ### UnityFS bundles with a short prefix
 
@@ -678,6 +692,13 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Fix:** none needed in the split. `dm/gfx/tools/runtime_shaders.py` (its search for saved shaders ported from switch2mac's `find_runtime_shaders.py`) runs the split's readers over a game's NVN2 resource files and `main` and reports every NVN2 control section no reader pairs with a code area, the stage the split gives each program against the control section's stage byte (+0x56), and with `--switch2mac` / `--map` / `--dump` how many of switch2mac's keys, a map's keys or saved shaders the files hold. For a shader in no file, the Mac host's `DM_NVN_SHDUMP=<dir>` saves it (`<key>.ctl` with the whole 0xd8-byte NVN2 section, `<key>.code`), and the split takes such a folder from `<version dir>/nvn_shdump` or `DM_NVN_SHDUMP_DIR` (`nvn_dumps`; a section of only 0x48 bytes, from an older host, or bytes that do not hash to the file name are left out with a red line).
 - **Found on:** [Mario Kart World](../../dm/games/0400C3F00006E000/README.md) 1.8.0: 11,604 NVN2 shaders in 103 files and `main`, every NVN2 control section paired, all in the 1.8.0 map; 300 of switch2mac's 321 keys are among them (the other 21 are `Shader/Drive` shaders 1.8.0 changed).
 
+### Flat pixel inputs at unwritten mesh locations
+
+- **Symptom:** The splitter reports `per-primitive values [] (second header) are not the flat inputs` for a mesh with no primitive output header.
+- **Cause:** Flat interpolation also applies to per-vertex values and default inputs. Different pixel shaders can consume different subsets of one mesh's outputs.
+- **Fix:** Use the second header to identify per-primitive locations. Check each pixel shader for interpolated components at those locations. Keep the existing per-vertex defaults (0, 0, 0, 1) for locations absent from both output maps.
+- **Found on:** [Super Mario Party Jamboree – Nintendo Switch 2 Edition + Jamboree TV](../../dm/games/0400965017338001/README.md).
+
 ### NVN2 task and mesh programs filed under their SPH's stage
 
 - **Symptom:** every domain shader of an NVN2 game fails to translate (Mario Kart World: all 13), and mesh draws (`DrawMeshTasks`) have no program.
@@ -685,7 +706,7 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Fix:** shader library side resolved; Android host side implemented: on the phone the world-map title builds its mesh pipelines and draws them, with no failed pipeline (2026-11-03, after azmasm/switch2mac):
   - Split: `nvn2_stage` takes task (6) and mesh (7) from +0x56 too, as `bnsh_shaders` does for programs in a graphics slot. They go to `ts_*.bin` / `ms_*.bin`, map stages `task` / `mesh`. `mesh_facts` writes each one's layout to the answer table: `local` (+0x58 threads); `mesh` [+0x60 most vertices, +0x62 most primitives, +0x5a task memory bytes, the per-vertex planes from the SPH's output map, then -1 and the per-primitive values]; `pair`.
   - Per-primitive values: the output map of the program's second header, a geometry-type SPH at control +0x64 in the code area (0: none; after pahorema/kartnative's notes, MIT). On Mario Kart World 1.8.0 they are 1, 1, 1, 5 and 13 values in the five families, the same counts the translated code stores.
-  - Pairing: `bahs_variations` pairs agl BAHS binaries of kinds 4 (task) and 5 (mesh) as it pairs vertex (0) and fragment (1). A variation is (fragment, task, mesh) or (fragment, mesh), so each mesh program has its pixel shader and each task its mesh programs (`pair`). The flat inputs of that pixel shader that the mesh does not write per vertex must be the second header's values (all 19 agree; a difference is a red line). A layout the split cannot read (other output-map bits, a header past the code area) is a red line and leaves the program without a layout.
+  - Pairing: `bahs_variations` pairs agl BAHS binaries of kinds 4 (task) and 5 (mesh) as it pairs vertex (0) and fragment (1). A variation is (fragment, task, mesh) or (fragment, mesh), so each mesh program has its pixel shader and each task its mesh programs (`pair`). The second header determines which locations require flat interpolation (see [flat inputs](#flat-pixel-inputs-at-unwritten-mesh-locations)). A layout the split cannot read (other output-map bits, a header past the code area) is a red line and leaves the program without a layout.
   - Translator: `InstEmitAmpereMesh.cs` (GPL-3.0-or-later, from switch2mac's `nx2_lower`) takes 0x923 (stage memory loads: the workgroup index, the task payload) and 0x927 (stores: the payload with the mesh workgroup count at +4, the per-vertex planes in 32-vertex chunks, then the per-primitive values in 32-primitive chunks, the primitive bytes with the count at byte 3). `SpirvMeshEntry.cs` writes TaskEXT / MeshEXT for SPV_EXT_mesh_shader:
     - Every per-vertex output is a vec4 array at its generic location, and every per-primitive one the same, decorated `PerPrimitiveEXT`.
     - Indices go to `PrimitiveTriangleIndicesEXT`, and the payload is `TaskPayloadWorkgroupEXT`.
@@ -1714,6 +1735,14 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Check:** Orbitals on the AYN Thor (Turnip T30): in the replay of a capture of its first room, the dots in the pipes' base colour 4,576 → 0 (the same shuffles turned into quad swaps by hand removed them first, before the general rewrite); in the game, the ceiling pipes at the start of play clean, frame time as before (53-57 ms).
 - **Found on:** [Orbitals](../../dm/games/040032B023CA4000/README.md#found-on-this-game).
 
+### An early discard ahead of implicit derivatives (Android)
+
+- **Symptom:** (Android, Turnip and Qualcomm's proprietary driver) alpha-tested cut-outs (foliage's leaves) sample far too coarse a mip: mips 5-11 where 0-1 is right, so the cut-out's alpha is lost; on Turnip the picture also changes from run to run. No validation error.
+- **Cause:** an early discard (`@P0 KILL`, or `@P0 BRA` to one) ahead of a `TEX` with implicit LOD is translated as a selection whose kill block ends in `OpKill` and whose other branch is the rest of the shader. Because the discarded lanes skip the body, implicit derivatives in the surviving branch run while the quad's lanes are on different branches, which SPIR-V leaves undefined. Both Turnip and Qualcomm's driver return stale or wrong values from the discarded lane, so surviving quad neighbours' `OpImageSampleImplicitLod` picks too coarse a mip (on Metal 2.3, `discard_fragment()` preserves helper lanes for derivatives).
+- **Fix:** general, in the replay: `vka_spv_kill_demote` (`dm/gfx/vk_android/vka_spvpatch.c`), applied by `vka_shader.c` `lib_words` to every module of a pixel shader when Vulkan 1.3's required `shaderDemoteToHelperInvocation` is enabled (latched at device init in `vka_dev.c`). It matches a header (`OpSelectionMerge` M, `OpBranchConditional`) to a kill block K and a body B. K is reached only from the header and holds only stores to `Function` variables and `OpKill` (or `OpTerminateInvocation`). B is reached only from the header and has no `OpPhi`. M is K or B, and neither is another header's merge or continue target. An implicit-derivative instruction must be reachable from B, and no block reachable from B may have a group or subgroup operation (quad operations included), a writing atomic, an invocation interlock or a function call. The site must be in an entry point's own function. K's `OpKill` (or `OpTerminateInvocation`) becomes `OpDemoteToHelperInvocation` and `OpBranch B`, so the demoted lane runs the body as a helper (its stores to memory and its outputs have no effect; its `Function` variables still update). When M is K, the merge moves to B; and whenever K appears after B in the function, K moves to just before B. The module gets the `DemoteToHelperInvocation` capability, plus `SPV_EXT_demote_to_helper_invocation` below SPIR-V 1.6. The pass is idempotent, needs no library rebuild, and is tested by `t_android_spv_kill_demote.c`. `DM_VK_KILL_DEMOTE=0` (restart) leaves the modules as built.
+- **Check:** five Switch 2 shader libraries swept cleanly with zero errors, zero idempotency failures, and 100 % `spirv-val` pass rate (Vulkan 1.1 and 1.3): 22,107 of 75,656 pixel shaders rewritten (Elden Ring 6,617 / 15,996, mostly `[A]` alpha-test permutations across 642 material families; Ocarina of Time 8,242 / 22,352; Donkey Kong Bananza 3,379 / 13,546; Orbitals 3,231 / 16,459; Mario Kart World 638 / 7,303). On the Odin 3 (Adreno 830), replaying the captured Limgrave foliage frame with the runtime pass enabled eliminates the grey stippled cards on both Turnip Gen8 V39 and Qualcomm's proprietary driver, makes Turnip bit-for-bit deterministic across replays (0 diff pixels across runs vs 144k-150k before), matches Turnip and Qualcomm bit-for-bit across the entire tree region (`y=0..348`), and lowers GPU time slightly (Turnip `24.13 -> 23.88 ms`, Qualcomm `29.95 -> 29.68 ms`; `DM_VK_KILL_DEMOTE=0` reproduces the pre-pass Qualcomm digest bit-for-bit). Live gameplay A/B (`DM_VK_KILL_DEMOTE=0` vs `1`) on the Odin 3 shows flat GPU time and driver memory on both drivers (Elden Ring static Limgrave at 1100 MHz: Qualcomm `25.90 -> 25.95 ms` pace / `25.88 -> 25.60 ms` 120-frame capture, Turnip `27.35 -> 27.20 ms` pace / `27.38 -> 27.30 ms` capture; Ocarina of Time Deku Tree and Donkey Kong Bananza mine within run noise on both drivers; zero new `[RED]` lines).
+- **Found on:** Elden Ring Tarnished Edition.
+
 ### Warp gathers of the Ampere tensor instructions in a 64-lane subgroup
 
 - **Symptom:** (Android, Vulkan) the picture pixelated or smeared in blocks: the upscaled 3D image in strips about 16 pixels wide, each stretched from one column, on both the System driver and Turnip; the HUD and the scene before the upscaler (`--dump-gpu` of a frame replay) clean. Worse in dark scenes (Donkey Kong Bananza's opening, "smeared in blocks of about 8 pixels").
@@ -2209,11 +2238,19 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Fix:** expand `shader_split.py` to inspect stage slots 7 and 8 for task and mesh programs, adding them to `shader_map.tsv` with appropriate stage tags.
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md).
 
+### Starter shaders in add-ons and main
+
+- **Symptom:** a welcome dialog on a black screen while the shader layer builds the scene during play.
+- **Cause:** the starter scan only matched base and update RomFS paths. It could not resolve `/aoc/romfs/` records or BNSH embedded in the executable.
+- **Fix:** when the starter list needs those sources, `shader_seed.py` indexes the archive's add-on RomFS trees under the split prefix and scans the main image for BNSH. Each request must match the runtime key. Seeding supplies inputs for compilation, so a cold library can still show incomplete frames.
+- **Found on:** [Jamboree TV](../../dm/games/0400965017338001/README.md#found-on-this-game).
+
 ### A ray tracing shader in NVN2 BNSH program slot 6 drops its whole archive
 
 - **Symptom:** the split logs `[RED] … BNSH @0x0 variation 0: NVN2 stage slot 6 holds a None shader, not a task or mesh shader`, then `[RED] 1 file(s) could not be read, their shaders are left out`, and the pack stops with `[RED] the dump's shaders lack 1006 of the 6766 in the profile's shader_map.tsv`.
-- **Cause:** `bnsh_shaders` (`shader_split.py`) stopped with `red()` on any shader in the NVN2 slots past the six NVN stages that was not a task or mesh shader, and a stop inside a RomFS file leaves the whole file out: Welcome Tour's `libexgfx_resident.ounce.bea` holds `gfxshaderrt/multi_bounce_opaque.bnsh`, a ray tracing shader by its folder, in slot 6, and the archive's other 1,006 shaders went with it. Upstream nxnative's split reads only the task and mesh slots and skips the rest.
-- **Fix:** such a shader is left out alone, with one `[RED]` line naming the slot and its control section's stage byte; the host has no ray tracing (`nvnProgramBuilderSetRayTracingModules` is unimplemented).
+- **Cause:** `bnsh_shaders` (`shader_split.py`) stopped with `red()` on any shader in the NVN2 slots past the six NVN stages that was not a task or mesh shader, and a stop inside a RomFS file leaves the whole file out: Welcome Tour's `libexgfx_resident.ounce.bea` holds `gfxshaderrt/multi_bounce_opaque.bnsh`, a ray tracing shader by its folder, in slot 6, and the archive's other 1,006 shaders went with it.
+- **Fix:** isolate slot 6 stage 8 in `rt_modules.bin` and `rt_modules.tsv`. Link modules by RTCore fingerprint with `dmsh_rt_build.py` and emit relative-path translation jobs (`rt_*.json`, `.code`, `.manifest`). The upstream hit-context update handles the live AS-derived boundary slot 256 in successor blocks that previously stopped both Jamboree jobs. The Android renderer still lacks ray dispatch.
+- **Found on:** [Jamboree TV](../../dm/games/0400965017338001/README.md#found-on-this-game).
 - **Found on:** [Nintendo Switch 2 Welcome Tour](../../dm/games/040057C02159A000/README.md#found-on-this-game).
 
 ### A Vulkan shader library past 4 GiB
@@ -2417,3 +2454,10 @@ The opcode fixtures exercise these forms and check the emitted SPIR-V.
 - **Cause:** The NDVE header can advertise an NX-format NDSR section before the Ounce NDSR section and the Rouleau networks.
 - **Fix:** When both sections are present, validate their boundaries and scan each at its own base. Scan the networks within the range given by the header.
 - **Found on:** [Mario Kart 8 Deluxe 4.0.1](../../dm/games/0400152000022000/README.md).
+
+### CryEngine's CPCK shader caches in backslash-named `.pak` archives
+
+- **Symptom:** the split reports `[RED] N file(s) could not be read` with `BadZipFile: File name in directory 'config/CVarGroups/sys_spec_Full.cfg' and header b'config\\CVarGroups\\sys_spec_Full.cfg' differ`, for nearly every `.pak` in RomFS, and finds a few dozen shaders (`main`'s): Crysis 2 Remastered, 22.
+- **Cause:** CryEngine's `.pak` files are zip archives whose central directory names members with slashes and whose local headers spell the same names with backslashes; `zipfile` refuses the mismatch for every member it reads. The shaders are in the shader cache files (`shadercache/nx/cgpshaders/*.fxcb`, `cgvshaders/*.fxcb`, in `engine/shadercache*.pak`, `shadersbin.pak` and each level's `levelshadercache.pak`): `CPCK`, u32 version 10, u32 entry count, u32 directory offset, the entries, then the directory at the file's end (12 bytes an entry: u32 name hash, u32 size in the low 24 bits with 0x80 in the top byte for a compressed entry, u32 offset). A compressed entry is a u32 decoded size and CryEngine's LZSS (Okumura's: a flag byte per 8 items, a set bit a literal, else a 12-bit ring position and a 4-bit length + 3, in a 4 KB ring written from 4078 on and filled with spaces, 0x20, at the start: a record's first references reach ring bytes nothing wrote yet, and a decoder that starts from zeros gives 0x00 there, a shader with another key that the game's own copy never matches — control +0x0c and +0x70c on most vertex shaders, one byte of the code on Crysis 3 Remastered's colour chart shader, whose skipped draw left the colour grading table all zero and the 3D picture black under an intact HUD). Each entry is one shader as a bare GLSLC record, in no BNSH: a 0x6c-byte lead-in, the code area (magic 0x12345678), then the control section (0x98761234), the code area as long as the control section's +0x704. The caches' `lookupdata.bin` also starts with `CPCK` and version 10 but has no such directory.
+- **Fix:** `zip_member` reads a member whose local header names it with backslashes where the directory has slashes (`local_zip_member`: the names compared with the separators made equal, stored or Deflate, the size and the CRC checked), and `scan_blob` reads a `CPCK` file whose directory ends the file (`cpck_shaders`, `cry_lzss`; another `CPCK` file gives no shaders), each entry's control section and the code area before it checked as any GLSLC stage. Loose `CPCK` files also enter `scan_blob` before the generic prefilter. The engine pairs vertex and pixel shaders per draw, so the entries are single-stage programs (`SINGLE_STAGE`, [Pixel shader inputs the vertex shader does not write](#pixel-shader-inputs-the-vertex-shader-does-not-write)): without the cover, Crysis 2 Remastered's HDR final-scene and stars pipelines did not link. `dm/tools/tests/test_split_cpck.py` covers the archive names, the ring's fill and the records with synthetic bytes. Crysis 2 Remastered 1.3.0: 22 → 9,016 shaders, no file unreadable; Crysis 3 Remastered 1.3.0: 3,149, every one translated, and no shader missing from boot through its tutorial level.
+- **Found on:** Crysis 2 Remastered (0100582010AE0000, 1.3.0) and Crysis 3 Remastered (0100CD3010AE2000), Saber's Switch ports, SDK 10.8; packed from provisional profiles, not yet in the games table.

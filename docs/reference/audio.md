@@ -4,6 +4,13 @@ The audio renderer (`dm/host/hle_audren.c`), AudioOut, audio devices and codecs.
 
 ## Audio renderer
 
+### A short guest AudioOut tail delays the next refill
+
+- **Symptom:** Two 320-frame buffers starve a 240-frame device callback when the producer needs one callback to refill a descriptor.
+- **Cause:** Waiting until the second callback to release the first descriptor leaves only 160 frames before the next request.
+- **Fix:** At the end of a direct device callback, copy up to 10 ms of the remaining guest PCM before returning its descriptor. Drain that copy first and advance the playback count only after its last sample. Flush discards any remaining copy. OutputStream, AudioRenderer, the feeder ring and the silent sink keep their release timing.
+- **Found on:** [Taiko no Tatsujin: Rhythm Festival](https://github.com/seedds/nxnative/commit/8db1a3f01).
+
 ### Running the SDK's own renderer on the CPU
 
 Check whether the SDK carries the renderer: list the `sdk` module's exports for `nn::audio::server::` and `nn::audio::dsp::CommandListProcessor`. If they are there ([Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md), SDK 16), do not write a mixer:
@@ -440,3 +447,10 @@ For a replaced DSP renderer the size query keeps the service's work-buffer contr
 - **Cause:** Admission counted only pending buffers, and polling outputs started a release worker without an event.
 - **Fix:** Count accepted buffers until reclaim and start a worker only when a guest provides an event.
 - **Found on:** Upstream nxnative. [`cb08cd2dd`](https://github.com/seedds/nxnative/commit/cb08cd2dd) [`cf43fe450`](https://github.com/seedds/nxnative/commit/cf43fe450)
+
+### OutputStream startup event
+
+- **Symptom:** An empty stream waits indefinitely for permission to write its first block.
+- **Cause:** Only completion of a queued block signaled the event.
+- **Fix:** On transition to started, reclaim released blocks and signal the bound event outside the lock if the queue has room.
+- **Found on:** [Upstream regression](https://github.com/seedds/nxnative/commit/551a60fd7).

@@ -54,15 +54,17 @@ The menus evaluate DLSS at 1920x1080 to 1920x1080 (NVIDIA's DLAA: anti-aliasing 
 
 The game's own Options, GRAPHICS (TV mode), docked, as its menu describes them and as they ran:
 
-| Mode | The game's description | On the phone |
+| Mode | The game's description | On the phone (system driver, docked, cup 1 race 1) |
 |---|---|---|
-| PURE | 60 fps, 1440p dynamic resolution, dynamic cubemap reflections, no anti-aliasing, no AO | no change seen |
-| PERFORMANCE (default) | 60 fps, 1080p, realtime reflections, dynamic shadows, AA, AO | 960x540 to 1920x1080 in races; about 14.5 ms, 60 fps |
-| BALANCED | as PERFORMANCE, 1440p | no change seen |
-| QUALITY | 60 fps, 4K, realtime reflections, static and screen-space shadows, AA, AO | no change seen |
-| ULTRA QUALITY | 30 fps in races, 4K, realtime reflections, dynamic shadows, AA, AO | no change seen; races stay at 60 fps |
+| PURE | 60 fps, 1440p dynamic resolution, dynamic cubemap reflections, no anti-aliasing, no AO | 2560x1440 drawn directly, not upscaled; GPU busy p50 20.6–20.9 ms, 47–48 fps; no shadow map in races |
+| PERFORMANCE (default) | 60 fps, 1080p, realtime reflections, dynamic shadows, AA, AO | 960x540 to 1920x1080 (upscaled, render 1/2 of the output); 14.25 ms, 60 fps; 2048x2048 shadow map, about 20 passes a frame |
+| BALANCED | as PERFORMANCE, 1440p | 853x480 to 2559x1440 (upscaled, render 1/3 of the output); 14.75 ms, 60 fps; 2048x2048 shadow map, about 20 passes a frame |
+| QUALITY | 60 fps, 4K, realtime reflections, static and screen-space shadows, AA, AO | 1120x630 to 3360x1890 (upscaled, render 1/3 of the output); 16.65 ms, 59 fps (18.5 ms, 54 fps on Turnip v32); no shadow map in races |
+| ULTRA QUALITY | 30 fps in races, 4K, realtime reflections, dynamic shadows, AA, AO | 1280x720 to 3840x2160 (upscaled, render 1/3 of the output); 24.55 ms; the game sets present interval 2 in races, 30 fps; 4096x4096 shadow map, about 20 passes a frame |
 
-On the phone none of the five modes was seen to change anything: at the same moment of the race start every mode's picture is within the noise of PERFORMANCE run twice, the GPU time and the DLSS sizes are the same (960x540 to 1080p in races), and ULTRA QUALITY's races stay at 60 fps. The setting does not hold: Options shows PERFORMANCE again when it is opened again or after a restart. Open: whether the game's save of the setting is lost on the host, or the modes need a TV or dock condition the host does not report. Their larger output sizes (1440p, 4K) could not show in any case: the game draws at most the size `oe::GetDefaultDisplayResolution` reports, and the host reports a 1080p TV when docked.
+A mode takes effect only once its `(A)` prompt is confirmed: Left and Right on the GRAPHICS row move a preview, and leaving with B before A keeps the old mode, which is why earlier runs saw no mode change anything and Options showing PERFORMANCE again. Confirmed with A, the choice is written to the save (`save commit`, `renderModeConsole` in `save.bin`) and holds across a restart; the host needs no change for it.
+
+Measured on build `454aab61` (2026-12-04, one race a mode, the same route; the launcher's Upscaler GSR 2). The game draws at most the size `oe::GetDefaultDisplayResolution` reports, and the host reports a 1080p TV when docked, so every mode presents into the same 1920x1080 window with the full scene: BALANCED, QUALITY and ULTRA QUALITY upscale to 1.78x, 3.06x and 4x the window's pixels, and PURE draws 1.78x, which are scaled down at present. The size is fixed for the whole race (one `WindowCrop` line and one upscaler size a run), so the game's dynamic resolution does not act on this host. The shadow maps are 16-bit depth passes (`D16_UNORM`, one colour target); QUALITY and PURE draw them only in the menu scene, not in races. An 8192x8192 depth pass runs 42 times at load in every mode.
 
 ## Rendering and memory
 
@@ -95,7 +97,7 @@ Regression level: moderate, because shared shader extraction and translation cha
 
 - Later courses, a complete race, multiplayer, online modes and frame generation have not been tested.
 - The log still reports an unbound vertex uniform slot in the startup effect (`eb5ec3e356bf7ad1`, slot 1), two unimplemented DLSS overlay setters called with zero, and a cube view of a one-face texture. Their effects outside the tested route are not established; none was hidden with a profile switch or stub.
-- Android, GRAPHICS modes: they have no effect on the phone right now, and more testing is required. Not established: whether the menu shows the live mode rather than the stored choice, whether the game's dynamic resolution scales the higher modes back down on a phone, and whether the choice is kept once the game saves; the higher modes' output sizes also need the host to report a larger TV when docked, which it does not ([Graphics on Android](#graphics-on-android)).
+- Android, GRAPHICS modes: whether QUALITY's screen-space shadows and each mode's reflections are drawn as on the console is not established (the grid screenshots look alike at the size compared); the 4K output sizes need the host to report a larger TV when docked, which it does not ([Graphics on Android](#graphics-on-android)); the larger modes' upscaled pixels beyond the window are drawn and then scaled down.
 - Android: `nvnCommandBufferSetProvokingVertexMode` is not implemented (logged once). On Turnip one pipeline was still made on the frame path after prewarm (6.9 ms).
 - AYN Thor: previous logs reported GPU parts spanning 47.7 s on Turnip v27.0.0-R3 and 127.5 s on the system driver at the first race load. A cold Turnip diagnostic run rebooted the device. The later system-driver verification froze after frame 723 and needed a hard reset. Its surviving log ends at 3,613 MiB of tracked Vulkan allocations, before the first logged fog dispatch. Neither boot had a previous-kernel log. The cause of the hangs is open. The fog shader rewrite passed Vulkan 1.3 validation offline.
 - No on-device iOS validation. The app's icon is absent because the supplied NUP carries none.

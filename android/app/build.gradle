@@ -304,7 +304,11 @@ def velaFgOf = { String game ->
         throw new GradleException("$game: vela_fg takes one row with 0 or 1")
     rows[0][1]
 }
-def nxProfiles = nxGames.collect { g -> [g, nameOf(g).replaceAll(/[\t\n\\"]/, ' '), shaderTotalOf(g), shaderInputsOf(g), buildsOf(g), reqsOf(g), statusOf(g), deltaOf(g), stampOf(g), resolutionOf(g), romfsChecksOf(g), gpuTsOf(g), windowOf(g), decoupleOf(g), drsOf(g), fpsLimitOf(g), dlssOf(g), presentOnlyOf(g), stepsOf(g), tsvRows(g, 'mesh_vegetation_cut').isEmpty() ? '' : '1', optionsOf(g), sceneOf(g), presetsOf(g), skipLayersOf(g), recommendOf(g), variantsOf(g), presetFromOf(g), linkPlayOf(g), aspectsOf(g), timeOfDayOf(g), cheatsOf(g), modsOf(g), variantModsOf(g), fpsOwnOf(g), velaFgOf(g)].join('\\t') }
+// Whether Prepare has no shaders step for the game (Profile.noShaderStep): its shader_map.tsv has no rows, it says it has no NVN shaders (pack_android.py no_nvn_shaders: shader_note "no NVN
+// shaders", or vk_capture.tsv / gl_capture.tsv) and it has no shader_groups row, so shader_split.py has nothing to read and the pack has no shader library (Mewgenics, Hades): "1", or empty
+def noShaderStepOf = { String game -> new File(repo, "dm/games/$game/shader_map.tsv").isFile() && shaderKeysOf(game).isEmpty() && tsvRows(game, 'shader_groups').isEmpty()
+        && (tsvRows(game, 'shader_note').any { it.drop(1).join(' ').toLowerCase().contains('no nvn shaders') } || ['vk_capture.tsv', 'gl_capture.tsv'].any { new File(repo, "dm/games/$game/$it").isFile() }) ? '1' : '' }
+def nxProfiles = nxGames.collect { g -> [g, nameOf(g).replaceAll(/[\t\n\\"]/, ' '), shaderTotalOf(g), shaderInputsOf(g), buildsOf(g), reqsOf(g), statusOf(g), deltaOf(g), stampOf(g), resolutionOf(g), romfsChecksOf(g), gpuTsOf(g), windowOf(g), decoupleOf(g), drsOf(g), fpsLimitOf(g), dlssOf(g), presentOnlyOf(g), stepsOf(g), tsvRows(g, 'mesh_vegetation_cut').isEmpty() ? '' : '1', optionsOf(g), sceneOf(g), presetsOf(g), skipLayersOf(g), recommendOf(g), variantsOf(g), presetFromOf(g), linkPlayOf(g), aspectsOf(g), timeOfDayOf(g), cheatsOf(g), modsOf(g), variantModsOf(g), fpsOwnOf(g), velaFgOf(g), noShaderStepOf(g)].join('\\t') }
 def lockOf = { String key -> def f = new File(repo, 'dm/gfx/tools/dmsh_chain.lock'); f.isFile() ? (f.readLines().find { it.startsWith(key + '\t') }?.split('\t')?.getAt(1) ?: 'unknown') : 'unknown' }
 
 android {

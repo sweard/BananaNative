@@ -174,6 +174,11 @@ static uint64_t g_pc_lib;   // the library this run's cache file is stamped with
 static vka_pck_stamp g_pck;   // the shaders the file was read with that this library has the same, and the stale estimate (the stamp's; written again with this run's)
 static uint64_t pck_hash_of(void *ctx, uint64_t key) { (void)ctx; return vka_shader_content(key); }
 static VkPipelineCache g_pc; static char g_pc_path[1024], g_pw_path[1100], g_pw_shared[1100]; static uint64_t g_made, g_saved_at, g_save_ns; static double g_create_ms;
+static vkpg_pcache_stamp g_pc_stamp;   // last saved/loaded cache: size, vendor/device/UUID, hash (protected by g_save_mu after pc_open_once)
+static vkpg_lib_stamp g_lib_stamp;     // its stamp <file>.lib as last read or written (the same)
+// DM_VK_PCACHE_SKIP_UNCHANGED (restart; default 1): a save whose blob is the file already on disk (vkpg_pcache_unchanged) is not written, and the stamp is written only
+// when its text changes. 0: no hash is taken, and every save writes the blob and its stamp (the behaviour before 2026-12-04)
+static int pc_skip_on(void) { return VKA_ENV("DM_VK_PCACHE_SKIP_UNCHANGED", 1) != 0; }
 static uint64_t g_ngfx, g_ncs, g_nfail, g_ncs_over, g_create_ns, g_frame_made;   // all pipelines made (frame path, background and prewarm); g_frame_made / g_create_ns: on the frame path only
 static uint64_t g_probe_hit, g_probe_miss, g_probe_miss_ns;          // GPL: the cache-only try before a link (VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT)
 static _Atomic uint64_t g_save_ns_total, g_hy_draws, g_pw_wait_ns;
@@ -221,7 +226,9 @@ static void pc_open_once(void) {
         char sp[1100]; snprintf(sp, sizeof sp, "%s.lib", g_pc_path);
         char *sb = NULL; long sl = 0; FILE *sf = fopen(sp, "rb");
         if (sf) { fseek(sf, 0, SEEK_END); sl = ftell(sf); fseek(sf, 0, SEEK_SET); if (sl > 0 && sl < (64l << 20) && (sb = malloc((size_t)sl)) && fread(sb, 1, (size_t)sl, sf) != (size_t)sl) sl = 0; fclose(sf); }
-        vka_pck_stamp old; vka_pck_parse(sb ? sb : "", sb ? (size_t)sl : 0, &old); free(sb);
+        vka_pck_stamp old; vka_pck_parse(sb ? sb : "", sb ? (size_t)sl : 0, &old);
+        if (pc_skip_on()) vkpg_lib_known(&g_lib_stamp, sb && sl > 0 ? sb : NULL, sb && sl > 0 ? (size_t)sl : 0);
+        free(sb);
         int keep = VKA_ENV("DM_VK_PCACHE_KEEP", 50); size_t live, changed; uint64_t dead; uint64_t t0 = now_ns();
         int d = vka_pck_decide(&old, g_pc_lib, keep, pck_hash_of, NULL, &g_pck, &live, &changed, &dead);
         double ms = (now_ns() - t0) / 1e6;
@@ -251,8 +258,13 @@ static void pc_open_once(void) {
     VkResult r = vk.vkCreatePipelineCache(V.dev, &ci, NULL, &g_pc);
     if (r && n) { ci.initialDataSize = 0; ci.pInitialData = NULL; r = vk.vkCreatePipelineCache(V.dev, &ci, NULL, &g_pc); vka_pck_free(&g_pck); n = 0; }   // (started empty after all)
     if (r) { g_pc = VK_NULL_HANDLE; VRED("vkCreatePipelineCache %d: pipelines are built without a cache", r); }
-    else VLOG("pipeline cache %s: %zu bytes read (its stamp lists %zu shaders, %llu stale)", g_pc_path[0] ? g_pc_path : e && !strcmp(e, "0") ? "(none: DM_VK_PCACHE=0)" : vka_fp_guest() ? "(none: DM_VK_GUEST_FPCR=1)" : "(not kept: no DM_TEMP or HOME)", n,
-              g_pck.n, (unsigned long long)g_pck.dead);
+    else {
+        VLOG("pipeline cache %s: %zu bytes read (its stamp lists %zu shaders, %llu stale)", g_pc_path[0] ? g_pc_path : e && !strcmp(e, "0") ? "(none: DM_VK_PCACHE=0)" : vka_fp_guest() ? "(none: DM_VK_GUEST_FPCR=1)" : "(not kept: no DM_TEMP or HOME)", n,
+             g_pck.n, (unsigned long long)g_pck.dead);
+        // The file as read, when its header names this device (vendorID, deviceID and pipelineCacheUUID): a first save that would write the same bytes is skipped
+        if (n && data && pc_skip_on() && vkpg_pcache_header_ok(data, n, V.props.vendorID, V.props.deviceID, V.props.pipelineCacheUUID))
+            vkpg_pcache_mark(&g_pc_stamp, n, V.props.vendorID, V.props.deviceID, V.props.pipelineCacheUUID, vkpg_hash64(data, n));
+    }
     free(data);
     unf_load();
     pw_load();
@@ -264,14 +276,7 @@ static void pc_open(void) { static pthread_once_t once = PTHREAD_ONCE_INIT; pthr
 // len bytes of data to path through tmp, whole or not at all: 1 when path holds them. The stream is closed exactly once (fclose ends it even when it fails, so a second
 // fclose on the failure path was undefined), and tmp is removed on any failure; the file path held before stays
 static int pc_write_atomic(const char *path, const char *tmp, const void *data, size_t len) {
-    FILE *f = data ? fopen(tmp, "wb") : NULL;
-    if (f) {
-        int ok = fwrite(data, 1, len, f) == len;
-        if (fclose(f)) ok = 0;
-        if (ok && !rename(tmp, path)) return 1;
-    }
-    unlink(tmp);
-    return 0;
+    return vkpg_write_atomic(path, tmp, data, len);
 }
 // The cache and the prewarm list to their files. vkGetPipelineCacheData runs without g_mu (the cache is internally synchronized): holding it there kept the replay thread's
 // pipeline lookups waiting for a 17 MB copy once a minute
@@ -280,28 +285,45 @@ static void save_now(void) {
     uint64_t made = __atomic_load_n(&g_made, __ATOMIC_RELAXED);
     size_t n = 0; void *d = NULL;
     if (g_pc && g_pc_path[0] && made != __atomic_load_n(&g_saved_at, __ATOMIC_RELAXED)) {
-        // The cache grows between the size query and the copy while prewarm and optimizer threads add pipelines: the copy then answers VK_INCOMPLETE with a partial
-        // blob. Tried up to 3 times with a quarter more room; only a complete copy (VK_SUCCESS) is written
-        VkResult gr = VK_INCOMPLETE;
-        for (int tr = 0; tr < 3 && gr == VK_INCOMPLETE; tr++) {
-            size_t q = 0; if (vk.vkGetPipelineCacheData(V.dev, g_pc, &q, NULL) || !q) { gr = VK_ERROR_UNKNOWN; break; }
-            n = q + q / 4; free(d); d = malloc(n); if (!d) { gr = VK_ERROR_OUT_OF_HOST_MEMORY; break; }
-            gr = vk.vkGetPipelineCacheData(V.dev, g_pc, &n, d);
-        }
-        if (gr != VK_SUCCESS) { free(d); d = NULL; n = 0; static _Atomic int k; if (atomic_fetch_add(&k, 1) < 4) VRED("pipeline cache not saved: vkGetPipelineCacheData %d after 3 tries (pipelines being added meanwhile); the next save tries again", (int)gr); }
-        if (d) {
-            char tmp[1100]; snprintf(tmp, sizeof tmp, "%s.tmp", g_pc_path);
-            if (pc_write_atomic(g_pc_path, tmp, d, n)) {
+        {
+            // The cache grows between the size query and the copy while prewarm and optimizer threads add pipelines: the copy then answers VK_INCOMPLETE with a partial
+            // blob. Tried up to 3 times with a quarter more room; only a complete copy (VK_SUCCESS) is written
+            VkResult gr = VK_INCOMPLETE;
+            for (int tr = 0; tr < 3 && gr == VK_INCOMPLETE; tr++) {
+                size_t q = 0; if (vk.vkGetPipelineCacheData(V.dev, g_pc, &q, NULL) || !q) { gr = VK_ERROR_UNKNOWN; break; }
+                n = q + q / 4; free(d); d = malloc(n); if (!d) { gr = VK_ERROR_OUT_OF_HOST_MEMORY; break; }
+                gr = vk.vkGetPipelineCacheData(V.dev, g_pc, &n, d);
+            }
+            if (gr != VK_SUCCESS) { free(d); d = NULL; n = 0; static _Atomic int k; if (atomic_fetch_add(&k, 1) < 4) VRED("pipeline cache not saved: vkGetPipelineCacheData %d after 3 tries (pipelines being added meanwhile); the next save tries again", (int)gr); }
+            // With DM_VK_PCACHE_SKIP_UNCHANGED off no hash is taken: every save writes, as before
+            int skip = pc_skip_on(), on_disk = 0;
+            uint64_t hd = d && skip ? vkpg_hash64(d, n) : 0;
+            if (d && skip && vkpg_pcache_unchanged(&g_pc_stamp, n, V.props.vendorID, V.props.deviceID, V.props.pipelineCacheUUID, hd)) {
                 __atomic_store_n(&g_saved_at, made, __ATOMIC_RELAXED);
-                // Its stamp after it: the shaders it was read with that this library keeps, and those this run made. Written whole or not at all (a stamp that
-                // cannot be written is removed, and the next run starts empty)
+                VLOG("pipeline cache: save skipped (the %zu-byte blob matches the size, device and hash of the one last read or written, %llu pipelines made this run)", n, (unsigned long long)made);
+                free(d); d = NULL; n = 0; on_disk = 1;
+            }
+            if (d) {
+                char tmp[1100]; snprintf(tmp, sizeof tmp, "%s.tmp", g_pc_path);
+                if (pc_write_atomic(g_pc_path, tmp, d, n)) {
+                    __atomic_store_n(&g_saved_at, made, __ATOMIC_RELAXED);
+                    if (skip) vkpg_pcache_mark(&g_pc_stamp, n, V.props.vendorID, V.props.deviceID, V.props.pipelineCacheUUID, hd);
+                    on_disk = 1;
+                }
+                else { static _Atomic int k; if (atomic_fetch_add(&k, 1) < 2) VRED("pipeline cache not written to %s", g_pc_path); free(d); d = NULL; n = 0; }   // (the copy is freed: it was dropped unfreed)
+            }
+            if (on_disk) {
+                // Its stamp after it: the shaders it was read with that this library keeps, and those this run made. Written whole or not at all (a stamp that cannot be
+                // written is removed, and the next run starts empty). Kept apart from the blob: a run whose blob did not change can still learn shader keys (the file was
+                // read without its stamp, or with a stale one), and they are written even when the blob is skipped
                 char sp[1100], st[1200]; snprintf(sp, sizeof sp, "%s.lib", g_pc_path); snprintf(st, sizeof st, "%s.lib.tmp", g_pc_path);
                 size_t nr = 0, tl = 0; vka_pck_ent *run = g_pc_lib ? vka_shader_made(&nr) : NULL;
                 char *txt = g_pc_lib ? vka_pck_format(g_pc_lib, g_pck.dead, g_pck.ent, g_pck.n, run, nr, &tl) : NULL; free(run);
-                if (!pc_write_atomic(sp, st, txt, tl)) unlink(sp);
+                if (!skip) { if (!pc_write_atomic(sp, st, txt, tl)) unlink(sp); }
+                else if (vkpg_lib_sync(&g_lib_stamp, sp, st, txt, txt ? tl : 0) > 0 && !d)
+                    VLOG("pipeline cache: its stamp %s written (%zu bytes) for the unchanged blob", sp, tl);
                 free(txt);
             }
-            else { static _Atomic int k; if (atomic_fetch_add(&k, 1) < 2) VRED("pipeline cache not written to %s", g_pc_path); free(d); d = NULL; n = 0; }   // (the copy is freed: it was dropped unfreed)
         }
     }
     int keys = pw_save();
@@ -1583,6 +1605,11 @@ static void *pw_main(void *a) {
     if (atomic_fetch_add(&g_pw_done, 1) + 1 == (uint32_t)g_pw_threads) {
         if (g_pw_order) { pthread_mutex_lock(&g_pw_qmu); vkpo_free(&g_pw_q); pthread_mutex_unlock(&g_pw_qmu); }
         prep_end("every key taken");
+        if (VKA_ENV("DM_VK_PCACHE_SAVE_PREWARM", 1) && atomic_load(&g_pw_made) > 0 &&
+            __atomic_load_n(&g_made, __ATOMIC_RELAXED) != __atomic_load_n(&g_saved_at, __ATOMIC_RELAXED)) {
+            VLOG("prewarm: saving pipeline cache (%u pipelines made)", (unsigned)atomic_load(&g_pw_made));
+            vka_pso_save(2);
+        }
         VLOG("prewarm: %u of %u pipeline keys in %.1f s on %d threads: %u made, %u already there, %u dropped (shaders no longer in the library, another device's keys); the frame path waited %.0f ms for them; "
              "threads waited %.1f s for memory (DM_VK_PREWARM_MEM_MB), %.1f s for a long compile (DM_VK_PREWARM_HEAVY_MS); %u left out (a compile that did not finish before)",
              (unsigned)(atomic_load(&g_pw_made) + atomic_load(&g_pw_had) + atomic_load(&g_pw_bad)), n, (now_ns() - g_pw_t0) / 1e9, g_pw_threads, (unsigned)atomic_load(&g_pw_made),

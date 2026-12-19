@@ -179,19 +179,336 @@ class Registry(unittest.TestCase):
     # (upstream nxnative's tests of its Mario Kart World frame-step stub and Ocarina of Time movie cuts are not here: this tree keeps its own profiles of those two games,
     # whose patches.py drive the same functions through the Android host's fps_steps and the build's own frame step; docs/local/play-local.md group 11)
 
+    def _make_fde_image(self, fns):
+        import struct
+        out = bytearray(0x4000)
+        struct.pack_into('<I', out, 4, 0x20)
+        out[0x20:0x24] = b'MOD0'
+        struct.pack_into('<ii', out, 0x30, 0x3000 - 0x20, 0x300c + len(fns) * 8 - 0x20)
+        out[0x3000:0x3004] = bytes((1, 0x1b, 3, 0x3b))
+        struct.pack_into('<iI', out, 0x3004, 0x3200 - 0x3004, len(fns))
+        struct.pack_into('<II', out, 0x3200, 16, 0)
+        out[0x3208:0x3211] = b'\x01zR\0\x04\x78\x1e\x01\x1b'
+        for i, (s, ws) in enumerate(sorted(fns.items())):
+            struct.pack_into('<' + 'I' * len(ws), out, s, *ws)
+            fde = 0x3240 + i * 24
+            struct.pack_into('<ii', out, 0x300c + i * 8, s - 0x3000, fde - 0x3000)
+            struct.pack_into('<IIiI', out, fde, 16, fde + 4 - 0x3200, s - (fde + 8), len(ws) * 4)
+        return out
+
     def test_sdk_wide_rules_change_what_their_names_say(self):
-        # the rules were taken from registered SDK cuts, and the builds they reproduce exactly have no row any more: each cut replaces the constant its rule names (0x3fe00000, the node
-        # area; 0x400000, 0x2000000 and 0x40000000, the alignments of the 4 MB, 32 MB and 1 GB classes; as movz or orr from wzr) with the reviewed one (62 MB; SDK 20's 2 MB) in the same register
+        # Every SDK-wide rule locates its target structurally (or by reviewed loop bytes for placement), preserving destination registers.
+        # Verify positive matches, non-overlap between old_vamm and align, and fail-closed rejection on broken invariants.
+        import nso_asm, nso_match
         m = MODS[REPO / 'dm/tools/sdk_patches.py']
-        words = {m.node_area: ({'08fca752', '09fca752', 'e8230b32', 'e9230b32'}, {'087ca052', '097ca052'}),
-                 m.alignment: ({'0808a052', 'e8030a32', '0b40a052', 'eb030732', '0a00a852', 'ea030232'}, {'0804a052', '0b04a052', '0a04a052'}),
-                 # the older VammManager (SDK 3.5.1, 4.4.0): its 1 GB node area (orr from wzr) → 64 MB, its 1 GB class alignment → 32 MB
-                 m.old_vamm: ({'e9030232', 'ea030232'}, {'0980a052', '0a80a052', '0a40a052'})}
+        rules = {r['name']: r for r in m.MATCH_CUTS['sdk']}
         for rule in m.MATCH_CUTS['sdk']:
-            old_words, new_words = words[rule['name']]
-            for delta, old, new, why in [c for fn in rule.get('functions', [rule]) for c in fn['cuts']]:
-                self.assertIn(old, old_words, why); self.assertIn(new, new_words, why)
-                self.assertEqual(int(old[:2], 16) & 31, int(new[:2], 16) & 31, why)
+            with self.subTest(rule=rule['name']):
+                self.assertTrue(callable(rule.get('locate')))
+
+        NOP = 0xd503201f
+
+        make_sdk_image = self._make_fde_image
+
+        def make_node_fn(start, *, rd0=8, rd1=9, orr=False, stp_limit=False, with_stp12=True, with_limit_store=True):
+            ws = [NOP] * 50
+            c0 = (0x320b23e0 if orr else 0x52a7fc00) | rd0
+            c1 = (0x320b23e0 if orr else 0x52a7fc00) | rd1
+            ws[4] = c0
+            ws[6] = 0x8b000020 | (rd0 << 16) | rd0   # add x<rd0>, x1, x<rd0>
+            if with_stp12:
+                ws[8] = 0xa9000801                    # stp x1, x2, [x0]
+            if with_limit_store:
+                ws[10] = (0xa9028000 | rd0) if stp_limit else (0xf9001400 | rd0)
+            ws[12] = nso_asm.BL(start + 48, 0x100)
+            ws[30] = c1
+            ws[32] = 0xa9020000 | (rd1 << 10)         # stp x0, x<rd1>, [x0, #0x20]
+            ws[49] = 0xd65f03c0
+            return ws
+
+        def make_old_vamm_node_fn(
+            start,
+            *,
+            rd0=9,
+            rd1=10,
+            orr=True,
+            direct_limit_store=False,
+            pad=0,
+            with_stp_base_size=True,
+            with_limit_store=True,
+            with_unit_heap=True,
+            with_occ_store=True,
+            with_sentinel=True,
+            alloc_helper=0x100,
+        ):
+            ws = [NOP] * (56 + pad)
+            p = pad
+            c0 = (0x320203e0 if orr else 0x52a80000) | rd0
+            c1 = (0x320203e0 if orr else 0x52a80000) | rd1
+            ws[p + 1] = 0xaa0003f4                                # mov x20, x0
+            ws[p + 2] = 0xaa0103e8                                # mov x8, x1
+            ws[p + 3] = 0x321403e1 if orr else 0x52820001         # mov w1, #0x1000
+            ws[p + 4] = 0xaa1403f5                                # mov x21, x20
+            ws[p + 5] = c0
+            if with_stp_base_size:
+                ws[p + 6] = 0xa9000a88                            # stp x8, x2, [x20]
+            ws[p + 7] = 0x8b000100 | (rd0 << 16) | rd0            # add x<rd0>, x8, x<rd0>
+            if with_limit_store:
+                if direct_limit_store:
+                    ws[p + 9] = 0xf9001680 | rd0                  # str x<rd0>, [x20, #0x28]
+                else:
+                    ws[p + 8] = 0xf8018ea8                        # str x8, [x21, #0x18]!
+                    ws[p + 9] = 0xf9000aa0 | rd0                  # str x<rd0>, [x21, #0x10]
+            ws[p + 11] = nso_asm.BL(start + (p + 11) * 4, 0x140)  # bl AllocateMemoryPages
+            if with_unit_heap:
+                ws[p + 16] = 0x321403e1 if orr else 0x52820001    # mov w1, #0x1000
+                ws[p + 17] = 0x321c07e2 if orr else 0x52800602    # mov w2, #0x30
+            ws[p + 20] = nso_asm.BL(start + (p + 20) * 4, 0x180)  # bl UnitHeap::Initialize
+            ws[p + 24] = nso_asm.BL(start + (p + 24) * 4, alloc_helper)  # bl alloc_node
+            ws[p + 28] = c1
+            if with_occ_store:
+                ws[p + 30] = 0xa9020109 | (rd1 << 10)             # stp x9, x<rd1>, [x8, #0x20]
+            if with_sentinel:
+                ws[p + 36] = 0xa9027d09                           # stp x9, xzr, [x8, #0x20]
+            ws[p + 55] = 0xd65f03c0
+            return ws, (p + 5) * 4, (p + 28) * 4
+
+        def make_align_fn(start=0x400, *, r32m=11, r1g=10, r4m=8, mid=10, out=10, sz_hi=20, sz_mid=20, orr=False, with_csel=True, with_guard=True, alloc_helper=0x100):
+            ws = [NOP] * 60
+            ws[4] = nso_asm.BL(start + 16, alloc_helper)
+            ws[10] = 0xd35efc00 | (sz_hi << 5) | 10   # lsr x10, x<sz_hi>, #0x1e
+            ws[11] = 0xd359fc00 | (sz_mid << 5) | 9   # lsr x9, x<sz_mid>, #0x19
+            ws[12] = (0x320703e0 if orr else 0x52a04000) | r32m
+            ws[14] = (0x320203e0 if orr else 0x52a80000) | r1g
+            ws[16] = (0x320a03e0 if orr else 0x52a00800) | r4m
+            if with_csel:
+                ws[17] = 0x9a800000 | (r1g << 16) | (r32m << 5) | mid
+                ws[19] = 0x9a800000 | (mid << 16) | (r4m << 5) | out
+            if with_guard:
+                ws[24] = 0xb2402c00 | (out << 5) | 9   # orr x9, x<out>, #0xfff
+                ws[25] = 0xcb0003e0 | (out << 16) | out
+            ws[59] = 0xd65f03c0
+            return ws
+
+        vamm_rule, node_rule, align_rule = rules[m.old_vamm], rules[m.node_area], rules[m.alignment]
+        # The old allocator also matches the structural size-class test. Only
+        # a complete old constructor + allocator pair owns its 1 GB instruction.
+        old_ctor, c0_off, c1_off = make_old_vamm_node_fn(0x200)
+        img_old = make_sdk_image({
+            0x100: [0xd65f03c0], 0x140: [0xd65f03c0], 0x180: [0xd65f03c0],
+            0x200: old_ctor, 0x400: make_align_fn(0x400, orr=True),
+        })
+        def resolve_sdk(data):
+            return nso_match.resolve(data, 0x2000, m.MATCH_CUTS['sdk'], lambda _: None, red=False)
+        self.assertEqual(
+            [(c[0], c[2]) for c in resolve_sdk(img_old)],
+            [(0x200 + c0_off, '0980a052'), (0x200 + c1_off, '0a80a052'), (0x438, '0a40a052')],
+        )
+        # SDK 5 copies x0 and x1 like the older constructor but reserves 0x3fe00000.
+        # It gets the 62 MiB node area and all three 2 MiB alignment cuts together.
+        saved, limit, occupied = make_old_vamm_node_fn(0x200, direct_limit_store=True)
+        saved[limit // 4], saved[occupied // 4] = 0x320b23e9, 0x320b23ea
+        self.assertEqual(
+            [(c[0], c[2]) for c in resolve_sdk(make_sdk_image({
+                0x100: [0xd65f03c0], 0x140: [0xd65f03c0], 0x180: [0xd65f03c0],
+                0x200: saved, 0x400: make_align_fn(0x400, orr=True),
+            }))],
+            [(0x200 + limit, '097ca052'), (0x200 + occupied, '0a7ca052'),
+             (0x430, '0b04a052'), (0x438, '0a04a052'), (0x440, '0804a052')],
+        )
+        # Without the 0x40000000 constructor, align() owns all three size classes.
+        self.assertEqual(
+            [c[2] for c in resolve_sdk(make_sdk_image({0x100: [0xd65f03c0], 0x400: make_align_fn(0x400, orr=True)}))],
+            ['0b04a052', '0a04a052', '0804a052'],
+        )
+        # Reallocated registers, shifted prologue, movz encoding, and direct [x20, #0x28] limit store.
+        old_ctor2, c0_off2, c1_off2 = make_old_vamm_node_fn(0x200, rd0=12, rd1=13, orr=False, direct_limit_store=True, pad=4)
+        img_old2 = make_sdk_image({
+            0x100: [0xd65f03c0], 0x140: [0xd65f03c0], 0x180: [0xd65f03c0],
+            0x200: old_ctor2, 0x400: make_align_fn(0x400, r32m=15, r1g=14, r4m=13, mid=12, out=11, orr=False),
+        })
+        self.assertEqual(
+            [(c[0], c[2]) for c in resolve_sdk(img_old2)],
+            [(0x200 + c0_off2, '0c80a052'), (0x200 + c1_off2, '0d80a052'), (0x438, '0e40a052')],
+        )
+
+        for label, fns, exp_offs, exp_news in [
+            ('node_mov_reallocated_regs', {0x100: [0xd65f03c0], 0x400: make_node_fn(0x400, rd0=12, rd1=14)},
+             [0x400 + 16, 0x400 + 120], ['0c7ca052', '0e7ca052']),
+            ('node_orr_stp_limit', {0x100: [0xd65f03c0], 0x400: make_node_fn(0x400, orr=True, stp_limit=True)},
+             [0x400 + 16, 0x400 + 120], ['087ca052', '097ca052']),
+        ]:
+            with self.subTest(pos=label):
+                cuts = nso_match.resolve(make_sdk_image(fns), 0x2000, [node_rule], lambda _: None, red=False)
+                self.assertEqual([c[0] for c in cuts], exp_offs)
+                self.assertEqual([c[2] for c in cuts], exp_news)
+
+        for label, fns, exp_news in [
+            ('align_mov_reallocated', {0x100: [0xd65f03c0], 0x400: make_align_fn(0x400, r32m=15, r1g=14, r4m=13, mid=12, out=11)},
+             ['0f04a052', '0e04a052', '0d04a052']),
+            ('align_orr', {0x100: [0xd65f03c0], 0x400: make_align_fn(0x400, orr=True)},
+             ['0b04a052', '0a04a052', '0804a052']),
+        ]:
+            with self.subTest(pos=label):
+                cuts = nso_match.resolve(make_sdk_image(fns), 0x2000, [align_rule], lambda _: None, red=False)
+                self.assertEqual([c[2] for c in cuts], exp_news)
+
+        helpers = {0x100: [0xd65f03c0], 0x140: [0xd65f03c0], 0x180: [0xd65f03c0], 0x1c0: [0xd65f03c0]}
+        for label, rule, fns in [
+            ('old_vamm_missing_stp_base_size', vamm_rule, {**helpers, 0x200: make_old_vamm_node_fn(0x200, with_stp_base_size=False)[0], 0x400: make_align_fn(0x400, orr=True)}),
+            ('old_vamm_missing_limit_store', vamm_rule, {**helpers, 0x200: make_old_vamm_node_fn(0x200, with_limit_store=False)[0], 0x400: make_align_fn(0x400, orr=True)}),
+            ('old_vamm_missing_unit_heap', vamm_rule, {**helpers, 0x200: make_old_vamm_node_fn(0x200, with_unit_heap=False)[0], 0x400: make_align_fn(0x400, orr=True)}),
+            ('old_vamm_missing_occ_store', vamm_rule, {**helpers, 0x200: make_old_vamm_node_fn(0x200, with_occ_store=False)[0], 0x400: make_align_fn(0x400, orr=True)}),
+            ('old_vamm_missing_sentinel', vamm_rule, {**helpers, 0x200: make_old_vamm_node_fn(0x200, with_sentinel=False)[0], 0x400: make_align_fn(0x400, orr=True)}),
+            ('old_vamm_no_shared_callee', vamm_rule, {**helpers, 0x200: make_old_vamm_node_fn(0x200, alloc_helper=0x100)[0], 0x400: make_align_fn(0x400, orr=True, alloc_helper=0x1c0)}),
+            ('old_vamm_no_align', vamm_rule, {**helpers, 0x200: make_old_vamm_node_fn(0x200)[0]}),
+            ('old_vamm_ambiguous', vamm_rule, {**helpers, 0x200: make_old_vamm_node_fn(0x200)[0], 0x600: make_old_vamm_node_fn(0x600)[0], 0x400: make_align_fn(0x400, orr=True)}),
+            ('node_mixed_ambiguous', node_rule, {**helpers, 0x200: saved, 0x400: make_node_fn(0x400)}),
+            ('node_missing_stp12', node_rule, {0x100: [0xd65f03c0], 0x400: make_node_fn(0x400, with_stp12=False)}),
+            ('node_missing_limit_store', node_rule, {0x100: [0xd65f03c0], 0x400: make_node_fn(0x400, with_limit_store=False)}),
+            ('node_ambiguous', node_rule, {0x100: [0xd65f03c0], 0x400: make_node_fn(0x400), 0x600: make_node_fn(0x600)}),
+            ('align_mismatched_sz_reg', align_rule, {0x100: [0xd65f03c0], 0x400: make_align_fn(0x400, sz_hi=20, sz_mid=19)}),
+            ('align_no_csel', align_rule, {0x100: [0xd65f03c0], 0x400: make_align_fn(0x400, with_csel=False)}),
+            ('align_no_guard', align_rule, {0x100: [0xd65f03c0], 0x400: make_align_fn(0x400, with_guard=False)}),
+            ('align_ambiguous', align_rule, {0x100: [0xd65f03c0], 0x400: make_align_fn(0x400), 0x600: make_align_fn(0x600)}),
+        ]:
+            with self.subTest(neg=label):
+                self.assertEqual(nso_match.resolve(make_sdk_image(fns), 0x2000, [rule], lambda _: None, red=False), [])
+
+    def test_region_placement_takes_the_lowest_hole(self):
+        # The placement rule's loop, run before and after its cuts by a small interpreter of the instructions it uses, over trees of regions laid out as the SDK's (node +0x0 left,
+        # +0x8 right, +0x10 parent, +0x20 start, +0x28 size; a fixed region at the bottom and an empty one at the end). Before: the highest hole that fits, 4 KB clear on both sides.
+        # After: the lowest hole that fits, regions may touch. Both fail with no hole, the cut search included at the empty top region (its successor climbs to the root, parent 0).
+        import random, struct
+        from capstone import Cs, CS_ARCH_ARM64, CS_MODE_ARM
+        from capstone.arm64 import ARM64_OP_REG, ARM64_OP_MEM
+        import nso_match
+        m = MODS[REPO / 'dm/tools/sdk_patches.py']
+        loop = m._place_loop
+        cut = bytearray(loop)
+        for off, old, new, _ in m._place_cuts:
+            self.assertEqual(loop[off:off + 4].hex(), old); cut[off:off + 4] = bytes.fromhex(new)
+        CODE, M64 = 0x10000, (1 << 64) - 1
+        md = Cs(CS_ARCH_ARM64, CS_MODE_ARM); md.detail = True
+        def decode(code):   # address → (mnemonic, condition, operands: ('r', name) / ('i', value) / ('m', base name, displacement))
+            prog = {}
+            for i in md.disasm(bytes(code), CODE):
+                ops = []
+                for o in i.operands:
+                    if o.type == ARM64_OP_REG: ops.append(('r', str(i.reg_name(o.reg))))
+                    elif o.type == ARM64_OP_MEM: ops.append(('m', str(i.reg_name(o.mem.base)), o.mem.disp))
+                    else: ops.append(('i', (o.imm & M64) << o.shift.value & M64))
+                prog[i.address] = (i.mnemonic, i.cc, ops, i.op_str)
+            self.assertEqual(len(prog) * 4, len(code))
+            return prog
+        def run(code, mem, header, align, size):
+            prog = decode(code)
+            x = {'x0': header, 'x9': 0, 'x10': align, 'x20': size, 'xzr': 0}
+            nzcv = [0, 0, 0, 0]
+            def sub_flags(a, b):
+                r = (a - b) & M64
+                nzcv[:] = [r >> 63, int(r == 0), int(a >= b), ((a ^ b) & (a ^ r)) >> 63 & 1]
+            def cond(cc):   # capstone 5: EQ 1, NE 2, HS 3, LO 4, HI 9
+                n, z, c, v = nzcv
+                return {1: z, 2: not z, 3: c, 4: not c, 9: c and not z}[cc]
+            def val(o): return x[o[1]] if o[0] == 'r' else o[1]
+            def addr(o): return x[o[1]] + o[2]
+            pc = CODE
+            for _ in range(100000):
+                if pc == CODE + len(code): return None                     # the cbz at +0x70 or fallthrough at +0xa0: no parent left, no hole
+                if pc == CODE + len(code) + 0x14: return x['x13']        # the b at +0x68: the region starts at x13
+                mn, cc, ops, text = prog[pc]; nxt = pc + 4
+                rd = ops[0][1] if ops and ops[0][0] == 'r' else ''
+                if mn == 'nop': pass
+                elif mn == 'mov': x[rd] = val(ops[1])
+                elif mn in ('add', 'sub', 'and', 'orr'):
+                    a, b = val(ops[1]), val(ops[2])
+                    x[rd] = {'add': a + b, 'sub': a - b, 'and': a & b, 'orr': a | b}[mn] & M64
+                elif mn == 'neg': x[rd] = -val(ops[1]) & M64
+                elif mn == 'cmp': sub_flags(x[rd], val(ops[1]))
+                elif mn == 'ccmp':
+                    if cond(cc): sub_flags(x[rd], val(ops[1]))
+                    else: nzcv[:] = [ops[2][1] >> k & 1 for k in (3, 2, 1, 0)]
+                elif mn == 'ldr': x[rd] = mem.get(addr(ops[1]), 0)
+                elif mn == 'ldp': a = addr(ops[2]); x[rd], x[ops[1][1]] = mem.get(a, 0), mem.get(a + 8, 0)
+                elif mn in ('cbz', 'cbnz'):
+                    if (x[rd] == 0) == (mn == 'cbz'): nxt = ops[1][1]
+                elif mn == 'b': nxt = ops[0][1]
+                elif mn.startswith('b.'):
+                    if cond(cc): nxt = ops[0][1]
+                else: self.fail(f'{mn} {text}')
+                x['xzr'] = 0; pc = nxt
+            self.fail('the search did not end')
+        def tree(regions, shape='balanced'):   # a tree of (start, size), in order; returns (memory, header address)
+            mem, header = {}, 0x1000
+            def build(lo, hi, parent):
+                if lo >= hi: return 0
+                mid = lo if shape == 'right' else hi - 1 if shape == 'left' else (lo + hi) // 2
+                node = 0x100000 + mid * 0x40
+                mem[node + 0x10], mem[node + 0x20], mem[node + 0x28] = parent, *regions[mid]
+                mem[node], mem[node + 8] = build(lo, mid, node), build(mid + 1, hi, node)
+                return node
+            mem[header] = build(0, len(regions), 0)
+            return mem, header
+        def expect(regions, align, size, lowest):
+            holes = [(a + n, b) for (a, n), (b, _) in zip(regions, regions[1:])]
+            if lowest:
+                fits = [s for lo, hi in holes for s in [(lo + align - 1) // align * align] if s + size <= hi]
+                return fits[0] if fits else None
+            fits = [s for lo, hi in reversed(holes) for s in [(lo + 0x1000 + align - 1) // align * align] if s + size + 0x1000 <= hi]
+            return fits[0] if fits else None
+        MB, base, end = 1 << 20, 0x8000000, 0x8000000 + (5 << 30)
+        rng = random.Random(4079)
+        for trial in range(300):
+            regions, at = [(base, 62 * MB)], base + 62 * MB
+            while at < end - 64 * MB:
+                at += rng.choice((0, 0, 0x1000, 2 * MB, 64 * MB)) ; n = rng.choice((2 * MB, 2 * MB, 2 * MB - 0x1000, 4 * MB, 16 * MB, 200 * MB))
+                if at + n > end - MB: break
+                regions.append((at, n)); at += n
+            regions.append((end, 0))
+            mem, header = tree(regions)
+            size = rng.choice((2 * MB, 2 * MB - 0x1000, 3 * MB, 192 * MB, 224 * MB, 6 << 30))
+            align = 0x10000 if size < 2 * MB else 2 * MB
+            with self.subTest(trial=trial, size=size):
+                self.assertEqual(run(loop, mem, header, align, size), expect(regions, align, size, False))
+                self.assertEqual(run(cut, mem, header, align, size), expect(regions, align, size, True))
+        # edge topologies: 2-sentinel empty alias region, exact-fit touching the top sentinel, and left/right-skewed trees (exercises root-exit cbz and multi-step parent climbs)
+        for label, regions, align, size in [
+            ('two_sentinels_fit', [(base, 62 * MB), (end, 0)], 2 * MB, 2 * MB),
+            ('two_sentinels_exact', [(base, 62 * MB), (end, 0)], 2 * MB, (5 << 30) - 62 * MB),
+            ('two_sentinels_full', [(base, 62 * MB), (end, 0)], 2 * MB, 6 << 30),
+            ('touching_regions', [(base, 62 * MB), (base + 62 * MB, 2 * MB), (base + 66 * MB, 2 * MB), (end, 0)], 2 * MB, 2 * MB),
+            ('touching_top_sentinel', [(base, 62 * MB), (end - 4 * MB, 2 * MB), (end, 0)], 2 * MB, 2 * MB),
+        ]:
+            for shape in ('balanced', 'left', 'right'):
+                mem, header = tree(regions, shape=shape)
+                with self.subTest(edge=label, shape=shape):
+                    self.assertEqual(run(loop, mem, header, align, size), expect(regions, align, size, False))
+                    self.assertEqual(run(cut, mem, header, align, size), expect(regions, align, size, True))
+        # two regions of 2 MB that touch, and a hole that holds a region exactly: only the cut search uses them
+        regions = [(base, 62 * MB), (base + 62 * MB, 2 * MB), (base + 66 * MB, 2 * MB), (end, 0)]
+        mem, header = tree(regions)
+        self.assertEqual(run(cut, mem, header, 2 * MB, 2 * MB), base + 64 * MB)
+        self.assertEqual(run(loop, mem, header, 2 * MB, 2 * MB), base + 70 * MB)
+        # the locator finds the loop + +0xb4 exit once, propagates alias_only, and fails closed on duplicates, loop edits, or exit mismatches
+        exit_words = list(struct.unpack('<2I', m._place_exit)) + [0x94000001]
+        def place_fn(loop_bytes=loop, tail=None):
+            tail = exit_words if tail is None else tail
+            return [0xd503201f] * 10 + list(struct.unpack('<40I', loop_bytes)) + [0xd503201f] * 5 + tail + [0xd65f03c0]
+        img = self._make_fde_image({0x400: place_fn()})
+        rule = m.place()
+        self.assertTrue(rule.get('alias_only'))
+        alias_offs = set()
+        cuts = nso_match.resolve(img, 0x2000, [rule], lambda _: None, red=False, alias_only=alias_offs)
+        expected = [(0x400 + 40 + off, old, new) for off, old, new, _ in m._place_cuts]
+        self.assertEqual([(c[0], c[1], c[2]) for c in cuts], expected)
+        self.assertEqual(alias_offs, {o for o, _, _ in expected})
+        twice = self._make_fde_image({0x400: place_fn(), 0x800: place_fn()})
+        self.assertEqual(nso_match.resolve(twice, 0x2000, [rule], lambda _: None, red=False), [])
+        changed = bytearray(loop); changed[0x30:0x34] = bytes.fromhex('1f2003d5')
+        self.assertEqual(nso_match.resolve(self._make_fde_image({0x400: place_fn(changed)}), 0x2000, [rule], lambda _: None, red=False), [])
+        self.assertEqual(nso_match.resolve(self._make_fde_image({0x400: place_fn(tail=[0xd503201f, 0xd503201f, 0x94000001])}), 0x2000, [rule], lambda _: None, red=False), [])
+        self.assertEqual(nso_match.resolve(self._make_fde_image({0x400: place_fn(tail=exit_words[:2] + [0xd503201f])}), 0x2000, [rule], lambda _: None, red=False), [])
 
     def test_game_files_name_their_own_builds(self):
         for p, m in MODS.items():
@@ -222,8 +539,8 @@ class ExternalRegistry(unittest.TestCase):
         p = root / self.gid / 'patches.py'; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(text)
         return p
 
-    def registry(self, roots=None):
-        ns: dict[str, Any] = dict(__file__=str(self.tools / 'patch_nso.py'), os=os, glob=glob, importlib=importlib)   # exec adds the registry's tables to these globals
+    def registry(self, roots=None, target="android"):
+        ns: dict[str, Any] = dict(TARGET=target, __file__=str(self.tools / 'patch_nso.py'), os=os, glob=glob, importlib=importlib)   # exec adds the registry's tables to these globals
         with mock.patch.dict(os.environ, DM_GAMES_DIR=os.pathsep.join(map(str, roots or [self.external]))):
             exec(REGISTRY_CODE, ns)
         return ns['PATCHES'], ns['PATCH_WHERE']
@@ -240,6 +557,13 @@ class ExternalRegistry(unittest.TestCase):
         (self.tools / 'engine_patches.py').write_text("MATCH_CUTS = {'main': ['engine rule'], 'sdk': ['engine sdk rule']}\n")
         tables, _ = self.registry()
         self.assertEqual(tables['SDK_MATCH_CUTS'], {'sdk': ['sdk rule', 'engine sdk rule'], 'main': ['engine rule']})
+
+    def test_deferred_placement_only_on_android(self):
+        rules = [{'name': 'ordinary'}, {'name': 'placement', 'alias_only': True}]
+        (self.tools / 'sdk_patches.py').write_text(f"MATCH_CUTS = {{'sdk': {rules!r}}}\n")
+        for target, expected in [('apple', rules[:1]), ('android', rules)]:
+            tables, _ = self.registry(target=target)
+            self.assertEqual(tables['SDK_MATCH_CUTS']['sdk'], expected)
 
     def test_repository_patches_under_bracketed_directory(self):
         tools = self.tmp / 'game [0400486024DEC000][v131072]' / 'dm/tools'; tools.mkdir(parents=True)

@@ -1502,7 +1502,7 @@ def cache_raw_loads(m, tables):
     fns = [x[2] for x in m.ins if x[0] & 0xffff == OP_FUNCTION]
     helpers = {f: h for f in fns if f != ent for h in [_raw_load_helper(m, f, tables)] if h}
     if not helpers: return 0
-    # runs of calls: one block, consecutive calls of one helper, nothing between them that writes or orders memory, addresses (H:B) + c, c + 4, ... (no carry out of c)
+    # runs of calls: one block, consecutive calls of one helper, nothing between them that writes or orders memory, one 64-bit base and increasing word offsets.
     runs = []
     for f in fns:
         if f in helpers: continue
@@ -1536,7 +1536,8 @@ def cache_raw_loads(m, tables):
                 runs.append((f, [(k, x, None)])); cur = []; continue
             if op == OP_FUNCTION_CALL and x[3] in helpers and len(x) == 6:
                 ad = addr(x[4], x[5])
-                if (cur and ad is not None and cur[-1][2] is not None and x[3] == cur[-1][1][3] and ad[:2] == cur[-1][2][:2] and ad[2] == cur[-1][2][2] + 4
+                if (cur and ad is not None and cur[-1][2] is not None and x[3] == cur[-1][1][3] and ad[:2] == cur[-1][2][:2]
+                        and ad[2] > cur[-1][2][2] and (ad[2] - cur[-1][2][2]) % 4 == 0 and ad[2] - cur[0][2][2] < 4096
                         and len(cur) < GMEM_RUN_WORDS):
                     cur.append((k, x, ad)); continue
                 if cur: runs.append((f, cur))
@@ -1546,6 +1547,11 @@ def cache_raw_loads(m, tables):
                 cur = []
         if cur: runs.append((f, cur))
     if sum(len(c) for _, c in runs) < GMEM_CACHE_MIN_CALLS: return 0
+    # As in nxnative 7756ba539, share the lookup for fields of one structure. Keep one function per length,
+    # including when different runs have different gaps. Ordinary contiguous-only functions keep their ABI.
+    def offsets(c):
+        return tuple(ad[2] - c[0][2][2] for _, _, ad in c[1:])
+    spaced = {(c[0][1][3], len(c)) for _, c in runs if offsets(c) != tuple(range(4, 4 * len(c), 4))}
     # declarations
     bty = m.add_type(OP_TYPE_BOOL)
     u32 = m.add_type(OP_TYPE_INT, 32, 0)
@@ -1555,6 +1561,9 @@ def cache_raw_loads(m, tables):
     ppriv = m.add_type(OP_TYPE_POINTER, SC_PRIVATE, u32)
     U = {v: m.add_const(u32, v) for v in (0, 1, 4, 11, 13, 21, 256, 8191, 0xffffffff)}
     U.update({4 * k: m.add_const(u32, 4 * k) for k in range(1, GMEM_RUN_WORDS)})
+    for _, c in runs:
+        for off in offsets(c):
+            if off not in U: U[off] = m.add_const(u32, off)
     z4 = m.new_id(); m._insert_decl([3 << 16 | OP_CONSTANT_NULL, v4, z4])
     caches, gfns, new_globals = {}, {}, []
     for h in helpers.values():
@@ -1568,7 +1577,7 @@ def cache_raw_loads(m, tables):
         m.ins[next(k for k, x in enumerate(m.ins) if x[0] & 0xffff == OP_ENTRY_POINT)] = m.entry
     for f, h in helpers.items():
         for n in sorted({h['vec'] or len(c) for g, c in runs if c[0][1][3] == f}):
-            gfns[f, n] = _cached_load_fn(m, h, n, caches[h['table']], f, dict(bool=bty, u32=u32, v2=v2, v4=v4, u64=u64, z4=z4, U=U))
+            gfns[f, n] = _cached_load_fn(m, h, n, caches[h['table']], f, dict(bool=bty, u32=u32, v2=v2, v4=v4, u64=u64, z4=z4, U=U), (f, n) in spaced)
     # the call sites
     done = 0
     for f in fns:
@@ -1580,7 +1589,8 @@ def cache_raw_loads(m, tables):
         rep = {}
         for c in mine:
             k0, x0, _ = c[0]; h = helpers[x0[3]]; n = h['vec'] or len(c); r = m.new_id()
-            new = [[6 << 16 | OP_FUNCTION_CALL, v4, r, gfns[x0[3], n], x0[4], x0[5]]]
+            extra = [U[off] for off in offsets(c)] if (x0[3], n) in spaced else []
+            new = [[(6 + len(extra)) << 16 | OP_FUNCTION_CALL, v4, r, gfns[x0[3], n], x0[4], x0[5], *extra]]
             for j, (_, x, _) in enumerate(c):
                 w = m.new_id()
                 new += [[5 << 16 | OP_COMPOSITE_EXTRACT, u32, w, r, j], [4 << 16 | (OP_COPY_OBJECT if x[1] == u32 else OP_BITCAST), x[1], x[2], w]]
@@ -1610,7 +1620,7 @@ def cache_raw_loads(m, tables):
     return done
 
 
-def _cached_load_fn(m, h, n, cache, helper, T):
+def _cached_load_fn(m, h, n, cache, helper, T, spaced):
     """cache_raw_loads' function for runs of n words of helper h: (low, high) of the first word → uvec4 of the n words' bits (the rest 0)"""
     ins = []
     bty, u32, v2, v4, u64, z4, U = T['bool'], T['u32'], T['v2'], T['v4'], T['u64'], T['z4'], T['U']
@@ -1640,16 +1650,20 @@ def _cached_load_fn(m, h, n, cache, helper, T):
         v = val(OP_LOAD, h['vty'], p, *h['mem'])
         return [cast(val(OP_COMPOSITE_EXTRACT, h['word'], v, k), h['word'], u32) for k in range(n)]
     fid, plo, phi = m.new_id(), m.new_id(), m.new_id()
-    fty = m.add_type(OP_TYPE_FUNCTION_, v4, h['lo'], h['hi'])
+    extra = [m.new_id() for _ in range(n - 1)] if spaced else []
+    fty = m.add_type(OP_TYPE_FUNCTION_, v4, h['lo'], h['hi'], *([u32] * len(extra)))
     E, HOT, COLD, M = m.new_id(), m.new_id(), m.new_id(), m.new_id()
     ins += [[5 << 16 | OP_FUNCTION, v4, fid, 0, fty], [3 << 16 | OP_FUNCTION_PARAMETER, h['lo'], plo], [3 << 16 | OP_FUNCTION_PARAMETER, h['hi'], phi]]
+    for param in extra: op(OP_FUNCTION_PARAMETER, u32, param)
     op(OP_LABEL, E)
     lu, hu = cast(plo, h['lo'], u32), cast(phi, h['hi'], u32)
     al, ah = [lu], [hu]
     for k in range(1, n):
-        x, y = add64(lu, hu, U[4 * k], U[0]); al.append(x); ah.append(y)
+        x, y = add64(lu, hu, extra[k - 1] if spaced else U[4 * k], U[0]); al.append(x); ah.append(y)
     c = [val(OP_LOAD, u32, v) for v in cache]
     hit = val(OP_LOGICAL_AND, bty, lt(c[1], c[0], hu, lu, eq=True), lt(ah[-1], al[-1], c[3], c[2]))
+    if spaced:   # a wrapped 64-bit end cannot be in the first word's entry
+        hit = val(OP_LOGICAL_AND, bty, hit, val(OP_ULESS_THAN_EQUAL, bty, hu, ah[-1]))
     op(OP_SELECTION_MERGE, M, 0); op(OP_BRANCH_CONDITIONAL, hit, HOT, COLD)
     # every word in the kept entry
     op(OP_LABEL, HOT)
@@ -1664,7 +1678,13 @@ def _cached_load_fn(m, h, n, cache, helper, T):
     ins.append([7 << 16 | OP_PHI, u32, k0, U[0], COLD, k1, LC]); ins.append([7 << 16 | OP_PHI, v4, acc, z4, COLD, acc2, LC])
     op(OP_LOOP_MERGE, LM, LC, LOOP_DONT_UNROLL); op(OP_BRANCH, LB)
     op(OP_LABEL, LB)
-    x, y = add64(lu, hu, val(OP_IMUL, u32, k0, U[4]), U[0])
+    if spaced:
+        offset = U[0]
+        for j, param in enumerate(extra, 1):
+            offset = val(OP_SELECT, u32, val(OP_IEQUAL_, bty, k0, m.add_const(u32, j)), param, offset)
+    else:
+        offset = val(OP_IMUL, u32, k0, U[4])
+    x, y = add64(lu, hu, offset, U[0])
     chunk = val(OP_BITWISE_OR, u32, val(OP_SHL_LOGICAL, u32, y, U[11]), val(OP_SHR_LOGICAL, u32, x, U[21]))
     hw = word(cast(val(OP_BITWISE_AND, u32, chunk, U[8191]), u32, ity), 6)
     hidx = val(OP_BITWISE_AND, u32, hw, U[8191])

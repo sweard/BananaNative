@@ -81,6 +81,7 @@ static int child_burst(int kind) {
     return WIFEXITED(st) && WEXITSTATUS(st) == 0;
 }
 int main(void) {
+    CHECK(!h_oe_TensorRt(), "IsTensorRtSupported without an application proxy");
     unsigned char capture_work[16] = { [0] = 0xab, [15] = 0xcd };
     h_oe_EnableGameplayRec(capture_work, sizeof capture_work);
     CHECK(capture_work[0] == 0xab && capture_work[15] == 0xcd, "gameplay recording leaves the guest work buffer alone");

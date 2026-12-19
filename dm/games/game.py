@@ -127,6 +127,9 @@ def scene_args(g):
     return out
 
 
+# guest_vk words: fixes of the guest Vulkan layer (dm/gfx/vk_android/vka_guest.c) a game that renders with Vulkan itself gets only when its profile names them; each emits
+# DM_GAME_GVK_<WORD> 0 / 1, which a DM_VK_GUEST_* switch overrides
+GUEST_VK = ('mailbox',)
 # nn::settings::LanguageCode of the console's 18 languages (hle_oe.c dm_lang_code; the launcher's GameLanguage.CODES)
 LANGUAGE_CODES = ('ja', 'en-US', 'en-GB', 'fr', 'fr-CA', 'de', 'it', 'es', 'es-419', 'nl', 'pt', 'pt-BR', 'ru', 'ko', 'zh-Hans', 'zh-Hant', 'pl', 'th')
 
@@ -432,6 +435,8 @@ def header_one(g):
     om = g.get('op_mode', 'console')   # the operation mode reported at start (hle_oe.c dm_opmode; DM_OPMODE overrides): console = docked, handheld = touch screen in use (Super Mario Galaxy's pointer)
     if om not in ('console', 'handheld'): sys.exit(f'{g.id}: op_mode must be console or handheld: {om}')
     if pl == 'touch' and om != 'handheld': sys.exit(f'{g.id}: pad_layout touch needs op_mode handheld (the touch screen reaches the game only in handheld mode)')
+    gvk = g.words('guest_vk', '')   # Android, a game that renders with Vulkan itself: the guest Vulkan layer's fixes it gets (vka_guest.c; GUEST_VK, each with a DM_VK_GUEST_* switch). None = none
+    if [w for w in gvk if w not in GUEST_VK] or len(set(gvk)) != len(gvk): sys.exit(f'{g.id}: guest_vk takes words of {" ".join(GUEST_VK)}, each once: {" ".join(gvk)}')
     langs = g.words('languages', '')   # the console languages the game ships (hle_oe.c dm_lang_limit): the language it is given is one of them, as on a console, where the system gives a game only a language its control data lists. None = no limit
     bad = [c for c in langs if c not in LANGUAGE_CODES]
     if bad: sys.exit(f'{g.id}: languages: not a console language code: {" ".join(bad)} (the codes: {" ".join(LANGUAGE_CODES)})')
@@ -806,6 +811,7 @@ def header_one(g):
          *([f'#define DM_GAME_SHARED_FONT_TTF {int(sf == "ttf")}'] if g.get('shared_font', '') else []),   # without the key the host decides by the SDK version (hle_sdk16.c)
          f'#define DM_GAME_PAD_LAYOUT {("simple", "full", "touch").index(pl)}',
          f'#define DM_GAME_OPMODE {int(om == "console")}',
+         *[f'#define DM_GAME_GVK_{w.upper()} {int(w in gvk)}' for w in GUEST_VK],
          f'#define DM_GAME_PERF_BOOST {int(pm == "boost")}',
          f'#define DM_GAME_LANGUAGES {q(" ".join(langs))}',
          *([f'#define DM_GAME_DLSS_INPUT_LOWER_DIV {dlo}', f'#define DM_GAME_DLSS_INPUT_UPPER_DIV {dhi}'] if dlr else []),   # without the key no lines (hle_nvn.c: 0 0, the optimal size alone)

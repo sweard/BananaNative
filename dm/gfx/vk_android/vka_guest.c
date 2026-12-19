@@ -21,6 +21,14 @@
 #include <vulkan/vulkan_vi.h>
 #include <string.h>
 #include <time.h>
+#if __has_include("game_profile.h")
+#include "game_profile.h"
+#endif
+// The fixes below that only some games need are on where the game's profile names them (game.tsv guest_vk; dm/games/game.py), off for every other game; each has a
+// DM_VK_GUEST_* switch that overrides the profile (read once)
+#ifndef DM_GAME_GVK_MAILBOX
+#define DM_GAME_GVK_MAILBOX 0
+#endif
 
 void mtl_present_progress(uint64_t *queued, uint64_t *done);
 void mtl_present_wait_until(uint64_t ticket, uint64_t deadline);
@@ -377,10 +385,16 @@ GV(vkGetPhysicalDeviceSurfaceFormats2KHR, VkResult, VkPhysicalDevice pd, const V
     if (f) for (uint32_t i = 0; i < *n; i++) f[i].surfaceFormat = formats[i];
     return result;
 }
+// MAILBOX as well, for a game whose profile asks for it (guest_vk mailbox; DM_VK_GUEST_MAILBOX=0/1 overrides, read once): Mewgenics (SDL3's GPU API) asks for it and
+// aborts when the surface does not list it. The mode a swapchain asks for is only logged: every guest frame goes through the host's present thread and its FIFO pacing
+// (vka_present.c). Without it the surface lists FIFO alone
+static const VkPresentModeKHR present_modes[] = {VK_PRESENT_MODE_FIFO_KHR, VK_PRESENT_MODE_MAILBOX_KHR};
 GV(vkGetPhysicalDeviceSurfacePresentModesKHR, VkResult, VkPhysicalDevice pd, VkSurfaceKHR s, uint32_t *n, VkPresentModeKHR *m) {
-    (void)pd; (void)s; if (!m) { *n = 1; return VK_SUCCESS; }
-    if (!*n) return VK_INCOMPLETE;
-    *n = 1; m[0] = VK_PRESENT_MODE_FIFO_KHR; return VK_SUCCESS;
+    (void)pd; (void)s;
+    static int mb = -1; if (mb < 0) mb = VKA_ENV("DM_VK_GUEST_MAILBOX", DM_GAME_GVK_MAILBOX) != 0;
+    const uint32_t k = mb ? 2 : 1;
+    if (!m) { *n = k; return VK_SUCCESS; }
+    uint32_t c = *n < k ? *n : k; memcpy(m, present_modes, c * sizeof *m); *n = c; return c < k ? VK_INCOMPLETE : VK_SUCCESS;
 }
 
 // ---------- Device and queues ----------

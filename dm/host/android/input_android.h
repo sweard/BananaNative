@@ -36,6 +36,8 @@ NXHOST_API bool nxhost_input_motion(int device, const float acc_ms2[3], const fl
 NXHOST_API void nxhost_input_touch(int action, int id, float x, float y);
 // The view's size in pixels and where the game's picture lies in it (normalized; 0, 0, 1, 1 when the picture fills the view)
 NXHOST_API void nxhost_touch_layout(float view_w, float view_h, float pic_x, float pic_y, float pic_w, float pic_h);
+NXHOST_API void nxhost_touch_mouse(bool on);   // the launcher's Touch input is Mouse (a profile with touch_mouse): every touch drives the emulated mouse (dm_mouse_mode); before the start too
+NXHOST_API void nxhost_touch_mouse_config(int keep, int hold, int window_ms);   // the launcher's Mouse settings (dm_mouse_config): keep last position, tap and hold, the window in ms
 NXHOST_API void nxhost_touch_controls_enable(bool on);   // on by default; off sends every touch to the game (a gamepad is in use, say)
 // The on-screen controls to draw: their count, and each one's kind / buttons / centre / radius / label (input_map.h). pressed: what each holds now, stick: deflection (-1..1, y up)
 NXHOST_API int nxhost_touch_controls(nxhost_touch_control *out, int max);

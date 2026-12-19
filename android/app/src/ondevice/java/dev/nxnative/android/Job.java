@@ -80,7 +80,7 @@ final class Job {
         for (String s : STEPS) steps.put(s, new JSONObject().put("state", "pending").put("done", 0).put("total", 0).put("stage", ""));
         o.put("steps", steps);
         Job j = new Job(fileOf(r.work), o);
-        if (codeOnly) j.codeOnly(true);
+        if (codeOnly || ShaderLibs.noShaderStep(r.titleId)) j.codeOnly(true);   // a game with no NVN shaders has no shaders step (ShaderLibs.noShaderStep)
         return j;
     }
 
@@ -90,6 +90,7 @@ final class Job {
      * into a real pack: its rebuild goes to ondevice/fake-pack.
      */
     static Job adopt(DumpCheck.Result r, File packDir, boolean code, boolean shaders) throws JSONException {
+        if (ShaderLibs.noShaderStep(r.titleId)) shaders = false;   // nothing to split or translate: the code alone (ShaderLibs.noShaderStep)
         Job j = create(r, packDir);
         boolean fake = "fake".equals(BuildConfig.NX_PACK_ENGINE);
         boolean ready = !code && !shaders;
@@ -112,7 +113,10 @@ final class Job {
         try {
             JSONObject o = new JSONObject(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
             if (o.optInt("format") != FORMAT) throw new IOException(f + ": job format " + o.optInt("format") + ", this app writes " + FORMAT);
-            return new Job(f, o);
+            Job j = new Job(f, o);
+            // A job of a game with no NVN shaders that an older app made with the shader steps (its split stopped: the profile has no shader_groups) goes on with the code only
+            if (!j.codeOnly() && !"done".equals(j.state()) && ShaderLibs.noShaderStep(j.titleId())) j.codeOnly(true);
+            return j;
         } catch (JSONException e) {
             throw new IOException(f + ": " + e.getMessage());
         }

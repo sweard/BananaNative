@@ -855,6 +855,326 @@ static void t_sideways_joy(void) {
     CHECK(axes[0] == 9000 && axes[1] == 12000 && !axes[2] && !axes[3], "vertical Joy-Con keeps the original directions");
 }
 
+// The touch mouse (DM_TOUCH_MOUSE=1, hle_nmouse.h) against a model of Mewgenics' NN_Mouse::Update (main+0x9e74a0): the standard-mouse handle, 16 states, state 0's x/y minus the
+// game's own pointer as the step, a step equal to the last applied one skipped, the pointer written back every frame, buttons taken when 16 states came back
+typedef struct { int32_t px, py, lx, ly; uint32_t lb; int downs, ups, rdowns, rups, n; int32_t ex, ey; int64_t seq; } nm_game;
+static void nm_update(nm_game *g) {
+    uint64_t h = 0; uint32_t type = 0; int count = -1; uint8_t st[16][0x30] = {0};
+    if (!h_hid_NmouseStd(&h)) return;
+    CHECK(h_hid_NmouseStates(&count, st, 16, h) == 1 && count == 16, "the touch mouse returns 16 states each read");
+    h_hid_NmouseTypes(&type, h);
+    CHECK(type == 1u << 3, "the touch mouse is a standard mouse (type bit 3)");
+    int64_t s0, s1; memcpy(&s0, st[0], 8); memcpy(&s1, st[15], 8);
+    CHECK(s0 > g->seq && s0 - s1 == 15, "sampling numbers grow, newest first");
+    g->seq = s0;
+    int32_t sx, sy; uint32_t b, attr; memcpy(&sx, st[0] + 0x10, 4); memcpy(&sy, st[0] + 0x14, 4); memcpy(&b, st[0] + 0x28, 4); memcpy(&attr, st[0] + 0x2c, 4);
+    CHECK(attr & 2, "connected attribute");
+    int32_t ax = sx - g->px, ay = sy - g->py;
+    if (ax != g->lx || ay != g->ly) { g->px += ax; g->py += ay; g->lx = ax; g->ly = ay; }
+    CHECK(h_hid_NmousePos(h, g->px, g->py), "the touch mouse takes the write-back");
+    if ((b ^ g->lb) & 1) { if (b & 1) { g->downs++; g->ex = g->px; g->ey = g->py; } else g->ups++; }
+    if ((b ^ g->lb) & 2) { if (b & 2) { g->rdowns++; g->ex = g->px; g->ey = g->py; } else g->rups++; }
+    g->lb = b; g->n++;
+}
+static void nm_frames(nm_game *g, int k) { for (int i = 0; i < k; i++) { nm_update(g); motion_now += 16666667; } }
+static void nm_touch(float x, float y) { dm_touch t = {0, x, y}; dm_mouse_set(&t, 1); }
+static void nm_lift(void) { dm_mouse_set(NULL, 0); }
+static void t_nmouse(void) {
+    // Off (DM_TOUCH_MOUSE unset): the answers as before, the range kept
+    g_nm_mode = 0; atomic_store(&g_nm_live, 0);
+    int rw = g_nmouse_range[0], rh = g_nmouse_range[1];
+    h_hid_NmouseInit(NULL, 0, 1920, 1080);
+    CHECK(g_nm_range[0] == 1920 && g_nm_range[1] == 1080, "InitializeNmouse's range is kept with the switch off");
+    CHECK(g_nmouse_range[0] == rw && g_nmouse_range[1] == rh, "GetNmousePointerRanges' answer does not change");
+    uint64_t h = 7; uint32_t type = 9; int count = 5; uint8_t st[16][0x30]; memset(st, 0xab, sizeof st);
+    CHECK(!h_hid_NmouseStd(&h) && h == 7, "off: no standard mouse, the handle untouched");
+    CHECK(h_hid_NmouseTypes(&type, NM_HANDLE) == 1 && type == 0, "off: no type");
+    CHECK(h_hid_NmouseStates(&count, st, 16, NM_HANDLE) == 1 && count == 0 && st[0][0] == 0xab, "off: no states, nothing written");
+    CHECK(h_hid_NmousePos(0, 1, 2) && !h_hid_NmousePos(NM_HANDLE, 1, 2), "off: only the merged handle takes a position");
+    CHECK(!dm_mouse_active(), "off: the front end keeps the touch screen");
+    nm_touch(0.5f, 0.5f); nm_lift();
+    CHECK(h_hid_NmouseStates(&count, st, 16, NM_HANDLE) == 1 && count == 0, "off: fingers change nothing");
+    // On
+    g_nm_mode = 1; h_hid_NmouseInit(NULL, 0, 1920, 1080);
+    CHECK(dm_mouse_active(), "on: the front end's fingers drive the mouse");
+    CHECK(h_hid_NmouseStd(&h) && h == NM_HANDLE && h != 0, "on: one standard mouse, not the merged handle");
+    CHECK(h_hid_NmousePos(0, 1, 2), "on: the merged handle still takes a position");
+    nm_game g = {960, 540};   // the game starts its pointer at the centre
+    nm_frames(&g, 3);
+    CHECK(g.px == 960 && g.py == 540 && !g.downs, "no finger: the pointer stays");
+    // Write-back round trip: with no finger the pointer stays where the game put it
+    g.px = 500; g.py = 400; CHECK(h_hid_NmousePos(h, 500, 400), "write-back"); nm_frames(&g, 3);
+    CHECK(g.px == 500 && g.py == 400, "the pointer stays where the game wrote it");
+    // Snap: the pointer goes to the finger, no button
+    nm_touch(0.75f, 0.25f); nm_frames(&g, 2);
+    CHECK(g.px == 1440 && g.py == 270 && !g.downs, "touch down snaps the pointer to the finger, no click");
+    // Hover drag at a constant speed: every frame follows within a pixel (an equal step twice in a row would be skipped by the game)
+    for (int i = 1; i <= 12; i++) { nm_touch(0.75f - i * 0.01f, 0.25f); nm_frames(&g, 1); int32_t want = (int32_t)((0.75f - i * 0.01f) * 1920); CHECK(abs(g.px - want) <= 1, "the pointer follows a moving finger"); }
+    nm_frames(&g, 2);
+    int32_t fx = (int32_t)(0.63f * 1920);
+    CHECK(abs(g.px - fx) <= 1 && g.py == 270, "a stopped finger: the pointer is on it");
+    // Finger held still, the game writes back another position (also exactly one step back): the pointer still comes back to the finger
+    g.px = 100; g.py = 100; h_hid_NmousePos(h, 100, 100); nm_frames(&g, 4);
+    CHECK(g.px == fx && g.py == 270, "finger held still, game writes back elsewhere: converges on the finger");
+    nm_touch(0.64f, 0.25f); nm_frames(&g, 1); g.px -= g.lx; g.py -= g.ly; h_hid_NmousePos(h, g.px, g.py); nm_frames(&g, 4);
+    CHECK(g.px == (int32_t)(0.64f * 1920) && g.py == 270, "finger held still, the game undoes the last step: converges on the finger");
+    nm_lift(); nm_frames(&g, 4);
+    CHECK(!g.downs && !g.ups, "a long hold is no click");
+    // Tap: down and up between two reads = one click, at the tap, sent once the double-tap window (NM_DTAP_NS) has gone by with no second touch
+    motion_now += 1000000000ull; nm_touch(0.1f, 0.9f); motion_now += 50000000; nm_lift();
+    nm_frames(&g, 7);    // ~117 ms after the lift: still inside the window (150 ms by default)
+    CHECK(!g.downs && !g.ups, "a tap's click waits for the double-tap window");
+    nm_frames(&g, 8);    // ~250 ms
+    CHECK(g.downs == 1 && g.ups == 1, "a tap is one click, once the window has passed");
+    CHECK(g.ex == 192 && g.ey == (int32_t)(0.9f * 1080), "the click is at the tap");
+    // Tap over several reads, then a slow press and a swipe: no click from those
+    motion_now += 1000000000ull; nm_touch(0.5f, 0.5f); nm_frames(&g, 3); nm_lift(); nm_frames(&g, 24);
+    CHECK(g.downs == 2 && g.ups == 2, "a tap over a few reads is one click");
+    motion_now += 1000000000ull; nm_touch(0.4f, 0.5f); nm_frames(&g, 20); nm_lift(); nm_frames(&g, 24);
+    nm_touch(0.4f, 0.5f); nm_frames(&g, 1); nm_touch(0.45f, 0.5f); nm_frames(&g, 1); nm_lift(); nm_frames(&g, 24);
+    CHECK(g.downs == 2 && g.ups == 2, "a slow press or a swipe is no click");
+    // Click-drag held still: tap, then press again near it within the window and hold past a tap's time: no click from the tap; the left button is held from that press to the lift
+    motion_now += 1000000000ull; nm_touch(0.3f, 0.3f); nm_frames(&g, 2); nm_lift(); nm_frames(&g, 3);
+    CHECK(g.downs == 2 && g.ups == 2, "the drag's first tap sends nothing yet");
+    nm_touch(0.301f, 0.302f); nm_frames(&g, 3);
+    CHECK(g.downs == 2 && !(g.lb & 1), "a second touch held under a tap's time: not decided yet, no button");
+    nm_frames(&g, 12);   // held ~250 ms
+    CHECK(g.downs == 3 && (g.lb & 1), "tap then hold: the left button is down, with no click before it");
+    CHECK(abs(g.ex - 577) <= 1 && abs(g.ey - 326) <= 1, "the button goes down where the finger went down");
+    int held = 1;
+    for (int i = 1; i <= 10; i++) { nm_touch(0.3f + i * 0.02f, 0.3f); nm_frames(&g, 1); held &= g.lb & 1; }
+    nm_frames(&g, 2);
+    CHECK(held && abs(g.px - 960) <= 1, "the button stays down while the pointer follows the finger");
+    nm_lift(); nm_frames(&g, 24);
+    CHECK(g.downs == 3 && g.ups == 3 && !(g.lb & 1) && abs(g.px - 960) <= 1, "lifting releases the button where the finger was, and the tap never clicked");
+    // Click-drag moved at once: the second touch moves past the slop before a tap's time is up: a drag from where it went down, no click
+    motion_now += 1000000000ull; nm_touch(0.5f, 0.3f); motion_now += 40000000; nm_lift(); nm_frames(&g, 2);
+    nm_touch(0.5f, 0.3f); nm_frames(&g, 1);
+    CHECK(g.downs == 3, "the second touch just down: no button yet");
+    nm_touch(0.55f, 0.3f); nm_frames(&g, 3);
+    CHECK(g.downs == 4 && (g.lb & 1) && g.ex == 960 && g.ey == 324, "a second touch that moves is a drag, pressed where it went down");
+    nm_touch(0.6f, 0.3f); nm_frames(&g, 2); nm_lift(); nm_frames(&g, 24);
+    CHECK(g.downs == 4 && g.ups == 4 && abs(g.px - 1152) <= 1, "the moved drag: released at the lift, the tap never clicked");
+    // A held second touch the game did not read in between (the front end's events alone decide): one press and release, not the tap's click as well
+    motion_now += 1000000000ull; nm_touch(0.7f, 0.7f); motion_now += 40000000; nm_lift(); motion_now += 80000000; nm_touch(0.7f, 0.7f); motion_now += 400000000; nm_lift(); nm_frames(&g, 24);
+    CHECK(g.downs == 5 && g.ups == 5, "a drag with no read between: one press and release");
+    // Two quick taps: two clicks (the game's double click), both at the first tap, sent at the second lift with no wait
+    motion_now += 1000000000ull; nm_touch(0.6f, 0.6f); motion_now += 30000000; nm_lift(); nm_frames(&g, 1);
+    motion_now += 30000000; nm_touch(0.605f, 0.61f); motion_now += 30000000; nm_lift(); nm_frames(&g, 8);
+    CHECK(g.downs == 7 && g.ups == 7, "a double tap is two clicks, without waiting for the window");
+    CHECK(g.ex == 1152 && g.ey == 648, "the double click is at the first tap");
+    nm_frames(&g, 24);
+    CHECK(g.downs == 7, "no third click after a double tap");
+    // A tap, then a touch far from it within the window: the tap's click at once, then the new touch points with no button
+    motion_now += 1000000000ull; nm_touch(0.2f, 0.8f); motion_now += 40000000; nm_lift(); nm_frames(&g, 2);
+    CHECK(g.downs == 7, "the tap waits");
+    nm_touch(0.8f, 0.2f); nm_frames(&g, 6);
+    CHECK(g.downs == 8 && g.ups == 8 && g.ex == 384 && g.ey == 864, "a far touch in the window: the tap's click goes out at the tap");
+    CHECK(g.px == 1536 && g.py == 216 && !g.lb, "then the far touch points, with no button");
+    nm_frames(&g, 20); nm_lift(); nm_frames(&g, 24);
+    CHECK(g.downs == 8 && g.ups == 8, "the far touch held: no click of its own");
+    // Two-finger tap: one right click where the first finger is, no left click
+    motion_now += 1000000000ull;
+    { dm_touch two[2] = {{0, 0.2f, 0.2f}, {1, 0.4f, 0.4f}}; dm_mouse_set(two, 1); nm_frames(&g, 1); dm_mouse_set(two, 2); nm_frames(&g, 2); dm_mouse_set(two + 1, 1); nm_lift(); nm_frames(&g, 24); }
+    CHECK(g.rdowns == 1 && g.rups == 1 && g.downs == 8 && !g.lb, "a two-finger tap is one right click");
+    CHECK(g.ex == 384 && g.ey == 216, "the right click is at the first finger");
+    // A tap, then a two-finger tap near it within the window: the right click only, the tap's click is dropped
+    motion_now += 1000000000ull; nm_touch(0.2f, 0.2f); motion_now += 40000000; nm_lift(); nm_frames(&g, 2);
+    { dm_touch two[2] = {{0, 0.2f, 0.2f}, {1, 0.3f, 0.3f}}; dm_mouse_set(two, 1); nm_frames(&g, 1); dm_mouse_set(two, 2); nm_frames(&g, 2); dm_mouse_set(two + 1, 1); nm_lift(); nm_frames(&g, 24); }
+    CHECK(g.rdowns == 2 && g.rups == 2 && g.downs == 8 && !g.lb, "a two-finger tap cancels a tap's deferred click");
+    // ... also when both fingers land together
+    motion_now += 1000000000ull; nm_touch(0.2f, 0.2f); motion_now += 40000000; nm_lift(); nm_frames(&g, 2);
+    { dm_touch two[2] = {{0, 0.2f, 0.2f}, {1, 0.3f, 0.3f}}; dm_mouse_set(two, 2); nm_frames(&g, 2); nm_lift(); nm_frames(&g, 24); }
+    CHECK(g.rdowns == 3 && g.downs == 8 && !g.lb, "two fingers down at once after a tap: right click, no left click");
+    // Back off: the earlier answers again
+    g_nm_mode = 0; atomic_store(&g_nm_live, 0);
+    CHECK(!h_hid_NmouseStd(&h) && h_hid_NmouseStates(&count, st, 16, NM_HANDLE) == 1 && count == 0, "off again: no device");
+
+    // The launcher's Touch input (dm_mouse_mode), DM_TOUCH_MOUSE unset. Set before the game's InitializeNmouse: on once the range is known
+    g_nm_range[0] = g_nm_range[1] = 0;
+    dm_mouse_mode(1);
+    CHECK(!dm_mouse_active() && !h_hid_NmouseStd(&h), "Mouse before the range is known: no device yet");
+    h_hid_NmouseInit(NULL, 0, 1920, 1080);
+    CHECK(dm_mouse_active() && h_hid_NmouseStd(&h) && h == NM_HANDLE, "Mouse set at start: on at InitializeNmouse");
+    nm_game g2 = {960, 540};
+    motion_now += 1000000000ull; nm_touch(0.25f, 0.5f); motion_now += 50000000; nm_lift(); nm_frames(&g2, 24);
+    CHECK(g2.downs == 1 && g2.ups == 1 && g2.ex == 480 && g2.ey == 540, "Mouse set at start: a tap is one click at the tap");
+    // Switched off while the game runs: the answers before, a finger changes nothing
+    dm_mouse_mode(0);
+    h = 7; count = 5; type = 9; memset(st, 0xab, sizeof st);
+    CHECK(!dm_mouse_active() && !h_hid_NmouseStd(&h) && h == 7, "Touch input not Mouse: no standard mouse, the handle untouched");
+    CHECK(h_hid_NmouseTypes(&type, NM_HANDLE) == 1 && type == 0, "not Mouse: no type");
+    CHECK(h_hid_NmouseStates(&count, st, 16, NM_HANDLE) == 1 && count == 0 && st[0][0] == 0xab, "not Mouse: no states, nothing written");
+    CHECK(h_hid_NmousePos(0, 1, 2) && !h_hid_NmousePos(NM_HANDLE, 1, 2), "not Mouse: only the merged handle takes a position");
+    nm_touch(0.5f, 0.5f); nm_lift();
+    CHECK(h_hid_NmouseStates(&count, st, 16, NM_HANDLE) == 1 && count == 0, "not Mouse: fingers change nothing");
+    // Switched on again while the game runs (the range is known): on at once, a fresh mouse
+    dm_mouse_mode(1);
+    CHECK(dm_mouse_active() && h_hid_NmouseStd(&h) && h == NM_HANDLE, "Mouse again while the game runs: on at once");
+    nm_game g3 = {g2.px, g2.py};   // a fresh mouse: its sampling numbers start again, as a mouse plugged in again
+    nm_frames(&g3, 2);
+    CHECK(g3.px == g2.px && g3.py == g2.py && !g3.downs, "Mouse again: no finger, the pointer stays and no click");
+    motion_now += 1000000000ull; nm_touch(0.75f, 0.25f); nm_frames(&g3, 2);
+    CHECK(g3.px == 1440 && g3.py == 270 && !g3.downs, "Mouse again: a touch snaps the pointer, no click");
+    nm_frames(&g3, 20); nm_lift(); nm_frames(&g3, 4);
+    CHECK(!g3.downs && !g3.ups, "Mouse again: a long hold is no click");
+    // Mouse left mid-drag (the front end lets its fingers go to the mouse first, nxhost_touch_mouse): the release reaches the game before the device goes away
+    motion_now += 1000000000ull; nm_touch(0.5f, 0.5f); motion_now += 40000000; nm_lift(); nm_frames(&g3, 2); nm_touch(0.5f, 0.5f); nm_frames(&g3, 16);
+    CHECK(g3.downs == 1 && (g3.lb & 1), "mid-drag: the left button is down");
+    nm_touch(0.6f, 0.5f); nm_frames(&g3, 1);
+    nm_lift(); dm_mouse_mode(0);   // the lift is queued behind the pointer's move; leaving lets the button go at once
+    CHECK(!dm_mouse_active() && h_hid_NmouseStd(&h) && h == NM_HANDLE, "left Mouse with a button down: the fingers go back at once, the device stays");
+    nm_touch(0.1f, 0.1f); nm_lift();   // a touch now is the touch screen's, not the mouse's
+    int n0 = g3.n; nm_frames(&g3, 1);
+    CHECK(g3.n == n0 + 1 && g3.ups == 1 && !g3.lb, "the next read reports the button up");
+    nm_frames(&g3, 1);
+    CHECK(g3.n == n0 + 2 && !g3.lb && h_hid_NmouseStd(&h), "a second read with the buttons up, the device still there");
+    CHECK(h_hid_NmouseStates(&count, st, 16, NM_HANDLE) == 1 && count == 0, "the read after them finds no device");
+    nm_frames(&g3, 2);
+    CHECK(g3.n == n0 + 2 && !h_hid_NmouseStd(&h) && h_hid_NmouseStates(&count, st, 16, NM_HANDLE) == 1 && count == 0, "gone: no handle, no more states");
+    // Mouse again while leaving: on at once (a fresh mouse, buttons up)
+    dm_mouse_mode(1); nm_game g4 = {g3.px, g3.py};
+    motion_now += 1000000000ull; nm_touch(0.5f, 0.5f); motion_now += 40000000; nm_lift(); nm_frames(&g4, 2); nm_touch(0.5f, 0.5f); nm_frames(&g4, 16);
+    CHECK(g4.downs == 1 && (g4.lb & 1), "a second drag: the left button is down");
+    dm_mouse_mode(0); dm_mouse_mode(1);
+    CHECK(dm_mouse_active() && h_hid_NmouseStd(&h), "Mouse again while leaving: on at once");
+    nm_frames(&g4, 4);
+    CHECK(g4.ups == 1 && !g4.lb && g4.downs == 1 && h_hid_NmouseStd(&h), "Mouse again while leaving: the button is up, no new click, the device stays (its sampling numbers go on)");
+    nm_lift(); nm_frames(&g4, 24);
+    CHECK(g4.downs == 1, "the finger that was down before is no new gesture");
+    // Left Mouse with only a deferred click (no button down): the device goes at once, the click is dropped
+    motion_now += 1000000000ull; nm_touch(0.3f, 0.3f); motion_now += 40000000; nm_lift(); nm_frames(&g4, 2);
+    dm_mouse_mode(0);
+    CHECK(!dm_mouse_active() && !h_hid_NmouseStd(&h), "left Mouse with no button down: gone at once");
+    dm_mouse_mode(1); nm_game g5 = {g4.px, g4.py}; nm_frames(&g5, 24);   // a fresh mouse again
+    CHECK(!g5.downs && !g5.ups, "the dropped tap does not click later");
+    // DM_TOUCH_MOUSE=1 wins over the setting
+    g_nm_mode = 1; dm_mouse_mode(0);
+    CHECK(dm_mouse_active() && h_hid_NmouseStd(&h), "DM_TOUCH_MOUSE=1 keeps the mouse on when Touch input is not Mouse");
+    g_nm_mode = 0; dm_mouse_mode(0);
+    CHECK(!dm_mouse_active() && !h_hid_NmouseStd(&h), "neither: off");
+}
+
+// The launcher's Mouse settings (dm_mouse_config, hle_nmouse.h nm_cfg): Mouse position (snap / keep), Drag and drop action (double tap / hold), the window (100..500 ms)
+static int32_t nmx(float v) { return (int32_t)(v * (float)1920); }
+static int32_t nmy(float v) { return (int32_t)(v * (float)1080); }
+static void t_nmouse_cfg(void) {
+    CHECK(nm_win_ns(80) == 100000000ull && nm_win_ns(520) == 500000000ull && nm_win_ns(260) == 250000000ull && nm_win_ns(280) == 300000000ull && nm_win_ns(150) == NM_DTAP_NS,
+          "the window: 100..500 ms, by 50");
+    g_nm_mode = 0; dm_mouse_mode(1);
+    uint64_t h = 0; CHECK(dm_mouse_active() && h_hid_NmouseStd(&h) && h == NM_HANDLE, "settings: the mouse is on");
+    CHECK(!g_nm.keep && !g_nm.hold && g_nm.win == NM_DTAP_NS, "the defaults: snap, double tap, 150 ms");
+    nm_game g = {960, 540}; nm_frames(&g, 2);
+    g.px = 500; g.py = 400; h_hid_NmousePos(h, 500, 400); nm_frames(&g, 3);
+    int d0, u0;
+    // Double tap, window 100 ms: the tap's click comes sooner
+    dm_mouse_config(0, 0, 100);
+    CHECK(!g_nm.keep && !g_nm.hold && g_nm.win == 100000000ull, "window 100 ms taken");
+    d0 = g.downs; motion_now += 1000000000ull; nm_touch(0.2f, 0.2f); motion_now += 50000000; nm_lift();
+    nm_frames(&g, 4); CHECK(g.downs == d0, "window 100: no click ~67 ms after the lift");
+    nm_frames(&g, 8); CHECK(g.downs == d0 + 1 && g.ups == g.downs && g.ex == nmx(0.2f) && g.ey == nmy(0.2f), "window 100: the click at the tap by ~200 ms");
+    // Window 500 ms: the click waits longer, and a second touch 400 ms after the tap is still a drag
+    dm_mouse_config(0, 0, 500);
+    d0 = g.downs; motion_now += 1000000000ull; nm_touch(0.3f, 0.3f); motion_now += 50000000; nm_lift();
+    nm_frames(&g, 25); CHECK(g.downs == d0, "window 500: no click ~417 ms after the lift");
+    nm_frames(&g, 12); CHECK(g.downs == d0 + 1 && g.ups == g.downs, "window 500: one click after the window");
+    d0 = g.downs; u0 = g.ups; motion_now += 1000000000ull; nm_touch(0.3f, 0.3f); motion_now += 50000000; nm_lift();
+    nm_frames(&g, 24); nm_touch(0.31f, 0.3f); nm_frames(&g, 16);
+    CHECK(g.downs == d0 + 1 && (g.lb & 1) && g.ex == nmx(0.31f), "window 500: a touch near the tap 400 ms later and held is a drag (left held, no click first)");
+    for (int i = 1; i <= 5; i++) { nm_touch(0.31f + i * 0.02f, 0.3f); nm_frames(&g, 1); }
+    nm_lift(); nm_frames(&g, 40);
+    CHECK(g.downs == d0 + 1 && g.ups == u0 + 1 && !g.lb && abs(g.px - nmx(0.41f)) <= 1, "window 500: the drag lets go at the lift, no click after");
+    // Tap and hold (window 250 ms)
+    dm_mouse_config(0, 1, 250);
+    CHECK(!g_nm.keep && g_nm.hold && g_nm.win == 250000000ull, "tap and hold taken");
+    d0 = g.downs; motion_now += 1000000000ull; nm_touch(0.6f, 0.6f); nm_frames(&g, 2); nm_lift(); nm_frames(&g, 3);
+    CHECK(g.downs == d0 + 1 && g.ups == g.downs && g.ex == nmx(0.6f) && g.ey == nmy(0.6f), "hold: a quick tap clicks at once, at the finger (snap)");
+    d0 = g.downs; motion_now += 1000000000ull; nm_touch(0.6f, 0.6f); nm_frames(&g, 2); nm_lift(); nm_frames(&g, 3);
+    CHECK(g.downs == d0 + 1 && g.ups == g.downs, "hold: a second quick tap is its own click at once (a double click)");
+    d0 = g.downs; motion_now += 1000000000ull; nm_touch(0.5f, 0.5f); nm_frames(&g, 12); nm_lift(); nm_frames(&g, 3);
+    CHECK(g.downs == d0 + 1 && g.ups == g.downs, "hold: lifted at 200 ms (before the window, past a tap's time) is a click");
+    d0 = g.downs; u0 = g.ups; motion_now += 1000000000ull; nm_touch(0.4f, 0.4f); nm_frames(&g, 14);
+    CHECK(g.downs == d0, "hold: no press before the window");
+    nm_frames(&g, 3);
+    CHECK(g.downs == d0 + 1 && (g.lb & 1) && g.ex == nmx(0.4f) && g.ey == nmy(0.4f), "hold: held still for the window, the left button goes down where the finger is");
+    for (int i = 1; i <= 6; i++) { nm_touch(0.4f + i * 0.03f, 0.4f); nm_frames(&g, 1); CHECK(g.lb & 1, "hold: the button stays down while dragging"); }
+    nm_frames(&g, 3); CHECK(abs(g.px - nmx(0.58f)) <= 1, "hold: the pointer follows the drag");
+    nm_lift(); nm_frames(&g, 4);
+    CHECK(g.ups == u0 + 1 && !g.lb && g.downs == d0 + 1, "hold: the lift lets the button go, no click");
+    d0 = g.downs; motion_now += 1000000000ull; nm_touch(0.4f, 0.4f); nm_frames(&g, 2); nm_touch(0.5f, 0.4f); nm_frames(&g, 30); nm_lift(); nm_frames(&g, 30);
+    CHECK(g.downs == d0, "hold: moved before the window = hover for the rest of the touch, no press, no click");
+    { int r0 = g.rdowns; d0 = g.downs; motion_now += 1000000000ull;
+      dm_touch two[2] = {{0, 0.2f, 0.2f}, {1, 0.3f, 0.3f}}; dm_mouse_set(two, 1); nm_frames(&g, 1); dm_mouse_set(two, 2); nm_frames(&g, 2); dm_mouse_set(two + 1, 1); nm_lift(); nm_frames(&g, 24);
+      CHECK(g.rdowns == r0 + 1 && g.downs == d0, "hold: a two-finger tap is a right click, no left press"); }
+    { int r0 = g.rdowns; d0 = g.downs; motion_now += 1000000000ull;
+      dm_touch two[2] = {{0, 0.2f, 0.2f}, {1, 0.3f, 0.3f}}; dm_mouse_set(two, 1); nm_frames(&g, 1); dm_mouse_set(two, 2); nm_frames(&g, 30); nm_lift(); nm_frames(&g, 10);
+      CHECK(g.rdowns == r0 && g.downs == d0, "hold: two fingers held past the window: no press"); }
+    dm_mouse_config(0, 1, 500);
+    d0 = g.downs; motion_now += 1000000000ull; nm_touch(0.5f, 0.5f); nm_frames(&g, 24);
+    CHECK(g.downs == d0, "hold, window 500: no press at 400 ms");
+    nm_lift(); nm_frames(&g, 3);
+    CHECK(g.downs == d0 + 1 && g.ups == g.downs, "hold, window 500: lifted at 400 ms is a click");
+    // Keep last position (double tap): the pointer stays at the touch down and moves by the finger's movement past the slop
+    dm_mouse_config(1, 0, 250);
+    g.px = 500; g.py = 400; h_hid_NmousePos(h, 500, 400); nm_frames(&g, 3);
+    d0 = g.downs; motion_now += 1000000000ull; nm_touch(0.9f, 0.9f); nm_frames(&g, 3);
+    CHECK(g.px == 500 && g.py == 400 && g.downs == d0, "keep: a touch down leaves the pointer where it was, no click");
+    for (int i = 1; i <= 10; i++) { nm_touch(0.9f - i * 0.01f, 0.9f); nm_frames(&g, 1); }
+    nm_frames(&g, 4);
+    int32_t kx = 500 + nmx(0.8f) - nmx(0.88f);
+    CHECK(abs(g.px - kx) <= 1 && g.py == 400 && g.downs == d0, "keep: the pointer moves by the finger's movement after the slop, 1:1, no button");
+    nm_lift(); nm_frames(&g, 4); kx = g.px; int32_t ky = g.py;
+    motion_now += 1000000000ull; nm_touch(0.1f, 0.1f); motion_now += 50000000; nm_lift(); nm_frames(&g, 24);
+    CHECK(g.downs == d0 + 1 && g.ups == g.downs && g.ex == kx && g.ey == ky && g.px == kx, "keep: a tap clicks at the pointer, not at the finger");
+    motion_now += 1000000000ull; nm_touch(0.95f, 0.5f);
+    for (int i = 1; i <= 19; i++) { nm_touch(0.95f - i * 0.05f, 0.5f); nm_frames(&g, 1); }
+    nm_touch(0.0f, 0.5f); nm_frames(&g, 4);
+    CHECK(g.px == 0, "keep: the pointer is clamped to the range");
+    nm_touch(0.05f, 0.5f); nm_frames(&g, 4);
+    CHECK(abs(g.px - nmx(0.05f)) <= 1, "keep: moving back leaves the edge at once (no lost travel)");
+    nm_lift(); nm_frames(&g, 4); kx = g.px; ky = g.py;
+    // keep + double tap drag: the press is at the pointer
+    d0 = g.downs; u0 = g.ups; motion_now += 1000000000ull; nm_touch(0.5f, 0.5f); motion_now += 50000000; nm_lift(); nm_frames(&g, 3);
+    nm_touch(0.51f, 0.5f); nm_frames(&g, 1);
+    for (int i = 1; i <= 8; i++) { nm_touch(0.51f + i * 0.01f, 0.5f); nm_frames(&g, 1); }
+    nm_frames(&g, 3);
+    CHECK(g.downs == d0 + 1 && (g.lb & 1) && g.ex == kx && g.ey == ky, "keep: tap then touch again and move: the press is at the pointer, no click first");
+    CHECK(abs(g.px - (kx + nmx(0.59f) - nmx(0.53f))) <= 1 && g.py == ky, "keep: the drag moves the pointer by the finger's movement");
+    nm_lift(); nm_frames(&g, 30);
+    CHECK(g.ups == u0 + 1 && g.downs == d0 + 1 && !g.lb, "keep: the drag lets go at the lift, no click after");
+    // keep + hold
+    dm_mouse_config(1, 1, 250);
+    nm_frames(&g, 2); kx = g.px; ky = g.py;
+    d0 = g.downs; u0 = g.ups; motion_now += 1000000000ull; nm_touch(0.2f, 0.8f); nm_frames(&g, 17);
+    CHECK(g.downs == d0 + 1 && (g.lb & 1) && g.ex == kx && g.ey == ky, "keep + hold: held still for the window, the press is at the pointer");
+    for (int i = 1; i <= 6; i++) { nm_touch(0.2f, 0.8f - i * 0.02f); nm_frames(&g, 1); }
+    nm_frames(&g, 3);
+    CHECK(g.px == kx && abs(g.py - (ky + nmy(0.68f) - nmy(0.76f))) <= 1 && (g.lb & 1), "keep + hold: the drag moves the pointer by the finger's movement");
+    nm_lift(); nm_frames(&g, 4);
+    CHECK(g.ups == u0 + 1 && !g.lb, "keep + hold: the lift lets go");
+    kx = g.px; ky = g.py; d0 = g.downs; motion_now += 1000000000ull; nm_touch(0.9f, 0.1f); nm_frames(&g, 2); nm_lift(); nm_frames(&g, 3);
+    CHECK(g.downs == d0 + 1 && g.ups == g.downs && g.ex == kx && g.ey == ky, "keep + hold: a quick tap clicks at once at the pointer");
+    // A change while a drag is held: the button goes up, the touch in progress is ignored until its lift
+    u0 = g.ups; motion_now += 1000000000ull; nm_touch(0.5f, 0.5f); nm_frames(&g, 17);
+    CHECK(g.lb & 1, "a hold drag is held");
+    dm_mouse_config(0, 0, 150); nm_frames(&g, 3);
+    CHECK(!g.lb && g.ups == u0 + 1, "a settings change lets a held drag go");
+    kx = g.px; nm_touch(0.1f, 0.5f); nm_frames(&g, 3);
+    CHECK(g.px == kx, "the touch that was down at the change no longer moves the pointer");
+    nm_lift(); nm_frames(&g, 2); nm_touch(0.1f, 0.5f); nm_frames(&g, 3);
+    CHECK(g.px == nmx(0.1f), "after the lift a new touch works again (snap)");
+    nm_lift(); nm_frames(&g, 24);
+    // A change drops a deferred click
+    d0 = g.downs; motion_now += 1000000000ull; nm_touch(0.3f, 0.6f); motion_now += 50000000; nm_lift(); nm_frames(&g, 2);
+    dm_mouse_config(0, 0, 300); nm_frames(&g, 30);
+    CHECK(g.downs == d0, "a settings change drops a tap's deferred click");
+    // The settings outlive the mouse going away and coming back (nm_init clears it)
+    dm_mouse_config(1, 1, 400); dm_mouse_mode(0); dm_mouse_mode(1);
+    CHECK(g_nm.keep && g_nm.hold && g_nm.win == 400000000ull, "the settings stay when Touch input comes back to Mouse");
+    dm_mouse_config(0, 0, 150); dm_mouse_mode(0);
+    CHECK(!g_nm.keep && !g_nm.hold && g_nm.win == NM_DTAP_NS && !dm_mouse_active(), "back to the defaults, off");
+}
+
 int main(void) {
     t_sideways_joy();
     CHECK(setenv("DM_RUMBLE_LOG", "1", 1) == 0, "enable rumble diagnostics");
@@ -872,6 +1192,8 @@ int main(void) {
     t_join();
     t_assign();
     t_joy_styles();
+    t_nmouse();
+    t_nmouse_cfg();
     {
         const uint32_t id = NPAD_NO1;
         uint64_t handle = UINT64_MAX;

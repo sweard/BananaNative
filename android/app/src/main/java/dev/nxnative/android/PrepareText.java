@@ -222,16 +222,27 @@ final class PrepareText {
     static String ALSO_SHADERS() { return Words.s("prepare_also_build_all_shaders_now", "Also build all shaders now"); }
 
     /** Prepare's text for a game the layer covers: the code only, then the game plays; the shaders are the player's later, optional step */
-    static String codeOnlyText(String timeText) {
-        return Words.s("prepare_the_app_rewrites_the_game", "The app rewrites the game's code (a few minutes), then the game plays. It builds shaders while you play, so the first minutes in a new place may stutter.\n\n")
+    static String codeOnlyText(String timeText) { return codeOnlyText(timeText, true); }
+
+    /** offer: the shader set is offered (the box, Build all); false for a game with no NVN shaders (ShaderLibs.noShaderStep), which has no shader build to offer */
+    static String codeOnlyText(String timeText, boolean offer) {
+        String code = Words.s("prepare_the_app_rewrites_the_game", "The app rewrites the game's code (a few minutes), then the game plays. It builds shaders while you play, so the first minutes in a new place may stutter.\n\n");
+        if (!offer) return code.replaceAll("\\s+$", "");
+        return code
                 + Words.s("prepare_the_whole_set_of_shaders", "The whole set of shaders is optional: tick \"") + ALSO_SHADERS() + Words.s("prepare_to_translate_it_in_the", "\" to translate it in the same job (") + timeText + Words.s("prepare_best_on_the_charger_or", ", best on the charger), or do it later with Build all on the game's page.");
     }
 
-    /** The one-time explanation at the first start of a game with no shader library (MainActivity.launch, Prefs.layerExplained) */
-    static String LAYER_FIRST_RUN() { return Words.s("prepare_shaders_build_as_you_play_the", "Shaders build as you play. The first start can show a black or half-empty picture for several minutes, ")
-            + Words.s("prepare_longest_in_a_big_game", "longest in a big game (it starts with the title and intro, then each new place): the phone is making the first shaders and gets warm, so keep it charging. ")
-            + Words.s("prepare_a_label_at_the_top", "A label at the top shows the progress, and later starts are much faster because the shaders are kept. ")
-            + Words.s("prepare_build_all_on_the_game_2", "Build all on the game's page makes the whole set now, and Import a library there takes one built on a computer."); }
+    /**
+     * The one-time explanation at the first start of a game with no shader library (MainActivity.launch, Prefs.layerExplained). shaderStep: the game has a shader set
+     * to build (false for a game with no NVN shaders, ShaderLibs.noShaderStep: no Build all, no library to import)
+     */
+    static String LAYER_FIRST_RUN(boolean shaderStep) {
+        String s = Words.s("prepare_shaders_build_as_you_play_the", "Shaders build as you play. The first start can show a black or half-empty picture for several minutes, ")
+                + Words.s("prepare_longest_in_a_big_game", "longest in a big game (it starts with the title and intro, then each new place): the phone is making the first shaders and gets warm, so keep it charging. ")
+                + Words.s("prepare_a_label_at_the_top", "A label at the top shows the progress, and later starts are much faster because the shaders are kept. ");
+        if (!shaderStep) return s.trim();
+        return s + Words.s("prepare_build_all_on_the_game_2", "Build all on the game's page makes the whole set now, and Import a library there takes one built on a computer.");
+    }
 
     /** The game page's shaders row for a game that builds its shaders as it plays (GameSettings): its title, with the count built so far (LayerPending.built) */
     static String layerRowTitle(int built) { return String.format(Locale.US, "Shaders: built while playing (%,d built)", built); }

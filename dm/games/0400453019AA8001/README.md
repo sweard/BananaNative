@@ -13,7 +13,8 @@ mode (1920x1080) from a dump folder:
   start) and roaming in the first area.
 - 60 fps on the title, in the avatar creator and in the first area on both drivers (in play too with `acquire_wait acquire`, uncapped at 900p: [Frame rate and resolution](#frame-rate-and-resolution)): Turnip Gen8 V39 (Mesa 27.0.0-devel; GPU 17-20 ms a frame) and Qualcomm's
   512.800.72 (GPU about 13 ms). A minute of scripted roaming on Turnip: no `[RED]` line beyond the ADPF session's, no crash, about 3.1 GiB of GPU memory, steady.
-- Not tested: battles, the city, Skells, later areas, a long session, movies (not checked in a log), saving from the menu by script, the add-ons' content, a
+- The movie after New Game (3840x2160 VP9) plays to its end on the phone's hardware VP9 decoder (2026-12-09); on libvpx it froze on one picture: [A 4K VP9 movie freezes on one picture while its sound plays on](../../../docs/reference/movies.md#a-4k-vp9-movie-freezes-on-one-picture-while-its-sound-plays-on-android).
+- Not tested: battles, the city, Skells, later areas, a long session, the other movies, saving from the menu by script, the add-ons' content, a
   gamepad, 12 GB phones.
 
 ## What it needs
@@ -88,3 +89,4 @@ after the start loads it.
 - [MountRom with the program's own index](../../../docs/reference/services.md#mountrom-with-the-programs-own-index).
 - [A frame limit ran a game that counts frames at half speed (Android)](../../../docs/reference/frame-rate.md#a-frame-limit-ran-a-game-that-counts-frames-at-half-speed-android).
 - [The console's acquire fence costs a frame in flight in games that wait only on their acquire syncs](../../../docs/reference/frame-rate.md#the-consoles-acquire-fence-costs-a-frame-in-flight-in-games-that-wait-only-on-their-acquire-syncs): fixed for this game by `acquire_wait acquire`.
+- [A 4K VP9 movie freezes on one picture while its sound plays on (Android)](../../../docs/reference/movies.md#a-4k-vp9-movie-freezes-on-one-picture-while-its-sound-plays-on-android): the movie after New Game; its movies now decode on the phone's hardware VP9 decoder.

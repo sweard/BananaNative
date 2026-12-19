@@ -60,6 +60,7 @@ typedef struct { int id, ctl, slot; float x, y; } nxin_pointer;   // ctl: contro
 typedef struct {
     nxhost_touch_control c[NXT_MAX]; int n;
     int enabled;                    // 0: the controls are hidden and every touch goes to the game's touchscreen
+    int mouse;                      // 1: the touch screen is a mouse (DM_TOUCH_MOUSE): no control is hit, every touch in the picture is a finger (input_android.c sends them to dm_mouse_set)
     float sw, sh;                   // screen size in pixels (aspect for hit tests; any unit)
     float gx, gy, gw, gh;           // the game's picture inside the screen, normalized
     nxin_pointer p[16]; int np;

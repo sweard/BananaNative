@@ -404,6 +404,15 @@ static void test_walk(void) {
     CHECK(vka_vk_stage(6) == DMSH_VK_STAGE_TS && vka_vk_stage(7) == DMSH_VK_STAGE_MS && vka_nvn_stage(DMSH_VK_STAGE_TS) == 6 && vka_nvn_stage(DMSH_VK_STAGE_MS) == 7
           && vka_vk_stage(8) == -1 && vka_nvn_stage(8) == -1 && VKA_NSTAGE == 8, "task / mesh stage maps");
     for (int st = 0; st < VKA_NSTAGE; st++) CHECK(vka_nvn_stage(vka_vk_stage(st)) == st, "stage map round trip %d", st);
+    // Domain (tessellation evaluation, NVN stage 4) storage buffer table at c0 0x310; hull (stage 3) has no table
+    for (int r = 0; r < 16; r++) s.ssbo[4][r] = (vka_range){0x40000 + 0x100 * (uint64_t)r, 0x60 + (uint64_t)r};
+    vka_drv_fill(&s, 4, 0, 0, d);
+    memcpy(&a, d + DMSH_C0_SSBO_DS + 16 * 3, 8); memcpy(&sz, d + DMSH_C0_SSBO_DS + 16 * 3 + 8, 4); CHECK(a == 0x40300 && sz == 0x63, "c0 domain storage table: %#llx %u", (unsigned long long)a, sz);
+    vka_drv_fill(&s, 3, 0, 0, d);
+    memcpy(&a, d + DMSH_C0_SSBO_DS, 8); CHECK(a == 0, "hull stage: no domain table");
+    dmsh_vk_bind ds_sb = {.kind = DMSH_VK_KIND_SBUF, .reg = 3, .count = 1, .binding = DMSH_VK_STAGE_TES * DMSH_VK_STAGE_BINDINGS + 3};
+    dmsh_vk_entry ds_e = {.stage = DMSH_VK_STAGE_TES, .bind_count = 1};
+    CHECK(vka_walk(&s, 4, &ds_e, &ds_sb, DMSH_VK_SSBO_ALIGN, 64, rd, NULL, r, 32, NULL, why, sizeof why) == 1 && r[0].what == VKA_R_BUF && r[0].addr == 0x40300 && r[0].size == 0x63, "walk of a domain-stage SSBO");
     // NVN2 task and mesh stages: their storage buffer tables at c0 0x670 and 0x770 (the task table's last row ends where the mesh table starts), the graphics words beside them
     for (int r = 0; r < 16; r++) { s.ssbo[6][r] = (vka_range){0x60000 + 0x100 * (uint64_t)r, 0x40 + (uint64_t)r}; s.ssbo[7][r] = (vka_range){0x70000 + 0x100 * (uint64_t)r, 0x80 + (uint64_t)r}; }
     vka_drv_fill(&s, 6, 0, 0, d);

@@ -201,7 +201,7 @@ int nxin_touch_event(nxin_touch *t, int action, int id, float x, float y) {
     if (action == AM_DOWN || action == AM_POINTER_DOWN) {
         if (k >= 0 || t->np >= 16) return 0;
         nxin_pointer *p = &t->p[t->np++]; p->id = id; p->x = x; p->y = y; p->slot = -1;
-        p->ctl = t->enabled ? hit(t, x, y) : -1;
+        p->ctl = t->enabled && !t->mouse ? hit(t, x, y) : -1;
         if (p->ctl >= 0) { for (int i = 0; i < t->np - 1; i++) if (t->p[i].ctl == p->ctl) { p->ctl = -2; return 0; } drive(t, p); return 1; }   // a control has one pointer
         if (!in_game(t, x, y)) { p->ctl = -2; return 0; }
         p->ctl = -1;

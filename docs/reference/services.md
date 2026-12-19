@@ -1666,6 +1666,13 @@ The same fallback maps the sideways face-button positions into upright Joy-Con p
 - **Fix:** `CreateIndividualDisplays`, `DestroyIndividualDisplays` and `GetNativeWindowHandle` answer that there is no guest (`hle_misc.c`; upstream seedds/nxnative 03d92a9f).
 - **Found on:** [Pokémon Pokopia](../../dm/games/0400A3A01EE4C000/README.md).
 
+### TensorRT and GameChat camera queries during startup
+
+- **Symptom:** null reads in `IsTensorRtSupported` at `sdk+0x51692c` and `AttachToLocalCameraImageProcessingModeChangedEvent` at `sdk+0x632a88`.
+- **Cause:** SDK calls dereference proxies that the host's application and offline chat initialization never open.
+- **Fix:** report TensorRT unavailable, bind the camera event and answer the camera and audio queries consistently with offline chat.
+- **Found on:** [Jamboree TV](../../dm/games/0400965017338001/README.md#found-on-this-game).
+
 ### GameChat at boot
 
 - **Symptom:** `[RED] sf: the game connects to service chat:u itself, which the host does not serve`, then `game called nn::diag abort: Result 0xe15` under `nn::chat::Initialize`; with `Initialize` taken over, a null read or an abort in another `nn::chat` call (`sdk+0x6bc148`, `sdk+0x6bf2c8`).
@@ -1793,3 +1800,17 @@ The same fallback maps the sideways face-button positions into upright Joy-Con p
 - **Cause:** A Switch 2 game can request the NX-format MiiModel archive under a Switch 2 system-data ID.
 - **Fix:** Route that ID to the existing Mii stand-in. The Android host generates the files in its own system-data directory.
 - **Found on:** [Mario Kart 8 Deluxe 4.0.1](../../dm/games/0400152000022000/README.md).
+
+### Global symbol lookup honors forced replacements
+
+- **Symptom:** Downwell crashes when reporting an offline leaderboard error.
+- **Cause:** Global lookup returned the raw SDK function even when relocation used a host replacement.
+- **Fix:** Check for a loaded definition before applying the forced replacement. Keep host lookups direct and optional probes absent.
+- **Found on:** [Upstream regression](https://github.com/seedds/nxnative/commit/e1f2c6e82).
+
+### Host file descriptor zero
+
+- **Symptom:** A file opened with standard input closed looks like a null handle.
+- **Cause:** Shifting descriptor zero left still gives zero.
+- **Fix:** Encode host descriptors plus one and check the range when decoding. Image handles retain their existing encoding.
+- **Found on:** [Upstream regression](https://github.com/seedds/nxnative/commit/4e6ff0d2c).
