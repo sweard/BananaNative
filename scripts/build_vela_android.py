@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -28,45 +29,78 @@ def verify_graph(graph, digest):
 
 # FG2 packs both frames into one tensor with Vela's shared fused input shader.
 FG_SHADERS = {
-    'pack_mlfi_qrgb': ('6cb28cff364b3504224b0ffb907c884bc38bab7a9c2162fde8daa2fe4748c378', '0:0'),
+    'pack_mlfi_qrgb': ('c9a71f41ee66ba451316e4974b6d489d7786350563411aeb70736d610d6e6e52', '0:0'),
     'pack_mlfi_fused': ('bc6d95de60e2cfa430304b10349b2eafd51985cdf1cef8e315b8cde4dfbe5b05', '0:0'),
-    'decode_mlfi_s1': ('a7547017fdeb2fc88f76f76a605c2461318075373ef26920ee6fa6befe4883db', '0:0 1:0'),
+    'decode_mlfi_s1': ('3889c15aa396eb2e4bf46107218e554232a552a5bdd35e39c3bb8a2c77cfeeae', '0:0 1:0'),
     'decode_mlfi_s3': ('ef4b14eedef5dc8489a3340eebf5e72243093334af0dcde93d7c3c914e278a9a', ''),
-    'edge_snap480': ('69927bd32f676572c4113af353e85d217859c609bbd2fc6aadc24eea3706a5dc', ''),
-    'warp_mlfi': ('ac8c3cb5088ae500292272ae6c3f6cd601b55c8d646682e99e2eb6c6020920a9', '0:0 1:0 2:1 3:1 4:0'),
+    'pan_est': ('1ec8e0aac5494087a95fa6984c0a7d534001c7fa0f29dcb87d7d1a02206b3561', ''),
+    'edge_snap480': ('5f7189fc500f2eee6ed4011c614d1903a56718ecab8bf57b14e5891b730a5a90', ''),
+    'warp_mlfi': ('7f277a4878d446b459736619b4eaeb2a9d313edc66e04ae16d7ed492bacdd628', '0:0 1:0 2:1 3:1'),
 }
 
 
 # The 2x midpoint module freezes SPEC_IS_3X off. Instant uses the same
 # verified source with arbitrary-time warp enabled for t=1.5.
-PREDICT = 'warp_predict.spv'
+def variants(name, constants):
+    if name == 'pan_est':
+        for stage in range(8):
+            yield f'pan_est_{stage}.spv', [f'-DPAN_ONLY_MODE={stage}'], ''
+    elif name == 'edge_snap480':
+        for stage in (1, 2):
+            yield f'edge_snap480_{stage}.spv', [f'-DES_PASS={stage}'], ''
+    elif name == 'warp_mlfi':
+        for output, predict in (('warp_mlfi', 0), ('warp_predict', 1)):
+            # No GameMV / RIFE or external occlusion buffer. Edge Snap consumes pan estimates.
+            yield f'{output}.spv', [], f'{constants} 4:{predict} 6:0 7:0 8:{predict} 9:{predict} 10:0 11:0 12:0 13:1'
+    else:
+        yield name + '.spv', [], constants
+
+
+def check_fg_module(compiler, spv, name):
+    subprocess.run([compiler.with_name('spirv-val'), '--target-env', 'vulkan1.2', spv], check=True)
+    # A valid desktop module can still use unbound descriptors on Android.
+    # Verify the specialized interface against FgPass before packaging.
+    code = subprocess.check_output([compiler.with_name('spirv-dis'), spv], text=True)
+    bindings = {int(n) for n in re.findall(r'OpDecorate %\S+ Binding (\d+)', code)}
+    group = '128 1 1' if name == 'pan_est' else '16 16 1' if name == 'decode_mlfi_s1' else '16 8 1'
+    if f'LocalSize {group}' not in code or ' SpecId ' in code:
+        raise ValueError(f'Unexpected FG workgroup or unfrozen specialization: {spv.name}')
+    if name == 'pan_est':
+        valid = 3 in bindings and bindings <= {0, 1, 2, 3}
+    elif name == 'warp_mlfi':
+        valid = bindings == {0, 1, 2, 3, 4, 6, 7}
+    else:
+        count = {'decode_mlfi_s1': 5, 'decode_mlfi_s3': 2, 'edge_snap480': 6}.get(name, 3)
+        valid = bindings == set(range(count))
+    if not valid:
+        raise ValueError(f'Unexpected FG bindings for {spv.name}: {sorted(bindings)}')
 
 
 def stage_framegen(source, graph, fg, compiler):
-    """Stage Vela v0.28.0 SDR 2x interpolation for MLFI FG2."""
+    """Stage Vela v0.32.1 SDR 2x interpolation for MLFI FG2."""
     target = fg / 'mlfi'
     target.mkdir(parents=True, exist_ok=True)
     for name, flags in [('activity.spv', []), ('activity_detail.spv', ['-DFG_DETAIL'])]:
         activity = fg / name
         subprocess.run([compiler, '--target-env=vulkan1.2', '-O', *flags, SOURCE / 'fg_activity.comp', '-o', activity], check=True)
-        subprocess.run([compiler.with_name('spirv-val'), '--target-env', 'vulkan1.2', activity], check=True)
+        check_fg_module(compiler, activity, 'activity')
     with tempfile.TemporaryDirectory() as tmp:
         intermediate = Path(tmp) / 'shader.spv'
         for name, (digest, constants) in FG_SHADERS.items():
             src = source / 'npu-layer/npufg/shaders' / (name + '.comp')
             if hashlib.sha256(src.read_bytes()).hexdigest() != digest:
-                raise ValueError(f'Unexpected Vela v0.28.0 shader: {name}')
-            subprocess.run([compiler, '--target-env=vulkan1.2', '-O', src, '-o', intermediate], check=True)
-            specialize = ['--set-spec-const-default-value', constants, '--freeze-spec-const', '--fold-spec-const-op-composite'] if constants else []
-            spv = (fg if name == 'edge_snap480' else target) / (name + '.spv')
-            subprocess.run([compiler.with_name('spirv-opt'), *specialize, '-O', intermediate, '-o', spv], check=True)
-            subprocess.run([compiler.with_name('spirv-val'), '--target-env', 'vulkan1.2', spv], check=True)
+                raise ValueError(f'Unexpected Vela v0.32.1 shader: {name}')
             if name == 'warp_mlfi':
-                prediction = target / PREDICT
-                subprocess.run([compiler.with_name('spirv-opt'), '--set-spec-const-default-value',
-                                '0:0 1:0 2:1 3:1 4:1', '--freeze-spec-const', '--fold-spec-const-op-composite',
-                                '-O', intermediate, '-o', prediction], check=True)
-                subprocess.run([compiler.with_name('spirv-val'), '--target-env', 'vulkan1.2', prediction], check=True)
+                local = Path(tmp) / src.name
+                local.write_text(src.read_text())
+                subprocess.run(['git', 'apply', '-C1', SOURCE / 'warp.patch'], cwd=tmp, check=True)
+                src = local
+            for filename, flags, spec in variants(name, constants):
+                subprocess.run([compiler, '--target-env=vulkan1.2', '-O', *flags, src, '-o', intermediate], check=True)
+                specialize = ['--set-spec-const-default-value', spec, '--freeze-spec-const', '--fold-spec-const-op-composite'] if spec else []
+                spv = target / filename
+                subprocess.run([compiler.with_name('spirv-opt'), *specialize, '-O', intermediate, '-o', spv], check=True)
+                check_fg_module(compiler, spv, name)
     shutil.copy2(graph, target / MLFI_MODEL)
 
 
@@ -80,8 +114,9 @@ def main():
     verify_graph(args.mlfi_graph, MLFI_DIGEST)
     fg = args.out / 'assets/vela/fg'
     # Do not silently package files left by a previous multi-model build.
-    allowed = {fg / 'mlfi' / MLFI_MODEL, fg / 'mlfi' / PREDICT, fg / 'activity.spv', fg / 'activity_detail.spv', fg / 'edge_snap480.spv'}
-    allowed.update(fg / 'mlfi' / (name + '.spv') for name in FG_SHADERS if name != 'edge_snap480')
+    allowed = {fg / 'mlfi' / MLFI_MODEL, fg / 'activity.spv', fg / 'activity_detail.spv'}
+    allowed.update(fg / 'mlfi' / filename for name, (_, spec) in FG_SHADERS.items()
+                   for filename, _, _ in variants(name, spec))
     if any(p.is_file() and p not in allowed for p in fg.rglob('*')):
         parser.error('Unexpected frame generation assets. Use a fresh --out directory for MLFI FG2.')
     with tempfile.TemporaryDirectory() as tmp:
@@ -96,13 +131,18 @@ def main():
             target.parent.mkdir(exist_ok=True, parents=True)
             target.write_bytes(data)
         subprocess.run(['git', 'apply', '-C1', SOURCE / 'provider.patch'], cwd=vendor, check=True)
+        # The project's Vulkan headers provide core and video definitions only.
+        # Avoid picking the NDK's older umbrella header and its sibling core.
+        if not (args.vulkan_headers / 'include/vulkan/vulkan.h').exists():
+            (work / 'vulkan').mkdir()
+            (work / 'vulkan/vulkan.h').write_text('#include <vulkan/vulkan_core.h>\n')
         cxx = next((args.ndk / 'toolchains/llvm/prebuilt').glob('*/bin/aarch64-linux-android33-clang++'))
         lib = args.out / 'jniLibs/arm64-v8a'
         lib.mkdir(exist_ok=True, parents=True)
         subprocess.run([cxx, '-std=c++20', '-O2', '-Wno-missing-field-initializers', '-fPIC',
                         '-shared', '-fvisibility=hidden', '-static-libstdc++', '-Wl,-z,max-page-size=16384',
                         '-Wl,--no-undefined', '-I', work, '-I', args.vulkan_headers / 'include',
-                        '-I', args.qnn_sdk / 'include/QNN', SOURCE / 'bridge.cpp', '-ldl', '-llog',
+                        '-I', args.qnn_sdk / 'include/QNN', SOURCE / 'bridge.cpp', '-ldl', '-llog', '-landroid',
                         '-o', lib / 'libbanana_vela.so'], check=True)
     for name in ('QnnHtp', 'QnnSystem', 'QnnHtpV81', 'QnnHtpV81Skel', 'QnnHtpV81Stub', 'QairtHtpV81Skel'):
         shutil.copy2(args.runtime / 'lib' / f'lib{name}.so', lib)

@@ -129,7 +129,7 @@ Linux can build the stage with Zsh, the .NET 10 SDK and the Linux Android NDK. S
 
 See the [Vela NPU TODO](VELA_TODO.md) for the offscreen baseline, device comparisons and remaining work.
 
-The Android bridge uses the Vulkan provider and SDR 2× frame generation shaders from [Vela v0.28.0](https://github.com/zrprod9-cmyk/vela/tree/v0.28.0) (`52c97e3`). Pass that checkout's `provider/` to `--vela-provider`. The staging script reads the FG2 shader sources from the sibling `npu-layer/npufg/shaders/` directory. Android uses the six FSR 4.1.1 graphs and the MLFI FG2 graph from [NPU Package 40](https://github.com/zrprod9-cmyk/vela/releases/tag/v0.25.1) for SM8850. The Android bridge handles history, queue submission and presentation. Extract `packs/fsr4.wpack` from `vela-npu-user-40.tar.zst`. Compile each of the six graph names listed in [the staging script](../scripts/build_vela_android.py) with the Package 40 Android graph compiler and the X9U's OEM QNN HTP backend:
+The Android bridge uses the Vulkan provider and SDR 2× frame generation shaders from [Vela v0.32.1](https://github.com/zrprod9-cmyk/vela/tree/v0.32.1) (`e724952`). Pass that checkout's `provider/` to `--vela-provider`. The staging script reads the FG2 shader sources from the sibling `npu-layer/npufg/shaders/` directory. Android uses the six FSR 4.1.1 graphs and the MLFI FG2 graph from [NPU Package 40](https://github.com/zrprod9-cmyk/vela/releases/tag/v0.25.1) for SM8850. The Android bridge handles history, queue submission and presentation. Extract `packs/fsr4.wpack` from `vela-npu-user-40.tar.zst`. Compile each of the six graph names listed in [the staging script](../scripts/build_vela_android.py) with the Package 40 Android graph compiler and the X9U's OEM QNN HTP backend:
 
 ```sh
 export ADSP_LIBRARY_PATH=/odm/lib/rfsa/adsp
@@ -144,7 +144,7 @@ Pass the directory containing the six SR binaries to `--models` and the 192×112
 
 For a local debug build, pass the [staging script](../scripts/build_vela_android.py) output to Gradle as `-PnxVelaStage=<directory>` alongside `-PnxPackStage=<packer stage>`. Use `assembleDebug` with the default LSFG support enabled so the launcher offers FG2 on compatible devices.
 
-[NPU Package 42](https://github.com/zrprod9-cmyk/vela/releases/tag/v0.28.0) has a byte-identical `fsr4.wpack`. The FG2 weights, quantization parameters and operations also match Package 40. The SM8850 build keeps the existing four-thread binaries. When compiling FG2 from Package 42, pass `--hvx-threads 4` to preserve that setting.
+[NPU Package 42](https://github.com/zrprod9-cmyk/vela/releases/tag/v0.28.0) and Package 44 (Vela v0.32.1) have a byte-identical `fsr4.wpack`. The FG2 weights, quantization parameters and operations also match Package 40. The SM8850 build keeps the existing four-thread binaries. When compiling FG2 from Package 42, pass `--hvx-threads 4` to preserve that setting.
 
 Select **MLFI FG2** under **Frame generation** in the defaults, game settings or in-game panel. Previous Vela selections use FG2 automatically. Off, Native FG, LSFG and the game's own settings retain their previous behavior. **Auto** selects plan B for FG2. **Adaptive** is an opt-in FG2 policy for devices with display timing. It uses the same two-thread FG context as B. Manual plans still apply and a game inherits the global plan until it has its own selection. The live switch is `DM_VELA_DISPATCH`.
 
@@ -175,7 +175,7 @@ In the `BananaNPU` log, each 120-pair block reports `grid_idle`, native `repeats
 
 FG2 checks for cuts before inference. It uses the mean of the larger of the absolute SDR luma difference and half the maximum channel difference on the 480×270 grid. This avoids relying on the graph's limited-range `mean_dy` output. A value above 0.22 triggers the motion check. A common horizontal shift of up to 5% of the picture width that aligns most of 16 scanlines allows interpolation through a pan. A confirmed cut copies the current frame and clears flow and HUD history.
 
-FG2 uses `decode_mlfi_s1` followed by `edge_snap480` on a 480×270 field, with a 192×112 mask. Set `DM_VELA_FLOW=0` before launch to use the decoder alone. If Edge Snap setup fails, the bridge falls back to the decoder alone. The initialization log reports the active flow path and dimensions.
+FG2 uses `decode_mlfi_s1`, pan estimation and the two `edge_snap480` passes on a 480×270 field, with a 192×112 mask. Set `DM_VELA_PAN=0` before launch to keep Edge Snap without pan estimates. The same fallback applies when subgroup operations are unavailable. Set `DM_VELA_FLOW=0` before launch to use the decoder alone. If Edge Snap setup fails, the bridge falls back to the decoder alone. The initialization log reports the active flow path and dimensions.
 
 ### FG2 response modes
 
@@ -189,6 +189,10 @@ The in-game panel applies changes live. A manual `DM_VELA_LATENCY` line in an en
 | 0 | Fast | Same order and midpoint guard. A delayed original can take the next available refresh after the midpoint. |
 | 1 | Instant | Queue the original before inference, then predict half a source frame ahead. |
 | 2 | Max Smooth | Keep midpoint order and allow the first slot up to one source period of existing lead. |
+
+With display timing and grid pacing, `DM_VELA_PACING=1` tightens the first presentation target for Fast and Instant. The second image still follows the fractional refresh grid. The default is off.
+
+`DM_VELA_POWER=1` at launch enables experimental QNN DCVS and HMX sleep requests. The bridge counts overlapping SR and FG graph time once per one-second window, samples Android thermal status between executions and reduces requests at Moderate and Severe. Two cooler windows allow recovery. Unsupported options are logged under `BananaNPU`. The default leaves power management to the device.
 
 These are Android experiments. Vela's response labels do not specify the measured latency. Instant requires the prediction entry point and the separate `warp_predict.spv` specialization. If unavailable the host resumes the control. The first input after a change of order rebuilds history. Do not include transitions in steady-state comparisons.
 

@@ -106,14 +106,22 @@ static inline int vkft_response(int mode, int predict) {
 // midpoint. Keep the fractional grid and the ordinary path for other engines.
 static inline uint64_t vkft_pair_next(uint64_t *last, int64_t *frac, uint64_t now, uint64_t period,
         uint64_t refresh, uint64_t vsync, int fg, int first, int pace, int grid, int lead,
-        int mode, int original, uint64_t filled) {
+        int mode, int original, uint64_t filled, int low_lead) {
+    // Vela 0.32 queueTarget=0 caps only the first output. Keep Android's
+    // one-refresh floor and let the second image follow the fractional chain.
+    int trim = low_lead && first && (mode == VKFT_FAST || mode == VKFT_INSTANT);
     if (mode == VKFT_CONTROL || !fg || !grid || !vsync || !refresh || !pace ||
-        (mode == VKFT_FAST && first))
+        (mode == VKFT_FAST && first && !trim))
         return vkft_next(last, frac, now, period, refresh, vsync, fg, first, pace, grid, lead);
     uint64_t prior = *last;
     uint64_t want = vkft_next(last, frac, now, period, refresh, vsync, 1, first, 0, 1, 0);
     uint64_t limit = want;
-    if (mode == VKFT_INSTANT && original) {
+    if (trim) {
+        uint64_t guard = period > refresh + refresh / 3 ? period - refresh / 2 : 0;
+        uint64_t instant = period * 3 / 5;
+        if (instant > refresh + refresh / 2) instant = refresh + refresh / 2;
+        limit = now + (mode == VKFT_INSTANT && instant > guard ? instant : guard);
+    } else if (mode == VKFT_INSTANT && original) {
         // Queue the real frame before inference. Pulling it all the way
         // back to the next refresh causes short/long pairs when the
         // prediction is ready just after a latch. Retain up to one tick.

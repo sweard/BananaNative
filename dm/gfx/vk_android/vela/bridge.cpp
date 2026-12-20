@@ -2,6 +2,7 @@
 #define VK_NO_PROTOTYPES
 #include "vela.h"
 #include <android/log.h>
+#include <android/thermal.h>
 #include <dlfcn.h>
 #include <linux/dma-buf.h>
 #include <sys/ioctl.h>
@@ -20,7 +21,9 @@
 #include <cstring>
 #include "htp_dispatch.hpp"
 #include "htp_config.hpp"
+#include "power_policy.hpp"
 #include "System/QnnSystemInterface.h"
+#include "HTP/QnnHtpDevice.h"
 #include "HTP/QnnHtpMem.h"
 
 #define VKI(f) static PFN_##f f;
@@ -39,6 +42,7 @@ struct GraphShape { const char *suffix; uint32_t width,height,input_pitch; };
 constexpr GraphShape shapes[]={{".bin",960,540,960},{"_360.bin",640,360,960},
                                {"_452.bin",800,452,960},{"_720_1440p.bin",1280,720,1280}};
 static void log(const char *s) { __android_log_print(ANDROID_LOG_INFO,"BananaNPU","%s",s); }
+#include "htp_power.inc"
 
 template <typename T> T sym(void *library, const char *name) {
     if (!library) throw std::runtime_error(dlerror());
@@ -71,6 +75,7 @@ struct Runtime {
     void (*free_rpc)(void*){};
     int (*fd_of)(void*){};
     HtpDispatch htp;
+    HtpPower *power{};
     struct Job {
         QnnSystemContext_Handle_t metadata{};
         Qnn_ContextHandle_t context{};
@@ -84,7 +89,7 @@ struct Runtime {
     std::unique_ptr<Job> models[2][std::size(shapes)];  // performance / ultra, then graph size
     Job *active{};
     uint32_t out_w{}, out_h{};
-    bool direct{}, single_window{}, ready{};
+    bool direct{}, single_window{}, ready{}, sdr_history{};
     GraphShape shape{};
     Buffer assembled{};
     VkDeviceAddress assembled_address{};
@@ -158,6 +163,15 @@ struct Runtime {
 
         QCHECK(q.backendCreate(nullptr,nullptr,&backend_handle));
         QCHECK(q.deviceCreate(nullptr,nullptr,&device_handle));
+        const char *setting=std::getenv(VELA_POWER_ENV);
+        if(setting && !std::strcmp(setting,"1")) {
+            static HtpPower controller;
+            if(controller.open(q)) power=&controller;
+            else {
+                controller.release();
+                log("HTP power control unavailable, keeping OEM policy");
+            }
+        }
     }
 
     Job &open_sr(bool ultra,unsigned kind) {
@@ -255,8 +269,11 @@ struct Runtime {
 
     bool execute_graph(bool fg,Qnn_GraphHandle_t handle,const Qnn_Tensor_t *input,
                        Qnn_Tensor_t *outputs,uint32_t count,HtpDispatch::Sample &timing,bool wait=true) {
+        if(power) power->update(htp.gate);
         return htp.run(fg,timing,[&](bool parallel) {
+            if(power) power->enter(fg);
             const auto result=q.graphExecute(handle,input,1,outputs,count,nullptr,nullptr);
+            if(power) power->leave();
             if(parallel && vela_retry_serial(result)) {
                 __android_log_print(ANDROID_LOG_WARN,"BananaNPU",
                     "%s QNN execution rejected (%llu), falling back to serial",fg?"FG":"SR",
@@ -313,7 +330,11 @@ struct Runtime {
         unsigned kind=large ? 3 : (small || original) ? 1 :
                       (ultra && s.target.width==2560 && s.target.height==1440) ? 2 : 0;
         auto &selected=open_sr(ultra,kind);
-        if(ready && out_w==s.target.width && out_h==s.target.height && active==&selected) return;
+        // Unlike the desktop provider we have no HDR flag. Do not infer SDR from
+        // the display format: the game's linear input can contain highlights.
+        const bool sdr=s.color.format==VK_FORMAT_R8G8B8A8_UNORM || s.color.format==VK_FORMAT_R8G8B8A8_SRGB ||
+                       s.color.format==VK_FORMAT_B8G8R8A8_UNORM || s.color.format==VK_FORMAT_B8G8R8A8_SRGB;
+        if(ready && out_w==s.target.width && out_h==s.target.height && active==&selected && sdr_history==sdr) return;
         ready=false;
         if(core) {
             // Previous evaluations may still be in the current game command buffer.
@@ -333,6 +354,8 @@ struct Runtime {
         direct=small || (out_w==1920 && out_h==1080);
         const char *capacity=out_w>1920 || out_h>1080 ? "2160" : "1080";
         const auto bundle=capture_root/"general"/capacity/(ultra ? "ultraperf" : "performance");
+        sdr_history=sdr;
+        fv::g_hdr=!sdr;
         core=std::make_unique<fsr4core::QualityContext>(pd,dev,bundle,
             bundle/"initializers.bin",std::filesystem::path{},true,get_device_proc_addr,
             out_w,out_h,out_w,out_h,VK_API_VERSION_1_3,false,true,

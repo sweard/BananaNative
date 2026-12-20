@@ -15,7 +15,7 @@
 +    VkCommandBuffer& command_buffer, VkPipelineLayout pipeline_layout,
      std::span<const VkPipeline> pipelines,
      const std::array<VkDeviceAddress,3>& descriptor_addresses,
-@@ -121,8 +128,11 @@
+@@ -129,8 +136,11 @@
                                  VK_BUFFER_USAGE_RESOURCE_DESCRIPTOR_BUFFER_BIT_EXT;
      }
 -    bind_descriptor_buffers(command_buffer,3,bindings.data());
@@ -31,8 +31,8 @@
 +    bind();
      const uint32_t i0=part==2 ? 2u : 0u, i1=(part==1 || part==4) ? 2u : 27u;
      // Slim HEAD (no X0, no border_0) / slim TAIL (no fallback block, K2b on the other k1 slot) for BOTH npuexact=1 (part 1/2/4) and npuexact=0 (part 0)
-@@ -132,4 +142,13 @@
-     if (fvb && part != 2) fvb->fp_prev_head = false;
+@@ -141,4 +151,13 @@
+     bool fv_sel_bar = false;
      for (uint32_t i=i0;i<i1;++i) {
 +        if (android_htp && i == 2) {
 +            if (part==0) {
@@ -43,9 +43,9 @@
 +        }
 +        if (android_htp && i == 1) continue;
 +
-         if (i==26) tail_layouts(!fx);
-         if(fvb && i==2) fv_ind=part==2 ? fvb->tail_net(command_buffer) : fvb->before_net(command_buffer,fv_sadr);
-@@ -156,4 +175,14 @@
+         if (i==26) { tail_layouts(!fx, fv_sel_bar); fv_sel_bar = false; }
+         if(fvb && i==2) {
+@@ -169,4 +188,14 @@
              std::fprintf(stderr,"Vela pre: dispatch %ux%u groups (%s) for output %ux%u\n",groups[0],groups[1],pre_wg ? "half group rows" : "full grid",width,height); } }
          const bool split=(i==26 && post_k2!=VK_NULL_HANDLE);
 +        if (android_htp && i==26) {
@@ -60,37 +60,72 @@
 +        }
          if(split){ const bool kh=fv_ind && fvb && fvb->k1h_frame;   // K1 (fallback only) and K2b always use the scratch InterBuf; K2a the HTP k1 slot of N-1
              const VkDeviceAddress ia=inter_address;
-@@ -184,5 +213,5 @@
+@@ -202,5 +231,5 @@
          }
          vkCmdBindPipeline(command_buffer,VK_PIPELINE_BIND_POINT_COMPUTE,(i==0 && pre_pipe_override) ? pre_pipe_override : pipelines[i]);
 -        if(i==0){ const VkDeviceAddress pd0=fvb?fvb->pf_din():0; if(!pd0) { fp_hs=false; if(part==0) fp_ts=false; } const VkDeviceAddress pd=pd0 | (fp_hs ? 1u : 0u);   // Bit 0 = pre skips X0
 +        if(i==0){ const VkDeviceAddress pd0=fvb?fvb->pf_din():0; if(!pd0) { fp_hs=false; if(part==0) fp_ts=false; } const VkDeviceAddress pd=android_htp ? android_htp->input : pd0 | (fp_hs ? 1u : 0u);   // Bit 0 = pre skips X0
              if(fvb && (part==1 || part==4)) { fvb->fp_prev_head=fp_hs; if(fp_hs) ++fvb->fp_heads; fvb->fp_say(fp_hs); }
              else if(fvb && part==0 && fvb->active && fvb->k1h) { if(fp_hs) ++fvb->fp_heads; fvb->fp_say(fp_hs); }
+@@ -221,5 +250,6 @@
+             write_timestamp2(command_buffer,VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,timestamps,timestamp_base+55); }
+         const bool skip_cb = opt_barriers && ((part==1 || part==4) ? ((i==0 && fp_hs) || i==1) : (part==0 && fp_hs && (i==0 || i==1)));
+-        if(i!=26 && !skip_cb)compute_barrier(pipeline_barrier2,command_buffer);
++        // Android synchronizes the prepass at the DMA-BUF release or the first tile read.
++        if(i!=26 && !skip_cb && !(android_htp && i==0 && opt_barriers))compute_barrier(pipeline_barrier2,command_buffer);
+         if(fvb && (i==1 || i==24)) fvb->dump(command_buffer,i==1 ? 0 : 1,fv_sadr,fv::kRegionVec);   // Debug dump: X0 / OUT (region 0)
+         if(fvb && i==24) fvb->after_net(command_buffer,fv_sadr);
 --- a/native/quality-context.hpp
 +++ b/native/quality-context.hpp
-@@ -747,4 +747,5 @@
+@@ -612,4 +612,5 @@
+         std::atomic<std::size_t> next{0};
+         const auto work=[&]{ for(std::size_t k;(k=next.fetch_add(1))<order.size();) { auto& j=jobs[order[k]];
++            if(j.name.empty()) continue; // Android HTP slot
+             try { j.result=compile_pipeline(j.code,j.name,j.module,j.pipeline); } catch(...) { j.result=VK_ERROR_OUT_OF_HOST_MEMORY; } } };
+         if(threads<=1) { work(); return; }
+@@ -747,4 +748,5 @@
          return native_mixed_dot ? "native-mixed-dot" : "portable-int8";
      }
 +    bool android_htp_compatible(bool direct_input) const { return (!direct_input || x_pre_fused) && x_k1h_ok && x_split && x_k2; }
      QualityContext(const QualityContext&) = delete;
      QualityContext& operator=(const QualityContext&) = delete;
-@@ -1242,5 +1243,5 @@
+@@ -991,4 +993,7 @@
+         std::vector<PipelineJob> jobs; jobs.reserve(pipeline_count+1);
+         for (unsigned index=0;index<pipeline_count;++index) {
++            // Android HTP replaces passes 02..26 in record_fsr411_frame.
++            // Preserve pass indices without building unused GPU pipelines.
++            if(fsr411 && index>0 && index<26) { jobs.emplace_back(); continue; }
+             const bool spd=index==model_pass_count;
+             const auto canonical=spd ? 0u : index+1;
+@@ -1038,4 +1043,5 @@
+         for(auto& j:jobs) adopt_job(j);
+         for (unsigned index=0;index<pipeline_count;++index) {
++            if(jobs[index].name.empty()) { pipelines.push_back(VK_NULL_HANDLE); continue; }
+             check(jobs[index].result,jobs[index].name.c_str());
+             pipelines.push_back(jobs[index].pipeline);
+@@ -1242,7 +1248,8 @@
      // External views must outlive GPU completion. Sampled inputs are READ_ONLY,
      // output is GENERAL. Input dimensions are selected by each dispatch.
 -    void record(VkCommandBuffer command_buffer, Image color, Image depth,
 +    void record(VkCommandBuffer& command_buffer, Image color, Image depth,
                  Image motion, Image exposure_image, Image output,
                  OptimizedConstants main_constants, Image reactive = {}) {
-@@ -1329,5 +1330,5 @@
++        if(fsr411 && !fsr4::android_htp) throw std::logic_error("Android FSR 4 requires an HTP job");
+         auto& frame = frames[next_frame];
+         Image u15_game{};   // Modes 3 / 4: the game's image; in v14 direct-log mode (use_direct_log), u15_mid is NOT allocated and K2 skips u2 write!
+@@ -1342,5 +1349,5 @@
              reactive_str > 0.0f && x_k2_v14 && x_split && pipelines[26] == x_k1;
          // Exact NPU mode case of this frame (fv_npu.hpp plan()) - per-context owned Bridge
 -        auto fv_bridge_ref = fsr411 ? fv::get_for(this, physical_device, device) : nullptr;
 +        auto fv_bridge_ref = fsr411 && !fsr4::android_htp ? fv::get_for(this, physical_device, device) : nullptr;
          fv::Bridge* const fv_bridge = fv_bridge_ref.get();
          if(fv_bridge) fv_bridge->pre_fused=x_pre_fused && pipelines[0]==x_pre_fused;
-@@ -1594,2 +1595,12 @@
+@@ -1606,4 +1613,17 @@
+             };
              std::memcpy(static_cast<uint8_t*>(frame.constants.mapped) + 112, &vx, sizeof(vx));
++            // Direct HTP consumes the packed tensor only. A tiled pass still reads X0.
++            if (fsr4::android_htp && fsr4::android_htp->input && x_pre_fpx && pipelines[0] == x_pre_fpx && (fv::fp_bits() & 1))
++                fsr4::android_htp->input |= 1u;
 +            if (fsr4::android_htp && x_k2_v14) {
 +                // K2 uses scale.y only as Gaussian tap spacing. Widen the current-frame
 +                // vertical kernel while the prepass and learned history blend use their original inputs.
@@ -102,3 +137,4 @@
 +                fsr4::android_htp->k2_constants = buffer_address(frame.constants) + post_offset;
 +            }
          }
+         const VkPipeline cur_pre_pipe = v14_active

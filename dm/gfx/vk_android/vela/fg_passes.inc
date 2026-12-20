@@ -1,4 +1,4 @@
-// Vela v0.28.0 SDR optical flow at t=0.5. Shader bindings and push constants
+// Vela v0.32.1 SDR optical flow at t=0.5. Shader bindings and push constants
 // match npu-layer/npufg. Android owns queue submission, history and presentation.
 struct VelaFgPasses {
     int width{}, height{};
@@ -6,9 +6,9 @@ struct VelaFgPasses {
     static constexpr auto read=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     FgFlow flow;
     FgLowMotion motion;
-    FgPass pack, luma_pack, analyze, flow_decode, edge_snap, mask_decode, warp, predict;
-    Image flows[2]{}, hud[2]{}, luma[2]{}, mask{};
-    Buffer unused_rgb_buffer{}, activity{};
+    FgPass pack, luma_pack, analyze, flow_decode, edge_snap[2], pan[8], mask_decode, warp, predict;
+    Image flows[2]{}, hud[2]{}, luma[2]{}, mask{}, flow_mid{}, meta_sad{};
+    Buffer unused_rgb_buffer{}, activity{}, pan_data{};
     unsigned slot{};
     bool has_prior{};
 
@@ -19,11 +19,37 @@ struct VelaFgPasses {
         flow=FgFlow::select(std::getenv("DM_VELA_FLOW"));
         if(flow.path==FgFlow::EdgeSnap) {
             try {
-                edge_snap.init(sr.dev,path.parent_path()/"edge_snap480.spv",{store,sample,sample});
+                for(int i=0;i<2;++i) {
+                    edge_snap[i].group_height=8;
+                    edge_snap[i].init(sr.dev,path/("edge_snap480_"+std::to_string(i+1)+".spv"),
+                                      {store,sample,sample,buffer,store,store},16);
+                }
+                flow_mid=fsr4core::create_image(sr.pd,sr.dev,flow.width,flow.height,VK_FORMAT_R16G16B16A16_SFLOAT,
+                                               VK_IMAGE_USAGE_STORAGE_BIT);
+                meta_sad=fsr4core::create_image(sr.pd,sr.dev,flow.width,flow.height,VK_FORMAT_R32_UINT,
+                                               VK_IMAGE_USAGE_STORAGE_BIT);
+                pan_data=fsr4core::create_buffer(sr.pd,sr.dev,65536,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+                          VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
             } catch(const std::exception &error) {
-                log((std::string("Vela FG: edge_snap480 unavailable, using legacy flow: ")+error.what()).c_str());
-                edge_snap.destroy(sr.dev);
+                log((std::string("Vela FG: Edge Snap unavailable, using decoder only: ")+error.what()).c_str());
+                destroy_flow(sr.dev);
                 flow={};
+            }
+        }
+        if(flow.path==FgFlow::EdgeSnap && fv::env_i("DM_VELA_PAN",1)) {
+            VkPhysicalDeviceSubgroupProperties group{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES};
+            VkPhysicalDeviceProperties2 props{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2,&group};
+            vkGetPhysicalDeviceProperties2(sr.pd,&props);
+            constexpr auto ops=VK_SUBGROUP_FEATURE_ARITHMETIC_BIT|VK_SUBGROUP_FEATURE_BALLOT_BIT|VK_SUBGROUP_FEATURE_SHUFFLE_BIT;
+            if((group.supportedStages&VK_SHADER_STAGE_COMPUTE_BIT) && group.subgroupSize>=4 &&
+               (group.supportedOperations&ops)==ops) {
+                try {
+                    for(int i=0;i<8;++i)
+                        pan[i].init(sr.dev,path/("pan_est_"+std::to_string(i)+".spv"),{sample,sample,buffer,buffer},16);
+                } catch(const std::exception &error) {
+                    log((std::string("Vela FG: pan estimation unavailable: ")+error.what()).c_str());
+                    for(auto &stage:pan) stage.destroy(sr.dev);
+                }
             }
         }
         flow_decode.init(sr.dev,path/"decode_mlfi_s1.spv",{buffer,store,sample,sample,sample},28);
@@ -59,7 +85,7 @@ struct VelaFgPasses {
         warp.init(sr.dev,path/"warp_mlfi.spv",{sample,sample,sample,sample,store,sample,sample,store},28);
         constexpr auto usage=VK_IMAGE_USAGE_STORAGE_BIT|VK_IMAGE_USAGE_SAMPLED_BIT;
         mask=fsr4core::create_image(sr.pd,sr.dev,width,height,VK_FORMAT_R8G8B8A8_UNORM,usage);
-        for(auto &im:luma) im=fsr4core::create_image(sr.pd,sr.dev,480,270,VK_FORMAT_R8_UNORM,usage);
+        for(auto &im:luma) im=fsr4core::create_image(sr.pd,sr.dev,480,270,VK_FORMAT_R8G8B8A8_UNORM,usage);
         // The provider maps host-visible buffers during allocation.
         unused_rgb_buffer=fsr4core::create_buffer(sr.pd,sr.dev,16,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                                       VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
@@ -83,8 +109,17 @@ struct VelaFgPasses {
         }
     }
 
+    void destroy_flow(VkDevice device) {
+        for(auto &stage:pan) stage.destroy(device);
+        for(auto &stage:edge_snap) stage.destroy(device);
+        fsr4core::destroy_image(device,flow_mid);
+        fsr4core::destroy_image(device,meta_sad);
+        fsr4core::destroy_buffer(device,pan_data);
+    }
+
     void destroy(VkDevice device) {
-        for(auto pass : {&pack,&luma_pack,&analyze,&flow_decode,&edge_snap,&mask_decode,&warp,&predict}) pass->destroy(device);
+        destroy_flow(device);
+        for(auto pass : {&pack,&luma_pack,&analyze,&flow_decode,&mask_decode,&warp,&predict}) pass->destroy(device);
         for(auto im : {&flows[0],&flows[1],&hud[0],&hud[1],&luma[0],&luma[1],&mask})
             fsr4core::destroy_image(device,*im);
         fsr4core::destroy_buffer(device,unused_rgb_buffer);
@@ -103,7 +138,7 @@ struct VelaFgPasses {
     void pack_luma(Runtime &sr,VkCommandBuffer cb,const Image &current,VkSampler sampler,unsigned index) {
         auto &dst=luma[index];
         sr.image_barrier(cb,dst.image,VK_IMAGE_ASPECT_COLOR_BIT,VK_IMAGE_LAYOUT_UNDEFINED,general);
-        const int pc[]{0,0};  // SDR luma only. With writeQrgb disabled the shader leaves binding 1 untouched.
+        const int pc[]{0,0};  // SDR luma, chroma and thin edges. Skip the separate QRGB buffer.
         FgResource unused_rgb{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,{}, {unused_rgb_buffer.buffer,0,16}};
         luma_pack.record(cb,480,270,{FgResource::sample(current,sampler),unused_rgb,FgResource::store(dst)},pc,sizeof(pc));
         sr.image_barrier(cb,dst.image,VK_IMAGE_ASPECT_COLOR_BIT,general,read);
@@ -138,6 +173,38 @@ struct VelaFgPasses {
     }
     bool scene_cut() const { return static_cast<const FgActivity *>(activity.mapped)->mlfi_cut(); }
 
+    // Eight specialized 128-thread passes. Stage 5 can suppress stages 6 and 7.
+    // PanBuf offsets and dispatch counts match pan_est.comp and recordPanAndEdgeSnap.
+    void estimate_pan(VkCommandBuffer cb,FgResource prev,FgResource cur,FgResource raw,FgResource data) {
+        constexpr auto cs=VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+        constexpr auto rw=VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_SHADER_WRITE_BIT;
+        if(pan[0].pipeline) {
+            vkCmdFillBuffer(cb,pan_data.buffer,32504,16,0); // scQCnt
+            vkCmdFillBuffer(cb,pan_data.buffer,45472,16,0); // scQSumFix
+        } else {
+            // Edge Snap reads vGlobal even when pan correction is disabled.
+            vkCmdFillBuffer(cb,pan_data.buffer,0,VK_WHOLE_SIZE,0);
+        }
+        VkMemoryBarrier fill{VK_STRUCTURE_TYPE_MEMORY_BARRIER,nullptr,VK_ACCESS_TRANSFER_WRITE_BIT,rw};
+        vkCmdPipelineBarrier(cb,VK_PIPELINE_STAGE_TRANSFER_BIT,cs,0,1,&fill,0,nullptr,0,nullptr);
+        if(!pan[0].pipeline) return;
+        constexpr unsigned groups[]={1005,1,346,5,24,1};
+        for(int i=0;i<8;++i) {
+            const int pc[]{i,160,90,0};
+            pan[i].bind(cb,{prev,cur,raw,data},pc,sizeof(pc));
+            if(i<6) vkCmdDispatch(cb,groups[i],1,1);
+            else vkCmdDispatchIndirect(cb,pan_data.buffer,i==6 ? 45488 : 45504);
+            if(i==7) break;  // Edge Snap inserts its own compute barrier.
+            VkMemoryBarrier next{VK_STRUCTURE_TYPE_MEMORY_BARRIER,nullptr,VK_ACCESS_SHADER_WRITE_BIT,rw};
+            VkPipelineStageFlags dest=cs;
+            if(i==5) {
+                next.dstAccessMask|=VK_ACCESS_INDIRECT_COMMAND_READ_BIT;
+                dest|=VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT;
+            }
+            vkCmdPipelineBarrier(cb,cs,dest,0,1,&next,0,nullptr,0,nullptr);
+        }
+    }
+
     void decode(Runtime &sr,VkCommandBuffer cb,unsigned index,const Image &cur,VkSampler sampler,
                 const Runtime::Shared &flow_words,const Runtime::Shared &mask_words) {
         const auto color=VK_IMAGE_ASPECT_COLOR_BIT;
@@ -153,12 +220,17 @@ struct VelaFgPasses {
         const int pc[]{width,height,1};
         mask_decode.record(cb,width/4,height,{FgResource::storage(mask_words),FgResource::store(mask)},pc,sizeof(pc));
         if(flow.path==FgFlow::EdgeSnap) {
-            // Edge Snap reads and modifies the decoded field in place.
-            VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER,nullptr,VK_ACCESS_SHADER_WRITE_BIT,
-                                    VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_SHADER_WRITE_BIT};
-            vkCmdPipelineBarrier(cb,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                                 0,1,&barrier,0,nullptr,0,nullptr);
-            edge_snap.record(cb,flow.width,flow.height,{field,prev_luma,cur_luma});
+            // The previous synthesis fence has retired both scratch images and PanBuf.
+            for(auto *im:{&flow_mid,&meta_sad})
+                sr.image_barrier(cb,im->image,color,VK_IMAGE_LAYOUT_UNDEFINED,general);
+            FgResource data{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,{}, {pan_data.buffer,0,pan_data.size}};
+            estimate_pan(cb,prev_luma,cur_luma,FgResource::storage(flow_words),data);
+            const int edge_pc[]{int(cur.width),int(cur.height),pan[0].pipeline ? 0 : 1,0};
+            for(auto &stage:edge_snap) {
+                Runtime::compute_barrier(cb);
+                stage.record(cb,flow.width,flow.height,{field,prev_luma,cur_luma,data,
+                             FgResource::store(flow_mid),FgResource::store(meta_sad)},edge_pc,sizeof(edge_pc));
+            }
         }
         sr.image_barrier(cb,flows[slot].image,color,general,read);
         sr.image_barrier(cb,mask.image,color,general,read);

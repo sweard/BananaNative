@@ -3,6 +3,8 @@
 #include "dispatch.h"
 #include "schedule.h"
 
+#define VELA_POWER_ENV "DM_VELA_POWER"
+
 typedef VkCommandBuffer (*VelaFlush)(VkFence);
 typedef VkResult (*VelaFgSubmit)(VkCommandBuffer, VkFence);
 // Optional per-replay-part accumulators. A tiled upscale can execute several graphs.

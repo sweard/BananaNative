@@ -1,0 +1,30 @@
+--- a/warp_mlfi.comp
++++ b/warp_mlfi.comp
+@@ -385,3 +385,4 @@
+ #else
+-    bool isBlindHud  = (pc.flags & 32768) != 0;
++    // The Android FG2 pipeline uses its RG8 temporal mask without the desktop BlindHUD passes.
++    const bool isBlindHud = false;
+     bool skipDeHud   = useBhSkipDe && isBlindHud && ((pc.flags & 131072) != 0);
+@@ -408,3 +409,3 @@
+         // Preserve HUD confidence on static frames; decay on real visual cuts; only wipe to 0 on resetHud!
+-        if (useGm0Ms && hudOn && updHud && isQuadLeader) {
++        if (hudOn && updHud && isQuadLeader) {
+             ivec2 hgid = pgid >> 1;
+@@ -659,4 +660,4 @@
+-            // Temporal uPrevHudMask enabled for GameMV 0-ms (BlindHUD is off there); folded out on RIFE/BlindHUD!
+-            f16vec2 prevHudRg = (useGm0Ms && hudOn && !resetHud) ? f16vec2(texelFetch(uPrevHudMask, pgid >> 1, 0).rg) : f16vec2(0.0);
++            // Keep the per-quad temporal mask for FG2.
++            f16vec2 prevHudRg = (hudOn && !resetHud) ? f16vec2(texelFetch(uPrevHudMask, pgid >> 1, 0).rg) : f16vec2(0.0);
+             prevHud = prevHudRg.r;
+             prevStatCnt = prevHudRg.g;
+@@ -1713,3 +1714,3 @@
+             float16_t warpErrPre = float16_t(0.0);
+-            if (useGm0Ms && hudOn) {
++            if (hudOn) {
+                 warpErrPre = min(max3h(abs(outRgb - i0f)), max3h(abs(outRgb - i1f)));
+@@ -1790,3 +1791,3 @@
+             }
+-            if (useGm0Ms && hudOn && updHud) {
++            if (hudOn && updHud) {
+                 vec2 outHm = vec2(0.0);

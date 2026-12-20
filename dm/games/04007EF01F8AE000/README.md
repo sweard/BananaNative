@@ -63,6 +63,8 @@ Keyboard in a window: J K U I are A B X Y, WASD the left stick, Shift + arrows t
 
 ## Found on this game
 
+- [Unused FSR 4 GPU pipelines at HTP startup](../../../docs/reference/rendering.md#unused-fsr-4-gpu-pipelines-at-htp-startup-android) during [Vela testing](#vela-0321-on-turnip-gen8-v41).
+
 - [Android code cache after a Monolith frame rate update](../../../docs/reference/packing.md#unrelated-games-rewrite-their-code-after-a-monolith-frame-rate-update) (resolved). Both detectors returned no interval for the 1.1.1 main in its original, 4:3 and 21:9 forms. The packer and launcher accepted the existing keys for all three modules and both variants.
 
 - [FSR 4 NPU history sampling on Android](../../../docs/reference/rendering.md#fsr-4-npu-history-sampling-android) (resolved). See the [title-screen test](#local-android-npu-test).
@@ -656,6 +658,44 @@ Use complete pairs, omit the first three per window, hold publication and measur
 - Pool 18,686 display intervals from 24 separate 13-second windows, with all 1,032 layer polls at 8,333,333 ns. Compute 1% low from the mean of the longest ceil(N/100) intervals per mode. Sample whole-device discharge over wireless ADB with no charging source (586 readings). Grid averaged 5.83 then 5.31 W, Pause 5.83 then 5.37 W. The handset cooled before the second Grid run. The small aggregate power and tail differences do not establish an improvement.
 - Separately sample one automatic demonstration with dialogue and cuts per mode. Of 360 inputs each, Grid / Observe / Pause idled on 18 / 19 / 18, skipped three cuts each and made 339 / 338 / 339 FG calls. Across 14,160 logged probe pairs including starts and transitions, all 552 native repeats matched grid holds. There were no qualified noise holds, additional pauses or extra wakes. The one-pair difference between runs does not indicate a policy change.
 - Separately, replay the same 120-pair 720p synthetic sequence per mode on the device with the packaged bridge, Turnip and real FG2 inference, without SR. All 360 decisions matched the offline fixture. Both grid-based policies made 105 calls and native pause made 70. In Pause all 11 idle-to-active transitions ran inference on the first active pair. All three 2×2 HUD flashes triggered inference, two immediately after a pause. Keep the filtered grid as default.
+
+### Vela 0.32.1 on Turnip Gen8 V41
+
+**Current, 1.1.1 on SM8850 / HTP v81.** Each test used a fresh copy of the same battle save, Performance at 50%, FSR 4, MLFI FG2 plan B and a 30 FPS game cap. The virtual display was 1920×1080 at 60 Hz. Vulkan reported a 120 Hz timing grid. Each sweep alternated left and right every 1.5 seconds for 21 seconds after warm-up. [fg_trace.py](../../../scripts/fg_trace.py) uses adjacent display timestamps for FPS and the slowest 1% of intervals for the low. These are layer timings. The mode and recorded video do not measure physical panel scanout.
+
+**P0, resolved startup stall.** On v0.28.0, the first 1152p run took 4.30 s to compile pass 19 on V41. The same pass took 40.94 s on the system driver in a separate diagnostic run. The [HTP startup fix](../../../docs/reference/rendering.md#unused-fsr-4-gpu-pipelines-at-htp-startup-android) reduced the 29 pipeline jobs to four on V41 at both sizes. The system driver was excluded from the new build's tests. Pipeline caches differed across launches, so these numbers cannot predict total launch time savings.
+
+| Vela | FSR 4 output | Pan | Game FPS | Display FPS | 1% low | SR mean (ms) | SR graph mean (ms) |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 0.28.0 | 720p direct | — | 30.01 | 59.98 | 40.19 | 7.57 | 3.46 |
+| 0.32.1 | 720p direct | On | 30.00 | 60.00 | 41.25 | 7.46 | 3.45 |
+| 0.32.1 | 720p direct | Off | 30.01 | 59.98 | 40.19 | 7.37 | 3.47 |
+| 0.28.0 | 1152p tiled | — | 29.18 | 58.36 | 40.19 | 24.23 | 13.43 |
+| 0.32.1 | 1152p tiled | On | 28.25 | 56.52 | 39.10 | 23.58 | 13.48 |
+| 0.32.1 | 1152p tiled | Off | 28.18 | 56.38 | 39.09 | 23.59 | 13.45 |
+| 0.32.1 | 1152p tiled | On, repeat | 29.10 | 58.19 | 39.18 | 23.66 | 13.46 |
+
+SR and graph times measure host intervals per replay ticket, including backend and synchronization costs. The graph column sums all tiles. The 720p runs reached the cap. At 1152p, differences across repeats were large compared with the effect of pan estimation. The first 0.28.0 sweep with verbose tracing also ran at about 56.6 FPS, but its log dropped many records. The table uses only low-volume traces. Temperatures rose from 33.6 to 37.1 °C across these runs with thermal status 0. The sweeps do not establish a sustained FPS gain or a change in image quality.
+
+**P1, pacing trade-off.** At 720p with pan estimation, change `DM_VELA_PACING` live from 0 to 1 and allow three seconds to settle. Each mode used a separate launch. Entry measures the time from the game's frame entry to display of that original. Stick measures a scripted stick change to the first displayed original whose frame entry follows it. Neither includes touch sampling or physical scanout.
+
+| Mode | Pacing | Display FPS | 1% low | ≥3 refreshes | Entry p50 / p95 (ms) | Originals | Stick p50 (ms) | Changes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Fast | 0 | 59.98 | 40.19 | 1.82% | 65.61 / 73.01 | 631 | 75.11 | 13 |
+| Fast | 1 | 60.01 | 40.19 | 18.51% | 61.24 / 67.91 | 630 | 82.41 | 14 |
+| Instant | 0 | 59.98 | 40.19 | 1.03% | 43.51 / 48.22 | 631 | 64.21 | 13 |
+| Instant | 1 | 60.00 | 40.18 | 17.46% | 35.20 / 40.51 | 631 | 46.72 | 14 |
+
+The tighter target brought the original forward by about one refresh in Instant. It also produced many more three-refresh intervals in both modes. The small stick samples and fixed test order limit conclusions about input latency. Keep the tighter target opt-in.
+
+**P2, power measurements open.** Two 90-second 720p sweeps used midpoint response, pan estimation and the default pacing. Both returned 5,401 display timestamps from 5,404 submissions, 60.00 display FPS and 39.94 FPS for the 1% low. Android thermal status stayed at 0.
+
+| Power policy | SR mean (ms) | SR graph mean (ms) | Battery temperature (°C) |
+| --- | ---: | ---: | ---: |
+| OEM | 7.34 | 3.45 | 38.5 → 38.8 |
+| Experimental | 7.58 | 3.71 | 38.9 → 39.3 |
+
+QNN accepted DCVS and HMX requests. The startup log moved from Low with a 500 µs timeout to Balanced with 4,000 µs. The experimental run started warmer. USB charging was active and all 179 samples from each GPU and NSP energy counter were zero in each Perfetto trace. Power savings remain unmeasured. Keep the OEM policy as the default.
 
 ### AV1 movies on dav1d
 

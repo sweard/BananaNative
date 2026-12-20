@@ -1142,7 +1142,8 @@ static int present_one(const pq_item *it, int midpoint) {
             want = vkft_pair_next(&g_last_desired, &g_last_frac, now_ns(), period, g_refresh_ns, g_vsync_ns,
                                   g_fg_on, it->first, g_fg_on && (it->first || it->response != VKFT_CONTROL) && VKA_ENV("DM_LSFG_PACE_GAME", 1),
                                   g_fg_on && VKA_ENV("DM_VK_FG_GRID", 1), midpoint && V.display_timing && VKA_ENV("DM_VK_FG_LEAD_120", 1),
-                                  it->response, it->ticket != 0, g_trace.filled);
+                                  it->response, it->ticket != 0, g_trace.filled,
+                                  it->response != VKFT_CONTROL && V.display_timing && VKA_ENV("DM_VELA_PACING", 0));
             want -= g_refresh_ns / 2;
         } else g_last_desired = 0;
         VkPresentTimeGOOGLE pt = {id, want};

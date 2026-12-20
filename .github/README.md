@@ -1,10 +1,10 @@
 # Banana Native NPU
 
-This fork adds FSR 4 upscaling and 2× frame generation on Snapdragon 8 Elite Gen 5 phones (SM8850, HTP v81). The current `android` branch uses [Vela v0.28.0](https://github.com/zrprod9-cmyk/vela/tree/v0.28.0) and **MLFI FG2** as its only NPU frame generation model.
+This fork adds FSR 4 upscaling and 2× frame generation on Snapdragon 8 Elite Gen 5 phones (SM8850, HTP v81). The current `android` branch uses [Vela v0.32.1](https://github.com/zrprod9-cmyk/vela/tree/v0.32.1) and **MLFI FG2** as its only NPU frame generation model.
 
 **[Download the Native FG + MLFI FG2 preview for 8e5 (e0cafdcd, 127.9 MiB)](https://github.com/sweard/BananaNative/releases/download/npu-8e5-e0cafdcd/banana-native-npu-e0cafdcd-8e5.apk)** · [Release notes and SHA-256](https://github.com/sweard/BananaNative/releases/tag/npu-8e5-e0cafdcd) · [Build instructions](../android/README.md#local-vela-npu-build-for-sm8850)
 
-This Android 13+ build shows `android@e0cafdc` in the launcher and in-game overlay. You can install it directly over [the 70ae151e preview](https://github.com/sweard/BananaNative/releases/tag/npu-8e5-70ae151e). It keeps the same signing certificate and raises the version code to 2. The app appears as **Banana Native NPU** (`dev.nxnative.android`) and can coexist with the [upstream release](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative).
+The linked preview predates the Vela v0.32.1 changes. This Android 13+ build shows `android@e0cafdc` in the launcher and in-game overlay. You can install it directly over [the 70ae151e preview](https://github.com/sweard/BananaNative/releases/tag/npu-8e5-70ae151e). It keeps the same signing certificate and raises the version code to 2. The app appears as **Banana Native NPU** (`dev.nxnative.android`) and can coexist with the [upstream release](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative).
 
 **Native FG is included in this APK.** In *Fire Emblem Fortune's Weave* 1.1.1, choose **FSR 4 (NPU)** for upscaling and **Native FG** for GPU frame generation using the game's motion vectors and depth. For NPU frame generation, choose **MLFI FG2** instead.
 

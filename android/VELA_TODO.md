@@ -1,10 +1,20 @@
 # Vela NPU TODO for Android
 
-Updated 2026-12-17 · SM8850 / HTP v81 · Vela v0.28.0 · Baseline commit `a2a2acb5`
+## Vela v0.32.1 · Android port and Turnip Gen8 V41
 
-**Current status** — [6B device comparison](#6b-evaluate-low-motion-policies--device-comparison-complete) found no additional FG pauses in the tested game scenes. Keep the grid and midpoint mode as defaults. The [5D modes](README.md#fg2-response-modes) are available for FG2 globally and per game. Keep [NPU B](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-6a-5-device-results) under Auto and replay C as defaults. Keep automatic prewarm, the [Phase 5 midpoint allowance](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-5-device-results), the [verified scheduling and decoder choices](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-3d-device-results) and [both pacing defaults](../dm/games/04007EF01F8AE000/README.md#vela-0280-cadence-follow-up). MLFI FG2 is the only Vela frame generation (FG) model. Its graph and all six super-resolution (SR) graphs are unchanged. Earlier multi-model test results below describe previous builds.
+The [local debug build](README.md#local-vela-npu-build-for-sm8850) retains all six SR graphs and MLFI FG2. See the [V41 device comparison](../dm/games/04007EF01F8AE000/README.md#vela-0321-on-turnip-gen8-v41) for the test conditions and measurements. The v0.32.1 runs cover V41 only.
 
-**Next check** — No further runs are scheduled. Revisit the pause policy if a reproducible scene shows persistent one-code noise and the grid keeps invoking FG. Compare saved calls against new wakes, pack time and whole-device energy before considering a default change.
+1. **P0** Direct and tiled FSR 4 ran on V41 with the [HTP pipeline fix](../docs/reference/rendering.md#unused-fsr-4-gpu-pipelines-at-htp-startup-android). The direct fused prepass can omit the intermediate X0 write. Still open are reset and history checks with identical HDR and SDR inputs, edge detail and isolated SR GPU timing.
+2. **P1** Both Edge Snap pan settings and the Fast and Instant pacing options ran on V41. The tighter target increased the share of long display intervals in both modes. Keep it opt-in. Android retains its presentation queue and temporal HUD mask. Fine edges, HUD stability and cuts still need identical frame replays.
+3. **P2** QNN accepted the experimental settings in the 90-second V41 comparison. Energy measurement and sustained thermal response remain open. Retain the OEM default until a longer comparison with usable power readings is available.
+
+## Vela v0.28.0 · Previous baseline
+
+2026-12-17 · SM8850 / HTP v81 · Baseline commit `a2a2acb5`
+
+**Baseline status** — [6B device comparison](#6b-evaluate-low-motion-policies--device-comparison-complete) found no additional FG pauses in the tested game scenes. Keep the grid and midpoint mode as defaults. The [5D modes](README.md#fg2-response-modes) are available for FG2 globally and per game. Keep [NPU B](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-6a-5-device-results) under Auto and replay C as defaults. Keep automatic prewarm, the [Phase 5 midpoint allowance](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-5-device-results), the [verified scheduling and decoder choices](../dm/games/04007EF01F8AE000/README.md#vela-0280-phase-3d-device-results) and [both pacing defaults](../dm/games/04007EF01F8AE000/README.md#vela-0280-cadence-follow-up). MLFI FG2 is the only Vela frame generation (FG) model. Its graph and all six super-resolution (SR) graphs are unchanged. Earlier multi-model test results below describe previous builds.
+
+**Low-motion follow-up** — No further pause policy runs are scheduled. Revisit the pause policy if a reproducible scene shows persistent one-code noise and the grid keeps invoking FG. Compare saved calls against new wakes, pack time and whole-device energy before considering a default change.
 
 **Scope** — Skip the remaining 5D stress work, the Instant default decision and phase 7. Upgrade checks and switching to Native FG, LSFG and Off remain on hold. Phase 3 follow-ups are skipped, phase 4 is retired and system driver tuning is out of scope.
 

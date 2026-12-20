@@ -157,11 +157,11 @@ static void response_modes(void) {
             int64_t fa = 0, fb = 0;
             int fg = flags & 1, grid = flags & 2, pace = flags & 4;
             uint64_t old = vkft_next(&a,&fa,now,p,r,vs,fg,1,pace,grid,1);
-            uint64_t got = vkft_pair_next(&b,&fb,now,p,r,vs,fg,1,pace,grid,1,mode,mode==VKFT_INSTANT,now);
+            uint64_t got = vkft_pair_next(&b,&fb,now,p,r,vs,fg,1,pace,grid,1,mode,mode==VKFT_INSTANT,now,0);
             if (flags != 15 || mode == VKFT_CONTROL || mode == VKFT_FAST)
                 CHECK(got == old && a == b && fa == fb, "unchanged control or bypass");
         }
-        for (int hz = 60; hz <= 120; hz += 30) {
+        for (int trim = 0; trim <= 1; ++trim) for (int hz = 60; hz <= 120; hz += 30) {
             uint64_t tick = 1000000000 / hz, last = 0;
             int64_t frac = 0;
             for (int n = 0; n < 3000; ++n) {
@@ -169,20 +169,30 @@ static void response_modes(void) {
                 uint64_t filled = t0 + 10*tick + (n/2)*2*p + (n/2 % 57 == 0 ? 2*tick : 0);
                 uint64_t t = filled + (mode == VKFT_INSTANT && first ? 0 : p) + n%5;
                 uint64_t prior = last;
-                uint64_t got = vkft_pair_next(&last,&frac,t,p,tick,t0,1,first,1,1,!real,mode,real,filled);
+                uint64_t got = vkft_pair_next(&last,&frac,t,p,tick,t0,1,first,1,1,!real,mode,real,filled,trim);
                 CHECK(got == last && got >= t+tick && got >= prior+tick && (got-t0)%tick == 0,
                       "slot floor/order mode %d hz %d input %d",mode,hz,n);
             }
         }
     }
+    for (int mode = VKFT_FAST; mode <= VKFT_INSTANT; ++mode) {
+        uint64_t a = now + r, b = a;
+        int64_t fa = 0, fb = 0;
+        uint64_t t = now + r/4;
+        vkft_pair_next(&a,&fa,t,p,r,t0,1,1,1,1,1,mode,mode==VKFT_INSTANT,t,0);
+        vkft_pair_next(&b,&fb,t,p,r,t0,1,1,1,1,1,mode,mode==VKFT_INSTANT,t,1);
+        CHECK(a == now+3*r && b == now+2*r, "first slot lead mode %d",mode);
+        vkft_pair_next(&b,&fb,t,p,r,t0,1,0,1,1,0,mode,mode==VKFT_FAST,t,1);
+        CHECK(b == now+4*r, "second slot retains period mode %d",mode);
+    }
     // At a spike, only Fast can shorten the delayed original's hold to one tick.
     for (int mode = -1; mode <= VKFT_SMOOTH; ++mode) {
         uint64_t last = now + r;
         int64_t frac = 0;
-        uint64_t got = vkft_pair_next(&last,&frac,now,p,r,t0,1,0,1,1,0,mode,1,now-3*r);
+        uint64_t got = vkft_pair_next(&last,&frac,now,p,r,t0,1,0,1,1,0,mode,1,now-3*r,0);
         CHECK(got == now + (mode == VKFT_FAST ? 2 : 3)*r, "late flush mode %d",mode);
         last = now + r;
-        got = vkft_pair_next(&last,&frac,now,p,r,t0,1,0,1,1,0,mode,1,now-p);
+        got = vkft_pair_next(&last,&frac,now,p,r,t0,1,0,1,1,0,mode,1,now-p,0);
         CHECK(got == now + 3*r, "no early flush");
     }
 }

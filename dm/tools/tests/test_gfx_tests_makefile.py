@@ -1,4 +1,4 @@
-"""dm/gfx/tests keeps no hand-kept lists: `make run` runs every t_*.c / t_*.m test but those its Makefile's NOT_RUN names, and .gitignore ignores the tests' binaries by
+"""dm/gfx/tests keeps no hand-kept lists: `make run` runs every t_*.c / t_*.cpp / t_*.m test but those its Makefile's NOT_RUN names, and .gitignore ignores the tests' binaries by
 pattern. This checks what those two rely on: every test source has a build rule (or `make run` stops at it), NOT_RUN names only sources that exist, the binary every build rule
 makes (tests and tools) and its .dSYM are ignored, and no tracked file of the folder is. No compiler, GPU or game files needed."""
 from pathlib import Path
@@ -28,7 +28,7 @@ def not_run():
 
 
 def sources():
-    return sorted({p.stem for p in TESTS.glob('t_*.c')} | {p.stem for p in TESTS.glob('t_*.m')})
+    return sorted({p.stem for ext in ('c', 'cpp', 'm') for p in TESTS.glob('t_*.' + ext)})
 
 
 def ignored(paths):   # the paths .gitignore ignores, tracked or not
@@ -48,7 +48,7 @@ class RunList(unittest.TestCase):
         self.assertEqual(gone, [], 'NOT_RUN names tests that have no source any more')
 
     def test_the_run_target_takes_the_list_from_the_sources(self):
-        self.assertRegex(makefile(), r'(?m)^RUN_TESTS\s*=.*\$\(wildcard t_\*\.c t_\*\.m\)', 'the run list is not taken from the test sources')
+        self.assertRegex(makefile(), r'(?m)^RUN_TESTS\s*=.*\$\(wildcard t_\*\.c t_\*\.cpp t_\*\.m\)', 'the run list is not taken from the test sources')
         self.assertNotRegex(makefile(), r'(?m)^run: t_', 'a hand-kept run list is back in dm/gfx/tests/Makefile')
 
 

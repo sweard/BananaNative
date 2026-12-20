@@ -2149,6 +2149,13 @@ The slot is freed by the waiter when the compile finished in time, else by the c
 - **Fix** — With `DM_VK_GSR2_OUTPUT` enabled, `vka_dlss.c` keeps conversion and activation at input size and runs temporal reconstruction and RCAS at the requested height. A resize restarts history. The game still receives its original rectangle. A matching full RGBA8 upscale takes the 1080p or 1440p RCAS result directly when the window matches. Larger windows use SGSR 1 on the 1080p result with the game's alpha. For a 720p guest target and 1080p reconstruction, a four-pixel-aligned input can differ from 16:9 by up to two lines. The guest and output targets must still be exactly 16:9. The match checks the replay frame, source serial and GPU write count. A CPU write or reuse of the RCAS work image disqualifies it. Other readers use the guest texture.
 - **Found on** — [Xenoblade Chronicles 2](../../dm/games/0400E95004038001/README.md#gsr-2-output-on-the-test-phone).
 
+### Unused FSR 4 GPU pipelines at HTP startup (Android)
+
+- **Symptom:** The first FSR 4 frame stalls with `pipeline_enter name=pass-19.spv` still pending. The watchdog can fire while Vulkan compiles the pipeline.
+- **Cause** — The provider created the desktop model's GPU pipelines at startup. The Android recorder sends passes 02 through 26 to HTP and never binds those pipelines, even for tiled inputs.
+- **Fix** — The Android [provider patch](../../dm/gfx/vk_android/vela/provider.patch) reserves the pass indices without submitting those compile jobs. The recorder requires an HTP job. It retains the prepass, exposure and split reconstruction pipelines.
+- **Found on** — [Fire Emblem Fortune's Weave](../../dm/games/04007EF01F8AE000/README.md#vela-0321-on-turnip-gen8-v41).
+
 ### FSR 4 NPU history sampling (Android)
 
 - **Symptom:** Fine edges shimmer from frame to frame with FSR 4 NPU upscaling, even with frame generation disabled.

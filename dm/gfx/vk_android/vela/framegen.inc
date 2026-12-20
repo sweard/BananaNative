@@ -65,9 +65,8 @@ struct FgPass {
         *this={};
     }
 
-    void record(VkCommandBuffer cb,uint32_t width,uint32_t height,
-                std::initializer_list<FgResource> resources,
-                const void *constants=nullptr,uint32_t size=0) const {
+    void bind(VkCommandBuffer cb,std::initializer_list<FgResource> resources,
+              const void *constants,uint32_t size) const {
         VkWriteDescriptorSet writes[8]{};
         uint32_t index=0;
         for(const auto &r:resources) {
@@ -78,6 +77,12 @@ struct FgPass {
         vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_COMPUTE,pipeline);
         vkCmdPushDescriptorSetKHR(cb,VK_PIPELINE_BIND_POINT_COMPUTE,layout,0,index,writes);
         if(size) vkCmdPushConstants(cb,layout,VK_SHADER_STAGE_COMPUTE_BIT,0,size,constants);
+    }
+
+    void record(VkCommandBuffer cb,uint32_t width,uint32_t height,
+                std::initializer_list<FgResource> resources,
+                const void *constants=nullptr,uint32_t size=0) const {
+        bind(cb,resources,constants,size);
         vkCmdDispatch(cb,(width+15)/16,(height+group_height-1)/group_height,1);
     }
 };
@@ -221,7 +226,8 @@ struct Framegen {
         check(vkCreateFence(sr.dev,&fence_info,nullptr,&fence),"FG fence");
         log((std::string("Vela HTP v81: loaded MLFI FG2 ") + std::to_string(input_width) +
              "x" + std::to_string(input_height) + " flow=" + passes.flow.name() + " " +
-             std::to_string(passes.flow.width) + "x" + std::to_string(passes.flow.height)).c_str());
+             std::to_string(passes.flow.width) + "x" + std::to_string(passes.flow.height) +
+             " pan=" + (passes.pan[0].pipeline ? "on" : "off")).c_str());
     }
 
     void ownership(const Runtime::Shared &tensor,VkAccessFlags access,bool enter) {
