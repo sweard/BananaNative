@@ -1,0 +1,100 @@
+dm/host/tests/t_android_fgtime.c
+  s_1cbdd217eb7250::t_bb29e737f35e6b 160,164,172,178-187,192,195
+dm/gfx/vk_android/vka_present.c
+  s_1cbdd217eb7250::t_bb29e737f35e6b 1145-1146
+android/README.md
+  s_d0e58e8c8045eb::t_d28bd9e6fc3cc5 132,147,178,193-195
+  s_1cbdd217eb7250::t_e6ae76012e6e2e 196
+README.md
+  s_d0e58e8c8045eb::t_d28bd9e6fc3cc5 3,7
+dm/games/04007EF01F8AE000/README.md
+  s_d0e58e8c8045eb::t_186396ab95e052 680-690
+  s_d0e58e8c8045eb::t_cf6696c71e7498 691-699
+  s_d0e58e8c8045eb::t_64556d639937b4 66-67,662-678
+  s_d0e58e8c8045eb::t_e2c99c67bbfb75 679
+dm/gfx/vk_android/vka_fgtime.h
+  s_1cbdd217eb7250::t_bb29e737f35e6b 109-112,114,119-124
+dm/gfx/vk_android/vela/fg_passes.inc
+  s_d0e58e8c8045eb::t_77b3bd8f25d34a 44-54,88,112-119,121-122,141,176-197
+  s_d0e58e8c8045eb::t_7f989782fc8554 41-43
+  s_d0e58e8c8045eb::t_0a09f9ae658a5e 198-200
+  s_1cbdd217eb7250::t_a63a7ab1c4c79a 1,9-11,22-32,34-35,39-40,201-207,223-233
+docs/agents/symptoms.md
+  s_d0e58e8c8045eb::t_8c05617a90927b 1167
+dm/gfx/vk_android/vela/provider.patch
+  s_1cbdd217eb7250::t_f9af393f77b0ae 80-86,92-106,113-116,123
+  s_1cbdd217eb7250::t_61b077740ee38a 18,34-35,46-48,63,70-77,124,126,128,140
+  s_d0e58e8c8045eb::t_77b3bd8f25d34a 127
+dm/gfx/vk_android/vela/power_policy.hpp
+  s_d0e58e8c8045eb::t_17cd8849157c33 1-37,39-43
+  s_d0e58e8c8045eb::t_337aa6ef99d52a 38
+.github/README.md
+  s_d0e58e8c8045eb::t_d28bd9e6fc3cc5 3,7
+android/app/build.gradle
+  s_1cbdd217eb7250::t_927d3dd8973482 59,61-63
+dm/gfx/vk_android/vela/vela.h
+  s_d0e58e8c8045eb::t_17cd8849157c33 6-7
+dm/gfx/vk_android/vela/htp_power.inc
+  s_d0e58e8c8045eb::t_77b3bd8f25d34a 52-57,99,104
+  s_d0e58e8c8045eb::t_17cd8849157c33 1-51,58-98,100-103,105-108
+docs/advanced_settings.tsv
+  s_1cbdd217eb7250::t_1e73e68b32c39b 592-594
+dm/gfx/vk_android/vela/provider-files.tsv
+  s_d0e58e8c8045eb::t_865b4945efb530 9,13,16,22,24
+scripts/build_vela_android.py
+  s_1cbdd217eb7250::t_927d3dd8973482 38,44-56,94-102,117-119,134-138
+  s_d0e58e8c8045eb::t_1f1c7f71d17a0b 5,59-76,86,103
+  s_d0e58e8c8045eb::t_17cd8849157c33 145
+  s_d0e58e8c8045eb::t_48bf3ef45b28a1 32,34,36-37,80,92
+  s_1cbdd217eb7250::t_adc293f72f3bd5 57-58
+dm/gfx/vk_android/vela/bridge.cpp
+  s_d0e58e8c8045eb::t_17cd8849157c33 5,24,26,45,78,166-174,272,274,276
+  s_d0e58e8c8045eb::t_bac67e4a92cc51 92,333-337,357-358
+dm/gfx/tests/Makefile
+  s_d0e58e8c8045eb::t_eff06ddc3cad3f 68-69
+dm/gfx/tests/t_vela_power.cpp
+  s_d0e58e8c8045eb::t_eff06ddc3cad3f 1-30,32-40
+  s_d0e58e8c8045eb::t_337aa6ef99d52a 31
+dm/gfx/vk_android/vka_ctl.c
+  s_1cbdd217eb7250::t_bb29e737f35e6b 73
+docs/env_switches.tsv
+  s_d0e58e8c8045eb::t_d28bd9e6fc3cc5 590-592
+dm/tools/tests/test_gfx_tests_makefile.py
+  s_d0e58e8c8045eb::t_d9a94702ad974c 1,31,51
+docs/reference/rendering.md
+  s_d0e58e8c8045eb::t_64556d639937b4 2152-2158
+dm/gfx/vk_android/vela/warp.patch
+  s_d0e58e8c8045eb::t_48bf3ef45b28a1 1-13,15-19,21-30
+  s_d0e58e8c8045eb::t_77b3bd8f25d34a 14,20
+android/VELA_TODO.md
+  s_d0e58e8c8045eb::t_d003328f53a653 3,5,7
+  s_d0e58e8c8045eb::t_cf6696c71e7498 9
+  s_d0e58e8c8045eb::t_d28bd9e6fc3cc5 10-17
+  s_d0e58e8c8045eb::t_7825663137797e 8
+dm/gfx/vk_android/vela/framegen.inc
+  s_d0e58e8c8045eb::t_99977da43058af 68-69,80-85,229-230
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b13ff7936316ffb5e578a2f6f7aea0752294ae27",
+  "prompts": {},
+  "sessions": {
+    "s_1cbdd217eb7250": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a29405-c5ea-7f51-b388-b26415ab46a3",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_d0e58e8c8045eb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29405-c5ea-7f51-b388-b26415ab46a3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
