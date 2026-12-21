@@ -303,13 +303,15 @@ if argv[:1] == ['--publish-delta'] and len(argv) >= 2:
     # pixel shaders: a selected profile's full build is the key-list build of that set), and to hold nothing but keys and hashes (manifest_problems: a home path once leaked
     # through translator binaries). "from" rows: how many shaders a phone with an older library translates, for the profile's previous manifest and each older library named;
     # "stamp" rows: an older library named that differs from this build's library only in the header's version and abi (vk_android_delta.py stamp_only), with both SHA-256s
-    _d, _olds = argv[1], argv[2:]
+    # For profiles without pso_pairs.tsv, use the same split package as the full build.
+    _d, _olds = argv[1], [a for a in argv[2:] if not a.startswith('--package=')]
+    _pkg = next((a[len('--package='):] for a in argv[2:] if a.startswith('--package=')), None)
     _g = dmsh_chain.load_game()
     try: _m = delta.parse_manifest(open(os.path.join(_d, delta.MANIFEST)).read())
     except (OSError, ValueError) as _e: sys.exit(f'[RED] {_d}: no manifest a full build wrote: {_e}')
     _mapk = {c[3] for c in (l.rstrip('\n').split('\t') for l in open(_g.table('shader_map.tsv'))) if len(c) > 4 and c[0].endswith('.bin')}
     _seen = _g.table(delta.SELECTED); _ns = borrow({'os': os, 'collections': collections})
-    try: _keys = delta.phone_keys(_mapk, _seen.read_text() if _seen.exists() else None, _ns['load_pairs'](_g, str(_g.table('shader_map.tsv'))), _ns['build_keys'])
+    try: _keys = delta.phone_keys(_mapk, _seen.read_text() if _seen.exists() else None, _ns['load_pairs'](_g, _pkg or str(_g.dir / 'pkg')), _ns['build_keys'])
     except ValueError as _e: sys.exit(f'[RED] {_e}')
     _what = (f'the {len(_keys)} keys of the profile\'s {delta.SELECTED} with their paired pixel shaders' if _seen.exists() else 'the keys of the profile\'s shader_map.tsv')
     _why = [w for w, bad in ((f'version {_m["version"]}, this tree makes {vk_version()}', _m['version'] != vk_version()), (f'game {_m["game"]}', _m['game'] != _g.id),
@@ -733,7 +735,10 @@ def finish(key, w, job, c1):
     binds, tex_pool = pool_textures(stage, binds, res, m)   # past the stage's binding range: single uniform-buffer textures read through the pools
     try: place(stage, binds, m)
     except ValueError as e: return 'reflection failed', str(e)[:160], None
-    if not hmma: spv.cache_raw_loads(m, {e['id'] for e in binds if e['kind'] == abi.KIND_GMEM_MAP})   # the raw load helpers' runs read at once from the pool entry kept last (vk_android_spv.py cache_raw_loads)
+    gmem_tables = {e['id'] for e in binds if e['kind'] == abi.KIND_GMEM_MAP}
+    gmem_info = {}
+    if not hmma: spv.cache_raw_loads(m, gmem_tables, gmem_info)   # the raw load helpers' runs read at once from the pool entry kept last (vk_android_spv.py cache_raw_loads)
+    if stage == 'vs': spv.preamble_raw_loads(m, gmem_tables, gmem_info)   # uniform preamble pool lookups and branchless fast path for straight-line vertex shaders
     pad = []
     if stage == 'vs':
         want_in = {location for p in padding_partners(key) for location in PS_INPUTS.get(p, ())}
@@ -990,7 +995,7 @@ class ResultCut(Exception):
 
 def result_file(path):
     """(the JSON head of a result file, cut): RESULT_MAGIC, the head's length, the JSON, then the modules' stored bytes, which must end the file exactly. The head is None
-    when the file is not a whole result of this build: another DMSH_VK_CHAIN, profile inputs, codec setting or key (stale results are rebuilt and replaced), or a file shorter
+    when the file is not a whole result of this build: another DMSH_VK_CHAIN, profile inputs, codec setting, pairing inputs or key (stale results are rebuilt and replaced), or a file shorter
     or longer than its head says (cut is then True: what a stop left on storage that lost the end of a renamed file, #82). Either way the shader is translated again"""
     try:
         with open(path, 'rb') as f:
@@ -1003,6 +1008,10 @@ def result_file(path):
     except (OSError, ValueError, KeyError, TypeError, IndexError): return None, False
     key = os.path.basename(path)[:-2]
     if (h.get('vk'), h.get('inputs'), h.get('raw'), h.get('val'), h.get('key')) != (TOOLS, INPUTS, RAW, VAL_ID, key):
+        return None, False
+    if not RAW and h.get('zstd') != ZSTD_LEVEL:
+        return None, False
+    if STAGE_OF.get(key) == 'ps' and h.get('primitive_inputs', []) != sorted(MESH_PRIM.get(key, ())):
         return None, False
     if STAGE_OF.get(key) == 'vs' and h.get('padding_partners') != padding_partners(key):
         return None, False
@@ -1024,6 +1033,8 @@ def write_result(key, st, err, r, ps_in, sync=True):
          'refl': refl, 'modules': [[variant, size, len(stored), codec] for variant, size, stored, codec, _ in modules]}
     if refl and refl.get('reused'): h['reused'] = refl['reused']
     if refl and os.environ.get('DMSH_VK_LAYER_BUILD') == '1': h['layer_id'] = os.urandom(16).hex()
+    if not RAW: h['zstd'] = ZSTD_LEVEL
+    if STAGE_OF[key] == 'ps': h['primitive_inputs'] = sorted(MESH_PRIM.get(key, ()))
     if STAGE_OF[key] == 'vs': h['padding_partners'] = padding_partners(key)
     j = json.dumps(h, separators=(',', ':')).encode()
     tmp = result_path(key) + f'.{os.getpid()}.tmp'
@@ -1138,7 +1149,8 @@ def close_packs():
 def fin(key, bd, job, c1, xerr):
     if key in xerr or not os.path.exists(os.path.join(bd, key + '.spv')): return key, 'translation failed', xerr.get(key, 'no spv'), None
     try: return (key,) + finish(key, bd, job, c1)
-    except (ValueError, KeyError, IndexError, StopIteration) as e: return key, 'reflection failed', f'{type(e).__name__}: {e}'[:160], None
+    except (MemoryError, OSError, Stop): raise   # leave no result for a cancelled or resource-limited build
+    except Exception as e: return key, 'reflection failed', f'{type(e).__name__}: {e}'[:160], None
 
 
 def stopped(): return False   # (a worker's says whether the parent wants it to stop: serve)

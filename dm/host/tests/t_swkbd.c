@@ -106,6 +106,18 @@ int main(void) {
     CHECK(str.n == sizeof sbuf, "String byte count %llu changed, the SDK leaves the capacity", (unsigned long long)str.n);
     CHECK(g_init[0] == 0, "initial length 0 should give no initial text");
 
+    // Zero through eight bytes include a one-byte buffer, odd sizes, and
+    // space for half a surrogate pair. Bytes beyond the capacity stay untouched.
+    for (size_t cap = 0; cap <= 8; cap++) {
+        mkarg(0, 16, hero, 0); str.n = cap; g_reply = "A\xF0\x9F\x98\x80";
+        CHECK(swkbd_show(&str, arg, stub) == RES_OK && str.n == cap, "capacity %zu changed", cap);
+        static const uint8_t full[] = {'A', 0, 0x3D, 0xD8, 0, 0xDE, 0, 0};
+        for (size_t i = 0; i <= cap; i++) {
+            uint8_t want = i == cap ? 0xAA : cap == 8 ? full[i] : i == 0 && cap >= 4 ? 'A' : 0;
+            CHECK(sbuf[i] == want, "capacity %zu byte %zu differs", cap, i);
+        }
+    }
+
     printf("5 maximum length truncation (3 characters)\n");
     mkarg(1, 3, hero, 4); g_ret = 1; g_reply = "ABCDE";
     swkbd_show(&str, arg, stub);

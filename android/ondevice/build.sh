@@ -18,7 +18,7 @@ NDK=${ANDROID_NDK_HOME:-$(ls -d ~/Library/Android/sdk/ndk/* 2>/dev/null | sort -
 [ -d "$NDK/toolchains/llvm/prebuilt" ] || { echo "[RED] no Android NDK (set ANDROID_NDK_HOME)"; exit 1; }
 BIN=$(ls -d $NDK/toolchains/llvm/prebuilt/*/bin | head -1)
 CC="$BIN/clang --target=aarch64-linux-android31"
-PYV=3.14.6
+PYV=3.14.11
 fetch() {   # fetch <url> <sha256>
   local f=$W/dl/${1:t}; mkdir -p $W/dl
   [ -f $f ] || curl -sSfL -o $f.part $1 && { [ -f $f ] || mv $f.part $f; }
@@ -26,24 +26,24 @@ fetch() {   # fetch <url> <sha256>
 }
 S=$W/stage
 if [[ $WHAT == all || $WHAT == python ]]; then
-fetch https://www.python.org/ftp/python/$PYV/python-$PYV-aarch64-linux-android.tar.gz 38bbe77d3167b5cd554e03b1021324926f09f3825202b065951dd7638e9c37e5
-fetch https://files.pythonhosted.org/packages/dd/9c/28b11f64e2425774efb21c206a6e952cfce6e3e2ef3e4b63cdae32ccd8a5/capstone-5.0.7.tar.gz 796bdd69b05fa124fc2aa2e74b9a0b3d4c4e7f3e02add5e583cf2f3bca282ede
+fetch https://www.python.org/ftp/python/$PYV/python-$PYV-aarch64-linux-android.tar.gz 7d4ee7897a964d7045a4f0938d19491583a5e747165d69ad25dfa038189e8ab4
+fetch https://files.pythonhosted.org/packages/39/01/6516910f546fbb996068207b9dd0229b14bc8dae223114d5e0e27d3cad11/capstone-5.0.9.tar.gz 0429af292ddc604d3c9344696807e281d5e728db029f00e6a4ea9e3bff1aac9e
 fetch https://files.pythonhosted.org/packages/57/51/f1b86d93029f418033dddf9b9f79c8d2641e7454080478ee2aab5123173e/lz4-4.4.5.tar.gz 5f0b9e53c1e82e88c10d7c180069363980136b9d7a8306c4dca4f760d60c39f0
 rm -rf $W/src $W/py; mkdir -p $W/src $W/py
 tar -xzf $W/dl/python-$PYV-aarch64-linux-android.tar.gz -C $W/py
-tar -xzf $W/dl/capstone-5.0.7.tar.gz -C $W/src
+tar -xzf $W/dl/capstone-5.0.9.tar.gz -C $W/src
 tar -xzf $W/dl/lz4-4.4.5.tar.gz -C $W/src
 P=$W/py/prefix; INC=$P/include/python3.14; SFX=cpython-314-aarch64-linux-android.so
 S=$W/stage; rm -rf $S $W/build; mkdir -p $S/lib $S/bin $S/python/lib $W/build
 cp -R $P/lib/python3.14 $S/python/lib/
 rm -rf $S/python/lib/python3.14/{test,idlelib,tkinter,turtledemo,ensurepip,lib2to3} $S/python/lib/python3.14/lib-dynload/_ctypes_test.$SFX $S/python/lib/python3.14/lib-dynload/*test*.$SFX
 SP=$S/python/lib/python3.14/site-packages; mkdir -p $SP
-# Capstone 5.0.7: the C library (AArch64 only: the rewriter disassembles nothing else) by CMake, the Python package as published (it loads capstone/lib/libcapstone.so with ctypes)
-cmake -S $W/src/capstone-5.0.7/src -B $W/build/capstone -G Ninja -DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-31 \
+# Capstone 5.0.9: the C library (AArch64 only: the rewriter disassembles nothing else) by CMake, the Python package as published (it loads capstone/lib/libcapstone.so with ctypes)
+cmake -S $W/src/capstone-5.0.9/src -B $W/build/capstone -G Ninja -DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-31 \
   -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DCAPSTONE_ARCHITECTURE_DEFAULT=OFF -DCAPSTONE_ARM64_SUPPORT=ON -DCAPSTONE_BUILD_TESTS=OFF -DCAPSTONE_BUILD_CSTOOL=OFF \
   -DCAPSTONE_INSTALL=OFF -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-z,max-page-size=16384" > $W/build/capstone.log
 ninja -C $W/build/capstone >> $W/build/capstone.log
-cp -R $W/src/capstone-5.0.7/capstone $SP/; mkdir -p $SP/capstone/lib
+cp -R $W/src/capstone-5.0.9/capstone $SP/; mkdir -p $SP/capstone/lib
 cp -L $W/build/capstone/libcapstone.so $SP/capstone/lib/libcapstone.so
 $BIN/llvm-strip --strip-debug $SP/capstone/lib/libcapstone.so   # its debug info names the build folder (this machine's paths); the NDK's own strip, as $CC, on any host
 # python-lz4 4.4.5: lz4 and lz4.block (the rewriter's NSO reader needs nothing else), its C extensions against the Android Python
@@ -60,7 +60,7 @@ $=CC -O2 -Wall -o $S/bin/dm_pack_cli $HERE/dm_pack_cli.c -L$S/lib -lnxpack -lpyt
 find $S/python -name __pycache__ -prune -exec rm -rf {} +
 fi
 if [[ $WHAT == all || $WHAT == python || $WHAT == zbic ]]; then
-  # libzbicdec.so (dm/third_party/zstd-zbic: zstd 1.5.7's decoder, BSD, with an MIT reader of ZBIC's entropy tables): the ZBIC segments of system 22.0.0+
+  # libzbicdec.so (dm/third_party/zstd-zbic: zstd 1.6.0's decoder, BSD, with an MIT reader of ZBIC's entropy tables): the ZBIC segments of system 22.0.0+
   # modules, which nso.py loads through ctypes by its bare name, as vk_android_build.py does libdmsh_xlate.so. An earlier stage's GPLv2 zbic package goes.
   [ -d $S/lib ] || { echo "[RED] $S has no lib/: run build.sh $W python first"; exit 1; }
   rm -rf $S/python/lib/python3.14/site-packages/zbic.*(N) $S/python/lib/python3.14/site-packages/zbic-*.dist-info(N)

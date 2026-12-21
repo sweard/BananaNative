@@ -473,6 +473,13 @@ Most service calls can be found before they crash, before the first boot or the 
 
 ## Input
 
+### Player 1 settings wait for device enumeration
+
+- **Symptom:** Opening the picker can stall the launcher and its controller list can disagree with startup order.
+- **Cause:** Settings queried Android devices on the UI thread in device ID order. The game ranks them by capability and preference.
+- **Fix:** Query connected devices on a worker and share the startup comparator. Discard pending picker results on pause and ignore superseded label requests.
+- **Found on:** Android settings review following the [Peanuts controller change](https://github.com/igawa6/peanuts-native/commit/1c2588bd1725233dec21ab756310d24711451d5b).
+
 ### Controller disconnect between style and player lookup
 
 - **Symptom:** clang reports a negative shift in `fill` or `vib_targets` (`hle_hid.c`).
@@ -1814,3 +1821,24 @@ The same fallback maps the sideways face-button positions into upright Joy-Con p
 - **Cause:** Shifting descriptor zero left still gives zero.
 - **Fix:** Encode host descriptors plus one and check the range when decoding. Image handles retain their existing encoding.
 - **Found on:** [Upstream regression](https://github.com/seedds/nxnative/commit/4e6ff0d2c).
+
+### Long save commits on Android shared storage
+
+- **Symptom:** A save with hundreds of files stalls gameplay when only a few files change.
+- **Cause:** A full working copy and per-file replacement on FUSE touch every file, including unchanged album pictures.
+- **Fix:** On Android FUSE, compare exact directory entries and file contents, then stage additions and replacements. After syncing the staged tree, publish a stage-two marker. Both recovery paths already roll that marker forward without deleting absent files. A deletion, type change or case-only rename takes the full snapshot path. Both journal readers compare directory listings by exact spelling before moving files. On case-folding storage, a successful lookup of the old name can otherwise leave a renamed directory under its previous spelling. Other filesystems keep the normal exchange. Mount and restore still use complete trees.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#found-on-this-game) in [Peanuts Native](https://github.com/igawa6/peanuts-native/commit/9f7f29cd). The Android FUSE timing on Banana remains open.
+
+### Software keyboard output in a short UTF-16 buffer
+
+- **Symptom:** A one-byte output buffer can crash the host on confirmation. A short buffer can end in half a surrogate pair.
+- **Cause:** Reserving a terminator after converting the text can underflow the unsigned copy length or split a two-unit character.
+- **Fix:** Limit conversion to the whole UTF-16 units that fit, including the terminator. Keep the original byte capacity and leave the UTF-8 path unchanged.
+- **Found on:** [Peanuts Native #3491](https://github.com/igawa6/peanuts-native/commit/6b83e89cf3f111863beb305901a2eff76c42dd85) and the synthetic keyboard fixture in `t_swkbd.c`.
+
+### Invalid mount names reach save handling
+
+- **Symptom:** A missing mount name can crash a mount or commit. An empty name can register an inaccessible mount and a long name can alias a shorter one.
+- **Cause:** The host used a name in a string lookup or copied it into a fixed-size slot before checking that it was present and fit.
+- **Fix:** Validate names before registering a mount, acquiring a save or committing. Refuse an invalid list before publishing any entry.
+- **Found on:** [Peanuts Native #3491](https://github.com/igawa6/peanuts-native/commit/6b83e89cf3f111863beb305901a2eff76c42dd85) and the synthetic save fixture in `t_fs_commit_list.c`.

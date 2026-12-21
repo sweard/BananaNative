@@ -125,6 +125,14 @@ class SplitAbsent(unittest.TestCase):
             with self.assertRaises(pa.Error) as e: self.run_split([], [], keys, note='Some Game shaders (provisional profile; none read yet)')
             self.assertIn('the shader split read no shader', str(e.exception)); self.assertIn('--no-shaders packs the code alone', str(e.exception))
 
+    def test_empty_embedded_split_reports_first_read_failure(self):
+        with tempfile.TemporaryDirectory() as root:
+            log = Path(root) / 'split.log'
+            log.write_text('progress\nunreadable: Game.utoc: decoder unavailable\nunreadable: another file\n')
+            msg = pa.empty_split(None, 'romfs', root, log)
+            self.assertIn('Game.utoc: decoder unavailable', msg)
+            self.assertNotIn('another file', msg)
+
     def test_a_game_without_nvn_shaders_packs_an_empty_split(self):
         for kw in ({'note': 'Hades has no NVN shaders (its SPIR-V shaders go through the Vulkan layer)'}, {'capture': 'gl_capture.tsv'}, {'capture': 'vk_capture.tsv'}):
             self.assertTrue(self.run_split([], [], (), **kw).is_dir(), kw)

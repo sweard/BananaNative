@@ -421,6 +421,7 @@ static void read_layout(module_t *m, const char *dir) {
         else if (!strcmp(key, "TEXT_END")) m->text_end = v;
         else if (!strcmp(key, "RO_OFF")) m->ro_off = v;
         else if (!strcmp(key, "DATA_OFF")) m->data_off = v;
+        else if (!strcmp(key, "FPS_LIMIT_STATE_OFF")) m->fps_limit_state_off = v;
         else if (!strcmp(key, "FPS_STATE_OFF")) m->fps_state_off = v;
         else if (!strcmp(key, "FRAME_STEP_VARIABLE")) m->fstep_variable = v == 1;
         else if (!strcmp(key, "OOT_PATCHES")) m->oot_patches = v == 1;
@@ -491,6 +492,7 @@ static void read_layout(module_t *m, const char *dir) {
 // target, 0 = the game's own interval logic. The profile's fps_target, overridden by DM_FPS_TARGET (0, 30 or 60); the graphics layer decides the steps and paces presents
 // (hle_nvn.c fstep_tick)
 uint8_t *dm_fps_state;
+uint32_t *dm_fps_limit_state;
 int dm_fps_variable;
 static int fps_state_variable;
 int dm_fps_step_max;   // the largest step the stubs give the game (STEP_MAX in its fixups table; 0 = FSTEP_MAX): the frame step holds frames and pays back within it (hle_nvn.c)
@@ -526,7 +528,10 @@ static void oot_patches_apply(void) {
 __attribute__((weak)) void dm_fps_step_fold(void) {}   // hle_fpslock.c; tests that link the loader alone have no limiter
 void dm_fps_state_apply(void) {
     oot_patches_apply();
-    if (!dm_fps_state) return;
+    if (!dm_fps_state) {
+        if (dm_fps_limit_state) dm_fps_step_fold();
+        return;
+    }
     const char *e = getenv("DM_FPS_TARGET"); int t = e ? atoi(e) : DM_GAME_FPS_TARGET;
     if (t != 0 && t != 30 && t != 60) { LOG("[RED] DM_FPS_TARGET=%s: must be 0, 30 or 60; using the game's own frame step", e); t = 0; }
     const char *elapsed = getenv("DM_VARIABLE_STEP");
@@ -573,6 +578,14 @@ static void install_key_page(module_t *m) {
     for (int k = 0; k < KEY_N; k++) for (int j = 0; j < k; j++) if (page[m->key_idx[k]] == page[m->key_idx[j]]) die("%s: key page entries %d and %d are both %#llx", m->name, j, k, (unsigned long long)page[m->key_idx[k]]);
     if (mprotect(m->base + m->key_page_off, m->key_page_size, PROT_READ)) die("%s key page mprotect", m->name);
     if (m->fps_state_off) install_fps_state(m);
+    if (!strcmp(m->name, "main")) {
+        uint64_t off = m->fps_limit_state_off;
+        uint64_t end = m->patch_off > 0 ? (uint64_t)m->patch_off : m->back_off ? m->back_off : m->image_size;
+        if (off && (m->fps_state_off || off % 0x4000 || off != m->key_page_off + m->key_page_size ||
+                    off >= end || end - off < sizeof(uint32_t) || off >= m->size || m->size - off < sizeof(uint32_t)))
+            die("%s: frame limit state word out of range", m->name);
+        dm_fps_limit_state = off ? (uint32_t *)(m->base + off) : NULL;
+    }
 }
 
 static void register_gates(module_t *m, const char *dir) {
@@ -944,7 +957,13 @@ static void map_image(module_t *m, const char *dir) {
 // maximum instead broke the terrain: something else assumes the game's own maximum). Rows are checked: the table must grow, every list byte must be a level; read-only data
 // is still writable here (map_image seals the text and the patch area only)
 static int levels_apply(module_t *m, unsigned cw, unsigned ch) {
+#ifdef DM_GAME_CATALOG
+    static const struct { const char *build; uint64_t table; unsigned n, nl; struct { uint64_t off; unsigned len; } l[12]; } rows_all[][DM_WIDTH_RES_LEVELS] = DM_GAME_RES_LEVELS;
+    __auto_type rows = rows_all[DM_INDEX_RES_LEVELS];
+#else
     static const struct { const char *build; uint64_t table; unsigned n, nl; struct { uint64_t off; unsigned len; } l[12]; } rows[] = DM_GAME_RES_LEVELS;
+#endif
+
     int r = -1;
     for (int i = 0; i < DM_GAME_NRES_LEVELS; i++) if (!strcmp(rows[i].build, m->build_id)) r = i;
     if (r < 0) return 0;
@@ -979,7 +998,13 @@ static int levels_apply(module_t *m, unsigned cw, unsigned ch) {
 // fourth column: the largest a mode of the game uses, so its targets hold it; Xenoblade Chronicles X: its docked 3840x2160, a 3D scene of 1920x1080; the game's own size
 // without it); a larger one keeps the game's. Checked at load: the row must hold the game's own size, so the offset never runs on other data
 static int row_apply(module_t *m, unsigned cw, unsigned ch) {
+#ifdef DM_GAME_CATALOG
+    static const struct { const char *build; uint64_t off; unsigned w, h, mw, mh; } rows_all[][DM_WIDTH_WINDOW_ROW] = DM_GAME_WINDOW_ROW;
+    __auto_type rows = rows_all[DM_INDEX_WINDOW_ROW];
+#else
     static const struct { const char *build; uint64_t off; unsigned w, h, mw, mh; } rows[] = DM_GAME_WINDOW_ROW;
+#endif
+
     int r = -1;
     for (int i = 0; i < DM_GAME_NWINDOW_ROW; i++) if (!strcmp(rows[i].build, m->build_id)) r = i;
     if (r < 0) return 0;
@@ -997,14 +1022,25 @@ static int row_apply(module_t *m, unsigned cw, unsigned ch) {
 // A main build with a render_cfg row takes DM_WINDOW_SIZE as the output of its render configurations instead (hle_render.c), at run time
 #include "render_cfg.h"
 static int render_cfg_row(const char *build) {
+#ifdef DM_GAME_CATALOG
+    static const rcfg_row_t rows_all[][DM_WIDTH_RENDER_CFG] = DM_GAME_RENDER_CFG;
+    __auto_type rows = rows_all[DM_INDEX_RENDER_CFG];
+#else
     static const rcfg_row_t rows[] = DM_GAME_RENDER_CFG;
+#endif
+
     for (int i = 0; i < DM_GAME_NRENDER_CFG; i++) if (rows[i].build[0] && !strcmp(rows[i].build, build)) return 1;
     return 0;
 }
-#if PLAT_ANDROID && DM_GAME_NMONOLITH_DISPLAY
+#if PLAT_ANDROID
 #include "monolith_display.h"
 static void monolith_window(module_t *m, unsigned w, unsigned h) {
+#ifdef DM_GAME_CATALOG
+    static const monolith_display_t rows_all[][DM_WIDTH_MONOLITH_DISPLAY] = DM_GAME_MONOLITH_DISPLAY;
+    __auto_type rows = rows_all[DM_INDEX_MONOLITH_DISPLAY];
+#else
     static const monolith_display_t rows[] = DM_GAME_MONOLITH_DISPLAY;
+#endif
     const char *scale = getenv("DM_GRAPHICS_SCALE"), *mode = getenv("DM_OPMODE");
     if (!scale || !mode || strcmp(scale, mode) || (strcmp(scale, "1") && strcmp(scale, "0"))) {
         LOG("[RED] display: unexpected operation mode or graphics scale; keeping the original window");
@@ -1026,16 +1062,21 @@ static int wtab_takes_size(const char *build);
 static void window_apply(module_t *m) {
     if (strcmp(m->name, "main") || m->nro || render_cfg_row(m->build_id)) return;
     const char *e = getenv("DM_WINDOW_SIZE");
+#ifdef DM_GAME_CATALOG
+    static const struct { const char *build; uint64_t wfn, hfn; unsigned w, h; } rows_all[][DM_WIDTH_WINDOW_FN] = DM_GAME_WINDOW_FN;
+    __auto_type rows = rows_all[DM_INDEX_WINDOW_FN];
+#else
     static const struct { const char *build; uint64_t wfn, hfn; unsigned w, h; } rows[] = DM_GAME_WINDOW_FN;
+#endif
+
     int r = -1, own = !e || !*e || !strcmp(e, "original");
     for (int i = 0; i < DM_GAME_NWINDOW_FN; i++) if (!strcmp(rows[i].build, m->build_id)) r = i;
     if (r < 0) {
         unsigned a, b; char x;
         if (own) return;
         if (sscanf(e, "%ux%u%c", &a, &b, &x) != 2 || !a || !b) { LOG("[RED] DM_WINDOW_SIZE=%s: must be <width>x<height> or original; the size stays the game's", e); return; }
-#if PLAT_ANDROID && DM_GAME_NMONOLITH_DISPLAY
-        monolith_window(m, a, b);
-        return;
+#if PLAT_ANDROID
+        if (DM_GAME_NMONOLITH_DISPLAY) { monolith_window(m, a, b); return; }
 #endif
         if (wtab_takes_size(m->build_id)) return;   // the window table's Resolution (window_table_apply logs it)
         if (!row_apply(m, a, b) && !levels_apply(m, a, b)) LOG("[RED] DM_WINDOW_SIZE=%s: the profile has no window_fn, window_row or res_levels row for main build %s; the window stays the game's", e, m->build_id);
@@ -1071,6 +1112,15 @@ static void window_apply(module_t *m) {
 #define DM_GAME_WINDOW_TABLE {{"", 0, 0, {0}, {0}, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, {{0, 0, 0, 0}}, 0, {0}, 0, 0, {{0, 0, 0, {0}}}}}
 #define DM_GAME_NWINDOW_TABLE 0
 #endif
+static const wtab_row_t *wtab_profile_rows(void) {   // the selected catalog row (one per profile variant), or the build's own macro
+#ifdef DM_GAME_CATALOG
+    static const wtab_row_t rows_all[][DM_WIDTH_WINDOW_TABLE] = DM_GAME_WINDOW_TABLE;
+    return rows_all[DM_INDEX_WINDOW_TABLE];
+#else
+    static const wtab_row_t rows[] = DM_GAME_WINDOW_TABLE;
+    return rows;
+#endif
+}
 static int g_wtab_written, g_wtab_lever, g_wtab_veto;   // veto: the quality rows refused this start's setting, so docked_sr_apply writes no index either
 static int g_wtab_on;                   // this main build matched an enabled row (window_table_apply sets it before it reads the mode)
 static unsigned g_wtab_cw, g_wtab_ch;   // the crop written (docked_sr_apply's line)
@@ -1100,14 +1150,14 @@ int dm_window_table_opmode(void) {
 }
 // 1 when a window_table row for this main build is on: DM_WINDOW_SIZE is its Resolution, not a window_fn or res_levels size (window_apply says nothing then)
 static int wtab_takes_size(const char *build) {
-    static const wtab_row_t rows[] = DM_GAME_WINDOW_TABLE;
+    const wtab_row_t *rows = wtab_profile_rows();
     int r = wtab_row_of(rows, DM_GAME_NWINDOW_TABLE, build);
     return r >= 0 && wtab_enabled(rows[r].def_on);
 }
 int dm_window_table_written(void) { return g_wtab_written; }   // 1 when this run's crop entries were written (hle_render.c: the in-game panel's line)
 int dm_window_lever(void) { return g_wtab_lever; }             // 1 when the DLSS lever is written (vka_draw.c: the game's own NDSR network is not run at these sizes)
 static void window_table_apply(module_t *m) {
-    static const wtab_row_t rows[] = DM_GAME_WINDOW_TABLE;
+    const wtab_row_t *rows = wtab_profile_rows();
     if (strcmp(m->name, "main") || m->nro || !DM_GAME_NWINDOW_TABLE) return;
     int r = wtab_row_of(rows, DM_GAME_NWINDOW_TABLE, m->build_id);
     if (r < 0) { LOG("[RED] [res] window table: the profile's row is for main build %s, not %s: the game's own sizes", rows[0].build, m->build_id); return; }
@@ -1320,7 +1370,7 @@ static void render_factor_apply(module_t *m) {
     if (why) { LOG("[RED] [res] render factor: %s: nothing written, the game's own factor %#x at the window table's crop %ux%u", why, DSR_F_GAME, g_wtab_cw, g_wtab_ch); return; }
     uint32_t wd[2]; dsr_factor_words(g_wtab_fbits, wd);
     p[0] = wd[0]; p[1] = wd[1]; __builtin___clear_cache((char *)p, (char *)p + 8);
-    static const wtab_row_t rows[] = DM_GAME_WINDOW_TABLE; unsigned slot = 0;
+    const wtab_row_t *rows = wtab_profile_rows(); unsigned slot = 0;
     for (unsigned i = 0; DM_GAME_NWINDOW_TABLE && i < rows[0].nf && i < WTAB_NF; i++) if (rows[0].fr[i].pct == g_wtab_fpct) for (unsigned j = 0; j < rows[0].fr[i].n && j < WTAB_NFC; j++) if ((int)rows[0].fr[i].idx[j] == g_wtab_idx) slot = rows[0].fr[i].slot;
     unsigned tw = wtab_tw(g_wtab_th);
     char sl[24]; if (slot) snprintf(sl, sizeof sl, "slot %u", slot); else snprintf(sl, sizeof sl, "no slot (a test value)");
@@ -1344,7 +1394,13 @@ static void render_factor_apply(module_t *m) {
 #include "rt_pool.h"
 __attribute__((weak)) int vka_low_ram(void);
 static void rt_pool_apply(module_t *m) {
+#ifdef DM_GAME_CATALOG
+    static const rtpool_row_t rows_all[][DM_WIDTH_RT_POOL] = DM_GAME_RT_POOL;
+    __auto_type rows = rows_all[DM_INDEX_RT_POOL];
+#else
     static const rtpool_row_t rows[] = DM_GAME_RT_POOL;
+#endif
+
     if (m->nro) return;
     int r = -1, other = -1;
     for (int i = 0; i < DM_GAME_NRT_POOL; i++) if (rows[i].build[0] && !strcmp(rows[i].module, m->name)) { if (!strcmp(rows[i].build, m->build_id)) r = i; else other = i; }
@@ -1353,7 +1409,13 @@ static void rt_pool_apply(module_t *m) {
         return;
     }
     const rtpool_row_t *row = &rows[r];
+#ifdef DM_GAME_CATALOG
+    static const rcfg_row_t rc_all[][DM_WIDTH_RENDER_CFG] = DM_GAME_RENDER_CFG;
+    __auto_type rc = rc_all[DM_INDEX_RENDER_CFG];
+#else
     static const rcfg_row_t rc[] = DM_GAME_RENDER_CFG;
+#endif
+
     const rcfg_row_t *cfg = NULL;
     for (int i = 0; i < DM_GAME_NRENDER_CFG; i++) if (rc[i].build[0] && !strcmp(rc[i].build, m->build_id)) cfg = &rc[i];
     unsigned cw = cfg ? cfg->max_w : 0, ch = cfg ? cfg->max_h : 0, ow = 0, oh = 0, rw = 0, rh = 0; int pct = 50, need = -1;
@@ -1400,7 +1462,13 @@ static void rt_pool_apply(module_t *m) {
 // (nshift 0), fade = stretch = shape x 9/16 (the full-screen layers' x), top 540. Words that hold neither set
 // (another pack's cut) are left as they are, and so is a shape outside the row's range: the variant is then its 4:3 or 21:9 mod.
 static void shape_apply(module_t *m) {
+#ifdef DM_GAME_CATALOG
+    static const struct { const char *build, *variant; uint64_t off[7]; } rows_all[][DM_WIDTH_SHAPE_TABLE] = DM_GAME_SHAPE_TABLE;
+    __auto_type rows = rows_all[DM_INDEX_SHAPE_TABLE];
+#else
     static const struct { const char *build, *variant; uint64_t off[7]; } rows[] = DM_GAME_SHAPE_TABLE;
+#endif
+
     static const float four3[7] = {0.75f, 0.75f, 180.0f, -180.0f, 1.5f, 720.0f, 4.0f / 3.0f};
     static const float wide21[7] = {(float)(9.0 / 21.0), (float)(16.0 / 21.0), 300.0f, 0.0f, (float)(21.0 / 16.0), 540.0f, (float)(21.0 / 16.0)};
     static const char *names[7] = {"cam", "squeeze", "shift", "nshift", "fade", "top", "stretch"};

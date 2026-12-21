@@ -8,15 +8,15 @@ On 30 November 2026 the project's founder, moceure, handed Banana Native over to
 
 1. For each game, open its page, Saves tab, **Back up saves**. Backups go to `/sdcard/Switch2/save-backups/<title ID>/`, which an uninstall never touches.
 2. In the Storage tab, **Export pack…** keeps the prepared game, so you need not prepare it again.
-3. Install the new app from the project's releases. If it has a new package name it installs beside the old one.
+3. Install the new app from the project's releases. Choose an `r` release such as `r0.4.0-preview`. The new app (`dev.bananative.app`, labeled **Banana Native Preview** for preview builds) installs beside the old one (`dev.bananative.android`).
 4. In the new app, add the game, **Import pack…**, then the game's page, **Restore saves**.
-5. Uninstall the old app when the new one runs your game.
+5. Check your saved progress in the new app before removing the old one. Keep the backups.
 
-The last release of the previous key shows an "Updates are moving to a new lead maintainer" card on Home. The project page: https://git.eden-emu.dev/moceure/BananaNative
+The last release of the previous key shows an "Updates are moving to a new lead maintainer" card on Home. The project page: https://git.eden-emu.dev/Wick3dPhant0m/BananaNative
 
 ## Updating the app
 
-Since v0.1.4 the app offers a newer release at start (**Update** or **Later**), downloads it from the project's [releases](https://git.eden-emu.dev/moceure/BananaNative/releases) and installs it after you confirm. Settings > **Updates** > **Check for updates** checks at any time. Updates download from the official site only.
+Since v0.1.4 the app offers a newer release at start (**Update** or **Later**), downloads it from the project's [releases](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative/releases) and installs it after you confirm. Settings > **Updates** > **Check for updates** checks at any time. Updates download from the official site only.
 
 An update keeps the app's storage, so your saves, packs and copied games stay.
 
@@ -61,7 +61,7 @@ A game that asks for a shader your pack lacks gets it built on the phone while y
 
 ## What is new in 0.3.50
 
-[Release notes](https://git.eden-emu.dev/moceure/BananaNative/releases/tag/v0.3.50). The first weekly release, a major update: install it over any earlier version or update in the app. Games, packs, saves and settings are kept. Shaders do not change; the app rewrites each game's code once in the background (**Ready · game code update ...** on the card; the game plays meanwhile).
+[Release notes](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative/releases/tag/v0.3.50). The first weekly release, a major update: install it over any earlier version or update in the app. Games, packs, saves and settings are kept. Shaders do not change; the app rewrites each game's code once in the background (**Ready · game code update ...** on the card; the game plays meanwhile).
 
 - **Update channels:** Stable (the default), Hotfix and Preview ([above](#update-channels-stable-and-hotfix)). The channel list shows what each would bring you now; a dot on Home's Settings button tells you an update waits.
 - **Saves backed up before every in-app update** ([Back up saves before updating](#back-up-saves-before-updating)); new page [Going back to an older version](Going-Back-to-an-Older-Version).
@@ -72,7 +72,7 @@ A game that asks for a shader your pack lacks gets it built on the phone while y
 
 ## What is new in 0.3.44
 
-[Release notes](https://git.eden-emu.dev/moceure/BananaNative/releases/tag/v0.3.44). A major update: install it over v0.3.43 or update in the app. Games, packs, saves and settings are kept. Your shaders are taken over as they are (the shader update is optional); the app rewrites each game's code once in the background (**Ready · game code update ...** on the card; the game plays meanwhile).
+[Release notes](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative/releases/tag/v0.3.44). A major update: install it over v0.3.43 or update in the app. Games, packs, saves and settings are kept. Your shaders are taken over as they are (the shader update is optional); the app rewrites each game's code once in the background (**Ready · game code update ...** on the card; the game plays meanwhile).
 
 - **Pokopia native 4:3** (v2.0.1): Game settings > Aspect ratio > **4:3 (native)** ([Pokopia](Game-Pokemon-Pokopia)). Tested by its author only.
 - **Donkey Kong Bananza:** the gameplay camera fills screens wider than 16:9 ([Donkey Kong Bananza](Game-Donkey-Kong-Bananza)).
@@ -86,7 +86,7 @@ A game that asks for a shader your pack lacks gets it built on the phone while y
 
 ## What is new in 0.3.43
 
-[Release notes](https://git.eden-emu.dev/moceure/BananaNative/releases/tag/v0.3.43). A major update: install it over v0.3.42 or update in the app. Games, packs, saves and settings are kept and nothing needs to be Prepared again.
+[Release notes](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative/releases/tag/v0.3.43). A major update: install it over v0.3.42 or update in the app. Games, packs, saves and settings are kept and nothing needs to be Prepared again.
 
 - **Languages:** Korean, Ukrainian, German and Italian join the app's own language list (machine translated; tell us if a line reads wrong).
 - **Screen scaling** (a game on the DLSS stand-in): Bicubic, SGSR 1 (default) or the device's own; see [Settings: Performance](Settings-Performance#upscaler).

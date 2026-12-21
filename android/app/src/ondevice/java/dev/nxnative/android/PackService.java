@@ -547,6 +547,7 @@ public final class PackService extends Service {
             save(j, true);
             int i;
             while ((i = j.next()) >= 0) {
+                if ("pack".equals(Job.STEPS[i]) && !waitForPackMemory(j)) break;
                 if (!waitWhileAuto(j)) break;
                 if (!waitForLayer(j, Job.STEPS[i])) break;
                 if ("game".equals(PackPolicy.reason(batteryPct, charging, thermal, autoReason, heatOverride, Ondevice.gameRunning(this)))) {
@@ -630,6 +631,36 @@ public final class PackService extends Service {
         while (stopReason == null) {
             engine.interrupt();
             if (PackLock.awaitLayerEnd(2000)) { stepLog(j, "the shader build ended: the job goes on"); return stopReason == null; }
+        }
+        return false;
+    }
+
+    // A sticky restart can arrive while Android is still killing processes. Waiting here must
+    // not consume the next attempt. After pressure or an interrupted pack, confirm recovery
+    // across two readings before loading the tools again.
+    private boolean waitForPackMemory(Job j) throws InterruptedException {
+        int starts = j.unfinishedStarts("pack");
+        if (starts >= MAX_STARTS) return true; // report the existing failure immediately
+        android.app.ActivityManager am = getSystemService(android.app.ActivityManager.class);
+        android.app.ActivityManager.MemoryInfo m = new android.app.ActivityManager.MemoryInfo();
+        boolean confirm = starts != 0, waiting = false;
+        while (stopReason == null) {
+            am.getMemoryInfo(m);
+            boolean ready = PackPolicy.packReady(m.lowMemory, m.availMem, m.threshold, m.totalMem);
+            if (ready && !confirm) {
+                if (waiting) stepLog(j, "final assembly ready, availableMiB=" + (m.availMem >> 20));
+                return true;
+            }
+            confirm = !ready;
+            if (!waiting) {
+                stepLog(j, "final assembly waiting for memory, availableMiB=" + (m.availMem >> 20) + ", interruptedStarts=" + starts);
+                j.stepNote("pack", Tx.s(R.string.prepare_wait_memory));
+                save(j, true);
+                waiting = true;
+            }
+            synchronized (lock) {
+                if (stopReason == null) lock.wait(2000);
+            }
         }
         return false;
     }

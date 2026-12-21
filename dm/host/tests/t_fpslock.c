@@ -290,7 +290,10 @@ static void check(int which) {
         dm_fps_target_set(30, "test"); dm_fps_lock_tick(); assert(sync[0] == 2 && writes == 1);   // another cap still applies
         dm_fps_target_set(0, "test"); dm_fps_lock_tick(); assert(sync[0] == 1 && writes == 2);
     }
-    else assert(sync[0] == 2 && sync[1] == 2 && writes == 0);
+    else {
+        assert((which == 11 || which == 12) && sync);
+        assert(sync[0] == 2 && sync[1] == 2 && writes == 0);
+    }
     munmap(base, len);
 }
 
@@ -312,7 +315,8 @@ static double run(double fps, int frames, int *lo, int *hi) {   // frames at a s
 }
 static void sead_rate_check(void) {
     int lo, hi;
-    for (double fps = 10; fps <= 60; fps += 0.7) {   // 10 to 60 at awkward rates: the game's time follows real time within one frame's step
+    for (int tenths = 100; tenths <= 600; tenths += 7) {   // 10 to 60 at awkward rates: the game's time follows real time within one frame's step
+        double fps = tenths / 10.0;
         double game = run(fps, 600, &lo, &hi), wall = 600 / fps;
         assert(fabs(game - wall) < 1.0 / 60 + 1e-9 && lo >= 10 && hi <= 60 && hi - lo <= 1);
     }
@@ -343,7 +347,7 @@ static void sead_rate_check(void) {
     atomic_store(&g_fps_limit, 0); atomic_store(&g_target, 30); assert(!sead_pin_wanted(0) && !sead_pin_wanted(1));   // a cap: the cap's interval is the step
     atomic_store(&g_target, 0);
     setenv("DM_PRESENT_INTERVAL", "game", 1); g_sead_display = -1; assert(!sead_pin_wanted(0) && !sead_pin_wanted(1));   // the game's interval paces the presents: free
-    unsetenv("DM_PRESENT_INTERVAL"); g_sead_display = -1; atomic_store(&g_target, t0); atomic_store(&g_fps_limit, l0);
+    g_sead_display = -1; atomic_store(&g_target, t0); atomic_store(&g_fps_limit, l0);
 }
 
 // The frame limit on a main with a frame step (Ocarina of Time's profile: fps_target 60, fps_limit 30): the limit becomes the step's cap in whole vsyncs (dm_fps_step_fold)
@@ -362,7 +366,14 @@ static void step_check(void) {
     dm_fps_target_set(0, "test"); assert(step_page(page) == 0);   // the game's own logic
     nxhost_fps_limit_set(30); assert(step_page(page) == 30 && dm_fps_limit_step() == 30);   // the limit alone drives the step
     nxhost_fps_limit_set(60); assert(step_page(page) == 60 && dm_fps_limit_step() == 60);
-    dm_fps_state = NULL; nxhost_fps_limit_set(30); assert(dm_fps_limit_step() == 0 && nxhost_fps_limit_get() == 30);   // no frame step: the limiter alone
+    dm_fps_state = NULL;
+    uint32_t selected = 0;
+    dm_fps_limit_state = &selected;
+    for (int cap = 60; cap >= 0; cap -= 5) {
+        nxhost_fps_limit_set(cap);
+        assert(selected == (uint32_t)cap && !dm_fps_limit_step() && nxhost_fps_limit_get() == cap);
+    }
+    dm_fps_limit_state = NULL; nxhost_fps_limit_set(30); assert(dm_fps_limit_step() == 0 && nxhost_fps_limit_get() == 30);   // no frame step: the limiter alone
 }
 
 // A framework's fixed steps per frame (steps_tick): the cap is the steps a frame through its mode, the game's own mode comes back, the frame limit folds in, presentation follows the game
@@ -499,6 +510,11 @@ static void vmode_check(int which) {
 // The rest: 67: live 60 -> 0 -> 40 -> 60 (0 puts every original back, 40 and 60 rewrite every slot); 68 / 69: a start cap of 15 / 20 (below FS_FLIP_MIN_FPS) becomes 0,
 // the table stock; 70: the panel's rates are 30, 40, 45 and 60; 71: a table below the 16 KB page past the text (read+execute) is rejected; 72: one below ro_off is;
 // 73: a live cap of 20 after 60 puts the originals back (no cap below the minimum is left written), 60 again rewrites them
+static int same_times(const float *a, const float *b) {
+    for (int k = 0; k < 10; k++) if (a[k] != b[k]) return 0;
+    return 1;
+}
+
 static void flipper_check(int which) {
     size_t len = 0x10000; uint8_t *base = mmap(NULL, len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0); assert(base != MAP_FAILED);
     g_nmod = 1; strcpy(g_mod[0].name, "main"); g_mod[0].base = base; strcpy(g_mod[0].build_id, "f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5");
@@ -516,22 +532,22 @@ static void flipper_check(int which) {
     dm_fps_lock_tick(); dm_fps_lock_tick();
     if (which == 62 || which == 67 || which == 70 || which == 73) { for (int k = 0; k < 10; k++) assert(fabsf(tbl[k] - want60) < 1e-6f); assert(writes == 10); }
     else if (which == 63) { for (int k = 0; k < 10; k++) assert(fabsf(tbl[k] - 1.0f / 30) < 1e-6f); assert(writes == 9); }
-    else { assert(!memcmp(tbl, orig, sizeof orig) && writes == 0); }
+    else { assert(same_times(tbl, orig) && writes == 0); }
     if (which == 68 || which == 69) assert(dm_fps_target() == 0);   // not held: the game's own, shown as such
     if (which == 70) assert(dm_fps_lock_rates() == (4 | 8 | 16 | 32));   // 30, 40, 45, 60; not 15 or 20
     if (!found) assert(dm_fps_lock_rates() == 0);
     if (which == 67) {
-        dm_fps_target_set(0, "test"); dm_fps_lock_tick(); assert(!memcmp(tbl, orig, sizeof orig) && writes == 20);
+        dm_fps_target_set(0, "test"); dm_fps_lock_tick(); assert(same_times(tbl, orig) && writes == 20);
         dm_fps_lock_tick(); assert(writes == 20);   // stays the game's own
-        float want40 = ms_want(40) * 1e-3f; int differ = 0; for (int k = 0; k < 10; k++) differ += memcmp(&orig[k], &want40, sizeof want40) != 0;
+        float want40 = ms_want(40) * 1e-3f; int differ = 0; for (int k = 0; k < 10; k++) differ += orig[k] != want40;
         assert(differ >= 3);   // at least 1/30, 1/60 and 1/120
-        dm_fps_target_set(40, "test"); dm_fps_lock_tick(); for (int k = 0; k < 10; k++) assert(!memcmp(&tbl[k], &want40, sizeof want40));
+        dm_fps_target_set(40, "test"); dm_fps_lock_tick(); for (int k = 0; k < 10; k++) assert(tbl[k] == want40);
         assert(writes == 20 + differ);
         dm_fps_target_set(60, "test"); dm_fps_lock_tick(); for (int k = 0; k < 10; k++) assert(fabsf(tbl[k] - want60) < 1e-6f);
         assert(writes == 30 + differ);
     }
     if (which == 73) {
-        dm_fps_target_set(20, "test"); dm_fps_lock_tick(); assert(!memcmp(tbl, orig, sizeof orig) && writes == 20);
+        dm_fps_target_set(20, "test"); dm_fps_lock_tick(); assert(same_times(tbl, orig) && writes == 20);
         dm_fps_target_set(15, "test"); dm_fps_lock_tick(); assert(writes == 20);
         dm_fps_target_set(60, "test"); dm_fps_lock_tick(); for (int k = 0; k < 10; k++) assert(fabsf(tbl[k] - want60) < 1e-6f);
         assert(writes == 30);
@@ -540,6 +556,9 @@ static void flipper_check(int which) {
 }
 
 int main(void) {
+    // The synthetic controllers use game pacing unless a case explicitly selects display pacing.
+    // Inheriting display pacing can cache the frame limit before the vmode cases set it.
+    setenv("DM_PRESENT_INTERVAL", "game", 1);
     for (int i = 0; i < 3; i++) { pid_t p = fork(); assert(p >= 0); if (!p) { half_check(i); _exit(0); } int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0); }
     for (int i = 0; i < 3; i++) { pid_t p = fork(); assert(p >= 0); if (!p) { steps_check(i); _exit(0); } int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0); }
     sead_rate_check();

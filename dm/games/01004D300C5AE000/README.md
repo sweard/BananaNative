@@ -43,6 +43,8 @@ No code of the game is cut, and no run-time key is set. The game asks for presen
 
 ## Android
 
+- **Resolved on 1.1.0 (Switch).** Android killed Prepare twice during the full scan after the map alone selected 1,824 files. The [file list](shader_files.tsv) from a full scan selects 3,578 of 9,386 files. The targeted scan reproduced all 27,297 shaders and 21,409 pairs and reached translation on the AYN Thor.
+
 - 2026-11-13, AYN Thor (Adreno 740), Turnip (PurpleVK 26.3.0): plays at 30 fps (GPU about 10 ms a frame), App 3.0 GiB, from Continue through Point of Arrival and the supermarket door.
 - **Resolved: crashes while loading an area.** The game overwrites hundreds of MiB of write-protected texture storage in its 1.4 GiB pool (`0x40377ec000+0x5aa00000`, placed in 16 MiB parts) when it loads an area; made writable page by page, that passed `vm.max_map_count` ([Write faults made writable page by page split GPU memory past vm.max_map_count](../../../docs/reference/memory.md#write-faults-made-writable-page-by-page-split-gpu-memory-past-vmmax_map_count-android)).
 - **Resolved: stutters at two spots of the first walk.** [Joining contiguous placed segments holds frames at the same spots](../../../docs/reference/memory.md#joining-contiguous-placed-segments-holds-frames-at-the-same-spots-android).
@@ -66,6 +68,8 @@ No code of the game is cut, and no run-time key is set. The game asks for presen
 - iOS: the unsigned IPA (`KirbyAndTheForgottenLand.ipa`, 6.4 GB, 6,846,727,151 bytes, with the fps counter; 27,297 iOS shader libraries, no pipeline archive) is untested on a device; its memory (4.1 GB resident on the Mac) may be the first limit there, above the 3.4 GB iOS gives an app without the Increased Memory Limit capability.
 
 ## Found on this game
+
+- [Targeted scan missed shader pairs](../../../docs/reference/packing.md#a-switch-2-editions-targeted-split-scans-every-file-its-profile-has-no-shader_filestsv-android).
 
 - [HAL's `.cmp` containers: a size-prefixed frame](../../../docs/reference/shaders.md#hals-cmp-containers-a-size-prefixed-frame).
 - [A host lock held across a same-core handoff](../../../docs/reference/threads.md#a-host-lock-held-across-a-same-core-handoff).

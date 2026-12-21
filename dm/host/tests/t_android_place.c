@@ -50,7 +50,33 @@ static int by_parts(preg *r, int n, uint64_t mem, uint64_t size, int *first) {
     return s;
 }
 
+static void test_batch(void) {
+    vkp_request q = {7, 10, 20, "head"};
+    vkp_request pending[] = {
+        {7, 30, 40, "tail"}, {7, 20, 30, "bridge"}, {7, 5, 12, "overlap"},
+        {7, 41, 50, "gap"}, {8, 10, 20, "other pool"}, {7, 13, 17, "contained"},
+    };
+    vkp_request b = vkp_batch(q, pending, 6, 35);
+    CHECK(b.a == 5 && b.e == 40, "out-of-order touching requests and overlaps");
+    b = vkp_batch(q, pending, 6, 20);
+    CHECK(b.a == 10 && b.e == 30, "stop at the allocation limit");
+    CHECK(vkp_retire(pending, 6, 7, 10, 30) == 4, "only covered requests retired");
+    CHECK(pending[0].a == 30 && pending[1].a == 5 && pending[2].a == 41 && pending[3].id == 8,
+          "partial ranges and other pools keep their requests");
+
+    // A join at the start of an unsorted owner list used to compact the
+    // same storage again using the old count, duplicating the last part.
+    uintptr_t bases[] = {10, 20, 50, 40};
+    int n = 4;
+    CHECK(vkp_replace(bases, &n, 10, 30) && n == 3 && bases[0] == 50 && bases[1] == 40 && bases[2] == 10,
+          "each unaffected segment retained exactly once");
+    CHECK(!vkp_replace(bases, &n, 20, 40) && n == 3, "the next segment starts at the exclusive end");
+    CHECK(vkp_replace(bases, &n, 0, 40) && n == 3 && bases[2] == 0, "another pool held only a later part");
+    CHECK(vkp_replace(bases, &n, 0, 60) && n == 1 && bases[0] == 0, "all parts now share a reference");
+}
+
 int main(void) {
+    test_batch();
     const uint64_t G = 64 * MIB, MIN = 1024 * MIB;
     // which pools
     CHECK(vkp_by_parts(0xdac00000ull, MIN, G), "Pokopia's 3.4 GiB pool is placed by parts");

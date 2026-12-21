@@ -1,5 +1,5 @@
 """The launcher's compiling-shaders screen (android/README.md, In-game notices; PrepareScreen.java with android/app/src/jvmtest's PrepareScreenJvmTest): the host's boot
-hold status "<taken> <total> <seconds left or -1>" (vka_pso.c nxhost_pso_prepare_status), the words shown, and the wiring from the host to the launcher. The JVM part is
+hold status "<finished> <total> <seconds left or -1>" (vka_pso.c nxhost_pso_prepare_status), the words shown, and the wiring from the host to the launcher. The JVM part is
 skipped without a JDK."""
 import shutil
 import subprocess

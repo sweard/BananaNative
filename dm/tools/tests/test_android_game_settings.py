@@ -21,6 +21,16 @@ def titles(src):
 
 
 class GameSettingsPage(unittest.TestCase):
+    def test_gpu_report(self):
+        prefs = (SRC / 'Prefs.java').read_text()
+        self.assertIn('"gpu_report"', prefs.split('GAME_SETTINGS')[1].split(';')[0])
+        self.assertIn('getBoolean(gameKey("gpu_report", id), false)', prefs)
+        self.assertIn('Prefs.gpuReport(a, id, on)', self.gs)
+        activity = (SRC / 'GameActivity.java').read_text()
+        block = activity.split('if (Prefs.gpuReport(this, id)) {')[1].split('}')[0]
+        for setting in ('QS_TRACE=2048', 'GPUPROF=300', 'MEMLOG=128', 'TEX_PEEK=all', 'TEX_PEEK_LINES=128'):
+            self.assertIn('DM_VK_' + setting, block)
+
     def setUp(self):
         self.gs = (SRC / 'GameSettings.java').read_text(encoding='utf-8')
 

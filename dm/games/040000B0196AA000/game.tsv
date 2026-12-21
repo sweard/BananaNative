@@ -29,6 +29,13 @@ mem_stack	0x10000000
 app_pool	0x240000000
 # main.npdm declares no system resource, so IsVirtualAddressMemoryEnabled is false.
 sys_resource	0x0
+# main.npdm's thread capability (0x050073b7) allows cores 0 through 5. With the default three cores the game stopped on a black screen at
+# the start on Android: the main thread waited for ever on SaveDataManager, which loops at main+0xda08 over cores 0-5 for a bit of a mask that never has one.
+core_mask	0x3f
+
+# ---- Graphics ----
+# Android: the game's DLSS (NVN2, both networks 2560x1440) runs on vka's stand-in, Snapdragon GSR2 3-pass (vka_dlss.c); the launcher's Upscaler row offers its modes
+dlss_standin	1
 
 # ---- Shader split ----
 shader_groups	/redemption/=redemption /cero/=cero /d11extra/=d11extra

@@ -64,6 +64,7 @@
     <string name="common_open_settings">Ouvrir les paramètres</string>
     <string name="common_open_the_in_game_panel">Ouvrir le panneau du jeu avec une manette</string>
     <string name="common_play">Jouer</string>
+    <string name="game_build_while_playing">Compiler en jouant</string>
     <string name="common_prepare">Préparer</string>
     <string name="common_prepare_again">Préparer à nouveau</string>
     <string name="common_prepare_shaders">Préparer les shaders</string>
@@ -251,6 +252,8 @@
     <string name="game_background_pipelines">Pipelines en arrière-plan</string>
     <string name="game_busy_threads_off_the_small">Threads sollicités hors des petits cœurs</string>
     <string name="game_centre">Centre</string>
+    <string name="game_gpu_report">Diagnostic GPU</string>
+    <string name="game_gpu_report_on">Les journaux supplémentaires peuvent ralentir le jeu</string>
     <string name="game_classic_render_passes">Passes de rendu classiques</string>
     <string name="game_clear">Effacer</string>
     <string name="game_controller_panel">Panneau de la manette</string>
@@ -534,6 +537,7 @@
     <string name="prepare_cannot_prepare_this_dump">Impossible de préparer ce dump</string>
     <string name="prepare_preparing_is_not_finished">La préparation n\'est pas terminée</string>
     <string name="prepare_update_the_pack">Mettre à jour le pack ?</string>
+    <string name="prepare_wait_memory">En attente de mémoire libre. La préparation reprendra automatiquement.</string>
     <string name="prepare_build_all_shaders_now">Créer tous les shaders maintenant ?</string>
     <string name="prepare_prepare_shaders">Préparer les shaders ?</string>
     <string name="prepare_this_pack_was_made_by">Ce pack a été fait par le moteur simulé : c\'est un substitut, donc le jeu n\'est pas lancé. Jouer est activé car le pack et sa bibliothèque sont complets.</string>
@@ -978,6 +982,8 @@
     <string name="ready_this_phone">Ce téléphone</string>
     <string name="ready_gpu_driver_picked">Pilote GPU choisi</string>
     <string name="ready_gpu_and_driver">GPU et pilote</string>
+    <string name="prepare_foreign_pack">Ce pack appartient à une autre application.</string>
+    <string name="prepare_invalid_pack_path">Le chemin du pack est invalide.</string>
     <string name="prepare_step_checking_the_dump">Vérification du dump</string>
     <string name="prepare_step_rewriting_the_game_s_code">Réécriture du code du jeu</string>
     <string name="prepare_step_finding_the_shaders">Recherche des shaders</string>
@@ -1328,7 +1334,7 @@
     <string name="settings_the_release_sources">les sources de versions</string>
     <string name="settings_is_not_a_release_version">) n\'est pas une version publiée : rien à comparer.</string>
     <string name="settings_this_build_s_version">La version de ce build (</string>
-    <string name="settings_only_the_release_app_dev">Seule l\'app de version finale (dev.bananative.android) cherche des mises à jour. Une app de test cherche quand update.txt dans son dossier de fichiers indique repo= ou url=.</string>
+    <string name="settings_only_the_release_app_dev">Seule l\'app de version finale (dev.bananative.app) cherche des mises à jour. Une app de test cherche quand update.txt dans son dossier de fichiers indique repo= ou url=.</string>
     <string name="settings_no_release_source">aucune source de versions</string>
     <string name="settings_did_not_answer_in_time">" n'a pas répondu à temps)"</string>
     <string name="settings_s_answer_is_too_large">" : sa réponse est trop volumineuse"</string>
@@ -1579,6 +1585,7 @@
     <string name="vela_latency_instant">Instant (latence minimale)</string>
     <string name="vela_latency_smooth">Max Smooth (fluidité maximale)</string>
     <string name="vela_latency_follow">Utiliser le réglage global · %1$s</string>
+    <string name="vela_no_fg">sans FG NPU</string>
     <string name="vela_fg2">MLFI FG2</string>
     <string name="vela_fg">Vela NPU 2× (%1$s)</string>
     <string name="vela_fg_experimental">Vela NPU 2× (%1$s, expérimental)</string>

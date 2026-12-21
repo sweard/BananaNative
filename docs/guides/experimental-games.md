@@ -66,5 +66,5 @@ Back to the [guides](README.md).
 - **Code.** Pull requests are welcome. Each game's note says what is known and what is open; the
   [games table](../../dm/games/README.md#games) lists them all, and [docs/agents](../agents/README.md) explains how to
   debug a game. Issues marked
-  [help wanted](https://git.eden-emu.dev/moceure/BananaNative/issues?state=open&labels=help+wanted) are a
+  [help wanted](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative/issues?state=open&labels=help+wanted) are a
   good start.

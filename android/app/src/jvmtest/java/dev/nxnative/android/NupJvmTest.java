@@ -150,6 +150,26 @@ public final class NupJvmTest {
             System.out.println("ok " + n);
             return;
         }
+        if (args[0].equals("update-npdm") || args[0].equals("foreign-npdm") || args[0].equals("bad-npdm")) {
+            File file = new File(args[1]);
+            Nup nup = Nup.open(file);
+            Nup.Pkg update = nup.of(Nup.UPDATE).get(0);
+            DumpLayout.Found found = DumpLayout.find(file);
+            check(found.version == update.version, "Prepare selects the registered update");
+            if (args[0].equals("bad-npdm")) {
+                check(found.error != null && found.error.contains(":update/"), "report the malformed update NPDM");
+                return;
+            }
+            boolean valid = args[0].equals("update-npdm");
+            check((found.error == null) == valid, "Prepare checks NPDM ownership: " + found.error);
+            check(nup.lookup(update, "exefs/main.npdm") == null, "update has no NPDM of its own");
+            check(DumpLayout.exists(file, update.version, "exefs/main.npdm") == valid, "only same-title metadata");
+            if (valid) {
+                check(DumpLayout.npdmTitle(file, update.version).equals(Pack.titleIdOf(file)), "base NPDM title");
+                check(DumpLayout.path(file, update.version, "exefs/main").contains(":update/"), "keep update code");
+            }
+            return;
+        }
         if (args[0].equals("program-romfs")) {
             File file = new File(args[1]);
             Nup nup = Nup.open(file);

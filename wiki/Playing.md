@@ -33,7 +33,7 @@ Banana Native starts a game for emulator frontends such as ES-DE, Daijisho, Beac
 - A game that is ready to play starts at once, with no launcher screen. When you stop it, the frontend comes back.
 - If something needs you (no pack, Prepare, shaders to update, file access), Home opens with the game; fix it, then start again from the frontend.
 - A game's menu on Home has **Add to home screen**, which pins a shortcut with its name and the game's picture: your own cover if you set one, else the game's own icon, else a plain tile with its first letter.
-- Frontends need no change of their own, but until one ships Banana Native in its emulator list you add it once by hand with the component `dev.bananative.android/dev.bananative.android.Launch`. Examples for ES-DE are in the project's FRONTENDS note in the repository (`android/FRONTENDS.md`).
+- Frontends need no change of their own, but until one ships Banana Native in its emulator list you add it once by hand with the component `dev.bananative.app/dev.bananative.app.Launch`. Examples for ES-DE are in the project's FRONTENDS note in the repository (`android/FRONTENDS.md`).
 
 ## First starts can be slow
 

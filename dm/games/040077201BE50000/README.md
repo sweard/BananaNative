@@ -4,6 +4,8 @@ A Switch 2 game: update v458752 (display version 1.3.3), SDK 20.5.26 built for t
 
 **Android (current).** Update v458752 completed four-lap Top Ride races on Flower in Docked and Handheld on an AYN Thor with PurpleVK T30, Strong RAM saver, and a test Vulkan library with the mixed texture-handle arrays repaired. After the opening load, the measured race windows were about 8–11 fps docked and 11–20 fps handheld, with draws still waiting for background pipeline compiles. The Qualcomm system driver ran the opening at about 6 fps and Android killed later runs for memory pressure. Turnip v27.0.0-R3 ran the opening at about 19 fps and lost the device while loading the first lesson. The profile remains in bring-up.
 
+**Android pipeline preparation (current, 2026-12-20).** The v458752 table contains 1,984 compute and 1,821 graphics recipes. Six graphics records require static vertex input. The [Asterwake recipes](vk_prewarm.tsv) passed offline checks. Startup time, memory use and stutter on the system driver and Turnip remain unmeasured.
+
 ## What it needs
 
 | Setting | Where | Why |
@@ -40,6 +42,8 @@ Moving objects get their ambient light from eight values per object in a storage
 `python3 scripts/build_ipa_from_nsp.py <folder> --platform mac` builds the Mac shaders and the host and prints the run command. Headless, through `DM_CTL`: the title is up about 40 s after boot. Attract mode takes over shortly after, so what a press does depends on when it lands: look at a shot before the next press. From a save that has seen the menu: `A` at the title, `A` for the main menu's Air Ride, `A` for Race, `Plus` on the character screen, `Plus` on the take-off screen; the race starts about 30 s later. The first boot opens on the Lessons popup, with `A`, `A` into Lessons, and `A`, `A` into the first one. The machine moves by itself, `LLeft` and `LRight` steer.
 
 ## Found on this game
+
+- [Duplicate prewarm symbols in the Android catalog](../../../docs/reference/rendering.md#duplicate-prewarm-symbols-in-the-android-catalog) (resolved).
 
 - Compute dispatches that wait for each other: its particle systems.
 - PMAP records in phx's PDAT archives: its shaders, and a loose NDSR file.

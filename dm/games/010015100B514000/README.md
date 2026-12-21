@@ -130,3 +130,7 @@ General host changes first needed here; each applies to every game:
 - dm/games/README.md says the heap check turns "Wonder's 1.44 GB" request into a 0xc0000000 alias region; 03 says it asks for 1.47 GB, and the profile's alias region is 0xB8000000.
 - Several addresses in 02 and 03 (`main+0x1070910`, `main+0x107dbc0`, `main+0x4da5c`, `main+0xb8dec`, `main+0xcfd24`, `main+0x36ceff0`) do not name their build; the present-interval ones are from 1.2.1.
 - 2 agl post-effect compute shaders do not translate.
+
+### Targeted shader sources for v327680
+
+The [source list](shader_files.tsv) covers 141 RomFS files for v327680, including 104 paths missing from first appearances in the shader map. The paths come from the [Peanuts Native split](https://github.com/igawa6/peanuts-native/commit/6048f94936d6aedd75cb45c371678d23822c8927). Banana keeps its own shader tables and falls back to a full scan on a mismatch. Preparation time on a phone remains unmeasured here.

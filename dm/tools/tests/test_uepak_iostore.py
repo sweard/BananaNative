@@ -92,6 +92,37 @@ class IoStore(unittest.TestCase):
             self.assertTrue(uepak.inline_in_containers(str(path)))
         read.assert_called_once_with(str(adjacent))
 
+    def test_desktop_lzna_and_bitknit(self):
+        import shader_split as split
+        try: import ooz  # noqa: F401
+        except ImportError: self.skipTest('desktop pack dependency pyooz')
+        with patch.dict(split.os.environ, {}, clear=True), patch.object(split, '_OODLE', None):
+            for codec in (5, 11):
+                with self.subTest(codec=codec):
+                    self.assertEqual(split.oodle(bytes((0x8c, codec, 0x7f, 0xff, 65)), 64), b'A' * 64)
+                    data = bytes(range(64))
+                    self.assertEqual(split.oodle(bytes((0xcc, codec)) + data, len(data)), data)
+
+    def test_desktop_inline_oodle_without_host(self):
+        import shader_split as split
+        try: import ooz  # noqa: F401
+        except ImportError: self.skipTest('desktop pack dependency pyooz')
+        # Kraken memset quantum, then a stored quantum wrapping a shader table.
+        block = bytes.fromhex('8c0607ffff41')
+        table = struct.pack('<I20sII', 1, bytes(20), 1, len(block)) + block + struct.pack('<IB', 64, 3)
+        with patch.dict(split.os.environ, {}, clear=True), patch.object(split, '_OODLE', None):
+            self.assertIsNone(split.oodle_supposed(block[:2], 64))
+            with patch.object(zlib, 'compress', return_value=b'\xcc\x06' + table):
+                path = container(self.romfs, 'Game.utoc', [(chunk_id(1, uepak.IO_EXPORT_BUNDLE), table)], compressed=True)
+            data = uepak.Toc(str(path)).read(0, decode=split.oodle)
+            self.assertEqual(data, table)
+            out = []
+            with patch.object(uepak, 'sage_record', return_value=(None, b'ctl', b'code')) as record, \
+                    patch.object(split, 'nvn2_stage', return_value='pixel'), patch.object(split, 'check', return_value=None):
+                split.ue_inline_shaders(data, 'package', out)
+            record.assert_called_once_with(b'A' * 64)
+            self.assertEqual(out, [('package#UE20', 'pixel', b'ctl', b'code')])
+
     def test_oodle_dead_worker_is_reaped_without_losing_log(self):
         import shader_split as split
         from io import BytesIO
@@ -214,6 +245,34 @@ class IoStore(unittest.TestCase):
         (self.romfs / 'not-a-toc.utoc').write_bytes(b'not a toc')
         self.assertEqual(uepak.io_shader_tocs(str(self.romfs)), [])
         self.assertEqual(self.run_job(), ([], 0))
+
+
+
+class DirectoryIndex(unittest.TestCase):   # Toc.names: the container's directory index, whose lists link by index
+    NONE = 0xffffffff
+
+    def names(self, dirs, files, strs):
+        def fstr(s): b = s.encode() + b'\0'; return struct.pack('<i', len(b)) + b
+        d = fstr('../../../') + struct.pack('<i', len(dirs)) + b''.join(struct.pack('<4I', *r) for r in dirs)
+        d += struct.pack('<i', len(files)) + b''.join(struct.pack('<3I', *r) for r in files) + struct.pack('<i', len(strs)) + b''.join(map(fstr, strs))
+        t = object.__new__(uepak.Toc); t.dir_index = d; t.path = 'x.utoc'
+        return t.names()
+
+    def test_paths(self):   # root (no name) -> Game -> a.bin, b.bin
+        N = self.NONE
+        self.assertEqual(self.names([(N, 1, N, N), (0, N, N, 0)], [(1, 1, 7), (2, N, 9)], ['Game', 'a.bin', 'b.bin']), {7: 'Game/a.bin', 9: 'Game/b.bin'})
+
+    def test_lists_that_link_back_are_refused(self):   # each would never end
+        N = self.NONE
+        for name, dirs, files in (('file links to itself', [(N, N, N, 0)], [(0, 0, 0)]),
+                                  ('directory sibling links back', [(N, 1, N, N), (0, N, 1, N)], []),
+                                  ('child links to the root', [(N, 1, N, N), (0, 0, N, N)], [])):
+            with self.subTest(name), self.assertRaisesRegex(ValueError, 'twice'): self.names(dirs, files, ['a.bin'])
+
+    def test_index_out_of_range_is_refused(self):
+        N = self.NONE
+        for name, dirs, files in (('directory', [(N, 5, N, N)], []), ('file', [(N, N, N, 3)], [(0, N, 0)]), ('string', [(N, N, N, 0)], [(4, N, 0)])):
+            with self.subTest(name), self.assertRaisesRegex(ValueError, 'of 1'): self.names(dirs, files, ['a.bin'])
 
 
 if __name__ == '__main__': unittest.main()

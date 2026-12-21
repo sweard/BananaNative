@@ -231,7 +231,7 @@ final class Overlay {
         if (fps && fresh) line(s, String.format(Locale.ROOT, "%.1f ms", rate[2]));
         if (fps && (rate[3] == 1 || rate[3] == 2)) line(s, rate[6] > 0 ? Tx.s(R.string.vela_fg2) + " 2×" : Lsfg.overlayWord(ctx, game));
         if (cap != null) { line(s, "not generating"); line(s, cap); }   // two short lines: the block sits in the bar beside the picture
-        if (fps && rate[3] < 0) line(s, rate[6] > 0 ? "no NPU FG" : "no LSFG");
+        if (fps && rate[3] < 0) line(s, rate[6] > 0 ? Tx.s(R.string.vela_no_fg) : "no LSFG");
         if (gpu && fresh && rate[5] >= 0) line(s, String.format(Locale.ROOT, "GPU %.1f ms", rate[5]));
         if (cpu) caps(s);
         if (bat && batLevel >= 0)

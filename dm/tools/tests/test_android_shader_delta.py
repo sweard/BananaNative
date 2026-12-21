@@ -802,7 +802,7 @@ class RequireAll(unittest.TestCase):
         self.assertEqual(delta.not_built_there(None, ['00000000000000bb']), set(), 'no manifest of this version: every shader must build')
 
     def test_manifest_of_a_game_with_unbuilt_shaders_is_of_the_current_chain(self):
-        """A manifest of an older chain cannot excuse failed translations. Prepare needs current results for profiles such as Fast Fusion that have known unbuilt shaders."""
+        """A manifest of an older chain cannot excuse failed translations. Prepare needs current results for profiles that have known unbuilt shaders."""
         chain = re.search(r'DMSH_VK_CHAIN "([0-9a-f]{12})"', (REPO / 'dm/gfx/nvn/dmsh_chain_vk.h').read_text()).group(1)
         for f in sorted((REPO / 'dm/games').glob('*/vk_delta.tsv')):
             m = delta.parse_manifest(f.read_text())

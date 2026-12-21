@@ -99,6 +99,8 @@ main/java/dev/nxnative/android/TextInput.java	: the maximum is used as the minim
 ondevice/java/dev/nxnative/android/PackService.java	an intent without \"from\"
 ondevice/java/dev/nxnative/android/PackService.java	going on anyway: the heat pause is lifted (from 
 ondevice/java/dev/nxnative/android/PackService.java	going on after Android ended the job's process (a sticky restart; 
+ondevice/java/dev/nxnative/android/PackService.java	final assembly ready, availableMiB=
+ondevice/java/dev/nxnative/android/PackService.java	final assembly waiting for memory, availableMiB=
 ondevice/java/dev/nxnative/android/PackService.java	pausing: timeout: Android's daily limit for background work (6 h of dataSync) is reached; 
 ondevice/java/dev/nxnative/android/PackService.java	pausing: refused: Android did not let the job start in the background (
 ondevice/java/dev/nxnative/android/PackService.java	pause asked (from 
@@ -164,6 +166,7 @@ main/java/dev/nxnative/android/DlssTune.java	 (may flicker in combat)
 main/java/dev/nxnative/android/DlssTune.java	Bilinear (fastest, softest)
 main/java/dev/nxnative/android/DlssTune.java	FSR 1 (sharp, fast)
 main/java/dev/nxnative/android/DlssTune.java	FSR 3.1 (sharp, steady)
+main/java/dev/nxnative/android/DlssTune.java	FSR 4 (NPU)
 main/java/dev/nxnative/android/DlssTune.java	GSR 2 (smooth images)
 main/java/dev/nxnative/android/GameUpscaler.java	Bilinear (fastest, softest)
 main/java/dev/nxnative/android/GameUpscaler.java	FSR 1 (sharp, fast; too bright on Qualcomm's driver in some games)
@@ -216,6 +219,7 @@ main/java/dev/nxnative/android/TouchControls.java	 (the automatic one)
 # Host and launcher log lines, test-app notes, diagnostic labels before a path or a build ID ("Pack: ", "Save: ") shown under a dialog's Details, and the HUD's own short words
 main/java/dev/nxnative/android/Folders.java	 is gone; using 
 main/java/dev/nxnative/android/Folders.java	 has no shader library of this app; the player took 
+main/java/dev/nxnative/android/GameActivity.java	, host libnxhost.so;
 main/java/dev/nxnative/android/GameActivity.java	a save restore or swap that was stopped was finished first
 main/java/dev/nxnative/android/GameActivity.java	.txt (test app)
 main/java/dev/nxnative/android/GameActivity.java	), using the app's private folder

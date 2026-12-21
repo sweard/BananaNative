@@ -103,7 +103,7 @@ Each line below starts with `[nxlaunch]` (the launcher) or `[dm]` (the host). Th
 | Stage | Line | It means |
 |---|---|---|
 | 1 Launcher | `[nxlaunch] env DM_ROMFS=/storage/emulated/0/SW2/DonkeyKongBananza/updates/458752/romfs` and the other `env` / `arg` lines; `hooks: window yes, input yes, lifecycle yes` | the game process started and passed the folders |
-| 2 Host started | `[nxlaunch] nxhost_main starts on its own thread (8 MiB stack)`, then `[dm] build: commit …, shader chain …, profile 040074A01BF12000` | `libnxhost_<title ID>.so` loaded and its crash handlers are in place behind ART's |
+| 2 Host started | `[nxlaunch] nxhost_main starts on its own thread (8 MiB stack)`, then `[dm] build: commit …, shader chain …, profile 040074A01BF12000` | `libnxhost.so` loaded and its crash handlers are in place behind ART's |
 | 3 Thread slots | `[dm] thread slots: tpidr_el0 + 0x10 → K18 +0 KTLS +8 KTLR +0x10 KGATE +0x18` | the host's slot block sits in Bionic's `TLS_SLOT_APP`; `FATAL … TLS_SLOT_APP … another library uses the slot` or `thread slot layout mismatch` stops here |
 | 4 Loader done | `[dm] main: gates … keys 0/1/2/3`, `[dm] sdk: gates …`, `[dm] main: base 0x… size …`, `reloc …`, `force: … entries hit`, `[dm] sdk: NintendoSDK nnSdk-…`, `[dm] stubs=…` | both modules mapped, relocated and their code made executable; `FATAL open …` names a file missing from the pack |
 | 5 First guest code and SVCs | `[dm] >>> nnosInitialize`, then `[dm] guest AS 0x4000000000 +0x270000000  heap … alias … stack …` | the game's own code runs and its first memory SVC reserved the 9.75 GiB guest block at the expected address (`guest block: … was taken, reserved at …` is fine; `[RED] guest block` is not) |
@@ -117,7 +117,7 @@ A crash prints `[dm] CRASH sig=… pc=… lr=…` with module offsets (`main+0x�
 
 ## Saves
 
-A game's save is in the app's own storage (`AppStorage`, as Eden keeps its user folder): `/sdcard/Android/data/<app>/files/saves/<title ID>/`, its device save `saves/<title ID>_device/` beside it. Each app (test `dev.nxnative.android`, play `dev.nxnative.android.play`, release `dev.bananative.android`) has its own. A save folder picked in the game's ⋯ › Folders is used as it is instead. Android deletes the app's storage with the app; the manifest's `hasFragileUserData` makes uninstalling ask whether to keep it. **Back up saves** writes to shared storage (`/sdcard/Switch2/save-backups/<title ID>/`, below), which an uninstall never touches.
+A game's save is in the app's own storage (`AppStorage`, as Eden keeps its user folder): `/sdcard/Android/data/<app>/files/saves/<title ID>/`, its device save `saves/<title ID>_device/` beside it. Each app (test `dev.nxnative.android`, play `dev.nxnative.android.play`, release `dev.bananative.app`) has its own. A save folder picked in the game's ⋯ › Folders is used as it is instead. Android deletes the app's storage with the app; the manifest's `hasFragileUserData` makes uninstalling ask whether to keep it. **Back up saves** writes to shared storage (`/sdcard/Switch2/save-backups/<title ID>/`, below), which an uninstall never touches.
 
 Up to 0.1.0 the default was on shared storage, beside the game (the folder holding the game folder or the `.nup`, `/sdcard/Switch2`):
 
@@ -251,6 +251,17 @@ For a wrong compute result, `--env DM_VK_DISPATCH_LOG=1` logs each dispatch of t
 
 For the NaN hunt (`DM_VK_NANSCAN`): `--env DM_VK_NANSCAN=1` (or 2) on the replay logs the first pass writing NaN / Inf texels as in the game, in seconds per try instead of a level load.
 
+## Per-game GPU diagnostics
+
+For a hang or a rendering issue, turn on **GPU diagnostics** under the game’s **Advanced** settings before launching.
+Reproduce the problem, export the run log and include the game version, driver and approximate time of the issue.
+Turn the switch off for subsequent performance measurements. Profiling adds work and may affect timing.
+
+The switch keeps 2,048 queue events for the hang report, logs the first 128 texture and target binding lines,
+reports memory growth every 128 MiB of allocations and requests a timing sample every 300 frames.
+The log digest shows the latest GPU timing line if the driver supplied one. These settings use the existing
+diagnostic switches. Explicit environment overrides still apply.
+
 ## Fast test runs
 
 For an agent's test run that only has to reach the first level, one line in `env.txt` does it as fast as the game allows:
@@ -284,7 +295,7 @@ android/tools/nxctl.sh log 40                    # the run's last log lines (not
 
 `NX_SERIAL` picks the phone (default: adb's, `ANDROID_SERIAL` or the only phone), `NX_PKG` the app (default the test app `dev.nxnative.android`). Without the script: `adb shell 'f=/sdcard/Android/data/dev.nxnative.android/files/ctl.txt; echo "env DM_VK_STATS=0" >> $f; chmod 666 $f'` (the `chmod` as for `env.txt`). `DM_CTL=` in `env.txt` turns the reader off.
 
-An `env KEY=VALUE` line is queued and applied at the next frame boundary: the first submission after the next present, under the host's submit lock, so no submission is half recorded with the old value. It sets the value for the replay's switches and in the process environment (host switches read at use see it too), then bumps a generation counter: each switch read through `VKA_ENV` (`dm/gfx/vk_android/vka.h`) is read again at its next use. The log line says which kind the switch is:
+An `env KEY=VALUE` line is queued and applied at the next frame boundary: the first submission after the next present, under the host's submit lock, so no submission is half recorded with the old value. The replay updates a locked table and advances a generation counter. Numeric and string readers (`VKA_ENV` and `VKA_ENV_STR`) refresh at their next use. An empty value masks the launch setting. The process environment stays unchanged so concurrent `getenv` readers retain their launch values. The log line says which kind the switch is:
 
 | Kind | Switches |
 |---|---|

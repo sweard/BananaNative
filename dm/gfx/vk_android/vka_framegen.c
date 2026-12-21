@@ -133,6 +133,20 @@ static VkFormat own_fmt(const vka_img *im, int format, uint8_t *kind) {
 int nxhost_fps_limit_get(void) __attribute__((weak)), nxhost_fps_decoupled(void) __attribute__((weak));
 
 // ---------- LSFG (GPL-3.0-or-later code in lsfg/: only with NX_LSFG) ----------
+// A failed wait does not retire the previous input. Keep the slot, its image
+// and its pins intact so the next frame retries the same fence.
+static int fg_slot_ready(VkFence fence) {
+    while (!vka_hung()) {
+        VkResult w = vk.vkWaitForFences(V.dev, 1, &fence, VK_TRUE, 100000000ull);
+        if (w == VK_TIMEOUT) continue;
+        if (w == VK_SUCCESS) return !vka_hung();
+        if (w == VK_ERROR_DEVICE_LOST) vka_device_lost("a frame generation fence wait");
+        else VRED_ONCE("frame generation fence wait failed (%d)", w);
+        return 0;
+    }
+    return 0;
+}
+
 #ifdef NX_LSFG
 enum { NFG = 3 };
 static struct {
@@ -734,15 +748,15 @@ static int lsfg_frame(uint64_t serial, const int *crop, double period, uint64_t 
         if (ng > fit_n) { ng = fit_n; capped = 1; pace_issued(ng); }   // the pacer counts what was generated (its unloaded rate is measured on frames without)
     }
 
-    unsigned k = F.fi++ % NFG;
+    unsigned k = F.fi % NFG;
     if (!F.fr[k].cb) {
         if (!F.pool) { VkCommandPoolCreateInfo pi = {VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, .queueFamilyIndex = V.qf}; vk.vkCreateCommandPool(V.dev, &pi, NULL, &F.pool); }
         VkCommandBufferAllocateInfo ai = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, .commandPool = F.pool, .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY, .commandBufferCount = 1};
         VkFenceCreateInfo fi = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, .flags = VK_FENCE_CREATE_SIGNALED_BIT};
         vk.vkAllocateCommandBuffers(V.dev, &ai, &F.fr[k].cb); vk.vkCreateFence(V.dev, &fi, NULL, &F.fr[k].fence);
     }
-    for (VkResult w; !vka_hung() && (w = vk.vkWaitForFences(V.dev, 1, &F.fr[k].fence, VK_TRUE, 100000000ull)) == VK_TIMEOUT;) {}   // bounded, as present_one's
-    if (vka_hung()) { vka_tex_drop(im); return 0; }
+    if (!fg_slot_ready(F.fr[k].fence)) { vka_tex_drop(im); return 0; }
+    F.fi++;
     gputime_take(k); probe_poll();
     vka_fgt_fg_done(k);   // the slot's last timestamps
     vka_fgui_post_done(k);   // the slot's cut decision (DM_FG_CUT_LOG)
@@ -987,15 +1001,15 @@ static int mv_frame(uint64_t serial, const int *crop, double period, uint64_t fe
         if (ng > fit_n) { ng = fit_n; capped = 1; }
     }
 
-    unsigned k = N.fi++ % NMV;
+    unsigned k = N.fi % NMV;
     if (!N.fr[k].cb) {
         if (!N.pool) { VkCommandPoolCreateInfo pi = {VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, .queueFamilyIndex = V.qf}; vk.vkCreateCommandPool(V.dev, &pi, NULL, &N.pool); }
         VkCommandBufferAllocateInfo ai = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, .commandPool = N.pool, .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY, .commandBufferCount = 1};
         VkFenceCreateInfo fi = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, .flags = VK_FENCE_CREATE_SIGNALED_BIT};
         vk.vkAllocateCommandBuffers(V.dev, &ai, &N.fr[k].cb); vk.vkCreateFence(V.dev, &fi, NULL, &N.fr[k].fence);
     }
-    for (VkResult w; !vka_hung() && (w = vk.vkWaitForFences(V.dev, 1, &N.fr[k].fence, VK_TRUE, 100000000ull)) == VK_TIMEOUT;) {}   // bounded, as present_one's
-    if (vka_hung()) { vka_tex_drop(im); return 0; }
+    if (!fg_slot_ready(N.fr[k].fence)) { vka_tex_drop(im); return 0; }
+    N.fi++;
     vka_fgt_fg_done(k);   // the slot's last timestamps
     vka_fgui_post_done(k);   // the slot's cut decision (DM_FG_CUT_LOG)
     vka_fgmv_done(k);   // the slot's timing

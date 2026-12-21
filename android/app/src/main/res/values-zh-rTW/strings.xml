@@ -64,6 +64,7 @@
     <string name="common_open_settings">開啟設定</string>
     <string name="common_open_the_in_game_panel">使用控制器開啟遊戲內面板</string>
     <string name="common_play">開始遊戲</string>
+    <string name="game_build_while_playing">邊玩邊編譯</string>
     <string name="common_prepare">準備</string>
     <string name="common_prepare_again">重新準備</string>
     <string name="common_prepare_shaders">準備著色器</string>
@@ -249,6 +250,8 @@
     <string name="game_background_pipelines">背景管線</string>
     <string name="game_busy_threads_off_the_small">繁忙執行緒避開小核心</string>
     <string name="game_centre">居中</string>
+    <string name="game_gpu_report">GPU 診斷</string>
+    <string name="game_gpu_report_on">額外的記錄可能會降低遊戲速度</string>
     <string name="game_classic_render_passes">經典算繪通道</string>
     <string name="game_clear">清除</string>
     <string name="game_controller_panel">控制器面板</string>
@@ -531,6 +534,7 @@
     <string name="prepare_cannot_prepare_this_dump">無法準備此傾印</string>
     <string name="prepare_preparing_is_not_finished">準備尚未完成</string>
     <string name="prepare_update_the_pack">更新遊戲包？</string>
+    <string name="prepare_wait_memory">正在等待釋放記憶體。準備工作將自動繼續。</string>
     <string name="prepare_build_all_shaders_now">現在生成所有著色器？</string>
     <string name="prepare_prepare_shaders">準備著色器？</string>
     <string name="prepare_this_pack_was_made_by">此遊戲包由模擬引擎生成：它只是佔位內容，因此不會啟動遊戲。因為遊戲包及其庫已完整，所以“開始遊戲”可用。</string>
@@ -967,6 +971,8 @@
     <string name="ready_this_phone">這部手機</string>
     <string name="ready_gpu_driver_picked">已選的 GPU 驅動</string>
     <string name="ready_gpu_and_driver">GPU 和驅動</string>
+    <string name="prepare_foreign_pack">此遊戲包屬於其他應用程式。</string>
+    <string name="prepare_invalid_pack_path">遊戲包路徑無效。</string>
     <string name="prepare_step_checking_the_dump">檢查傾印</string>
     <string name="prepare_step_rewriting_the_game_s_code">重寫遊戲程式碼</string>
     <string name="prepare_step_finding_the_shaders">查找著色器</string>
@@ -1309,7 +1315,7 @@
     <string name="settings_the_release_sources">發佈來源</string>
     <string name="settings_is_not_a_release_version">）不是正式版本號：無法比較。</string>
     <string name="settings_this_build_s_version">此版本的版本號（</string>
-    <string name="settings_only_the_release_app_dev">只有正式版應用程式（dev.bananative.android）會檢查更新。測試版應用程式在其 files 資料夾中的 update.txt 指定了 repo= 或 url= 時才會檢查。</string>
+    <string name="settings_only_the_release_app_dev">只有正式版應用程式（dev.bananative.app）會檢查更新。測試版應用程式在其 files 資料夾中的 update.txt 指定了 repo= 或 url= 時才會檢查。</string>
     <string name="settings_no_release_source">無發佈來源</string>
     <string name="settings_did_not_answer_in_time">" 未及時回應）"</string>
     <string name="settings_s_answer_is_too_large">" 的回應過大"</string>
@@ -1557,6 +1563,7 @@
     <string name="vela_latency_instant">Instant（最低延遲）</string>
     <string name="vela_latency_smooth">Max Smooth（最流暢）</string>
     <string name="vela_latency_follow">沿用全域設定 · %1$s</string>
+    <string name="vela_no_fg">NPU 未補幀</string>
     <string name="vela_fg2">MLFI FG2</string>
     <string name="vela_fg">Vela NPU 2× (%1$s)</string>
     <string name="vela_fg_experimental">Vela NPU 2× (%1$s, 尚待驗證)</string>

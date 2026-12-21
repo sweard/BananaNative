@@ -4,8 +4,7 @@ import android.view.Surface;
 
 /**
  * libnxlaunch.so (src/main/cpp/nxlaunch.c), which forwards to the C interface of libnxhost.so (dm/host/android/input_android.h, dm/gfx/vk_android/vk_android.h).
- * Loaded only in the game and selftest processes, and only one game's pair per process: {@link #load} before any other call (each game has its own host,
- * libnxhost_&lt;title ID&gt;.so, with its profile compiled in, and its own shim libnxlaunch_&lt;title ID&gt;.so; the JNI names are the same in each).
+ * Native.load selects one title and program for the life of this process. A program switch starts a new process.
  * Each call does nothing (false, -1) in a host without that entry point.
  */
 final class Native {
@@ -13,15 +12,17 @@ final class Native {
 
     private Native() {}
 
-    /** Loads the host of a game this APK runs (Profile). Throws IllegalStateException with a sentence for the user when it has none, or another game's is loaded */
-    static synchronized void load(String titleId) {
-        if (titleId.equals(loaded)) return;
+    private static native boolean selectProfile(String titleId, int program);
+    static void load(String titleId) { load(titleId, 0); }
+    static synchronized void load(String titleId, int program) {
+        if (titleId.equals(loaded) && selectProfile(titleId, program)) return;
         if (loaded != null) throw new IllegalStateException("this process runs the host of " + loaded + ", not " + titleId);
         String why = Profile.missing(titleId, null);
         if (why != null) throw new IllegalStateException(why);
         try {
-            System.loadLibrary("nxhost_" + titleId);
-            System.loadLibrary("nxlaunch_" + titleId);
+            System.loadLibrary("nxhost");
+            System.loadLibrary("nxlaunch");
+            if (!selectProfile(titleId, program)) throw new IllegalStateException("Unknown profile " + titleId + " program " + program);
         } catch (UnsatisfiedLinkError e) {
             throw new IllegalStateException("The host of " + titleId + " cannot be loaded: " + e.getMessage());
         }

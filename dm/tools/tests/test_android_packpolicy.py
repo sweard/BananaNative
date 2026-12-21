@@ -32,6 +32,11 @@ class Policy(unittest.TestCase):
     def reasons(self, *lines):
         return [l.split('\t')[:2] for l in self.run_on(*lines)[:-1]]
 
+    def test_final_assembly_respects_android_reserve(self):
+        self.assertEqual(self.run_on('memory 1 4000 512 12000', 'memory 0 2047 512 12000',
+                                     'memory 0 2048 512 12000', 'memory 0 1280 256 3072')[:-1],
+                         ['false', 'false', 'true', 'true'])
+
     def test_critical_heat_pauses_until_cool(self):
         self.assertEqual(self.reasons('80 0 3 - 0', '80 0 4 - 0', '80 0 4 thermal 1',
                                       '80 0 3 thermal 0', '80 0 3 thermal 1', '80 0 2 thermal 0'),

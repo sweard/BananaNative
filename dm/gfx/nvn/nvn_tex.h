@@ -15,6 +15,12 @@ typedef struct {
     unsigned tileH, tileD;                // Block height / block depth (log2 of the GOB count)
 } nvn_texlayout;
 
+// Linear images without an explicit stride still pad every row to the layout alignment.
+static inline uint64_t nvn_tex_linear_stride(const nvn_texdesc *d, const nvn_texlayout *layout, uint64_t bytes) {
+    uint64_t mask = layout->align ? layout->align - 1 : 0;
+    return d->stride ? d->stride : (bytes + mask) & ~mask;
+}
+
 void nvn_tex_layout(const nvn_texdesc *d, nvn_texlayout *o);
 uint64_t nvn_tex_level_offset(const nvn_texdesc *d, unsigned level);
 // A texture over the mip levels of another: on the Switch textures over the same pool memory are one storage, so a texture whose storage starts at level k of a larger one's

@@ -104,6 +104,15 @@ class TaskMesh(unittest.TestCase):
             ctl[0x5f] = 2; self.assertNotIn('mesh', ss.mesh_facts('m', 'ms', bytes(ctl), bytes(code), {}, set()))
         self.assertIn('neither points (1) nor triangles (3)', log.getvalue())
 
+    def test_primitive_id_precedes_generic_planes(self):
+        ctl, code = self.mesh()
+        code = bytearray(code)
+        code[0x80 + 0x35] = 1
+        self.assertEqual(ss.mesh_facts('m', 'ms', ctl, code, {}, set())['mesh'][-3:], [-1, -4, 8])
+        code[0x80 + 0x35] = 2
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertNotIn('mesh', ss.mesh_facts('m', 'ms', ctl, code, {}, set()))
+
     def test_clip_distances(self):   # clip distances 0 and 1 (byte 0x48 bits 0 and 1, attributes 0x2c0 / 0x2c4) after the generics, as The Duskbloods Network Test's f73673e585626e6e
         ctl, code = self.mesh(); code = bytearray(code)
         code[0x48] = 0x03

@@ -2,8 +2,7 @@
 # Configure with the NDK's toolchain file and a game profile (there is no default game, as in dm/host/Makefile):
 #   cmake -S android/host -B <build> -G Ninja -DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=33 -DGAME=<title ID>
 #   cmake --build <build>
-# The launcher APK builds one host per game instead: -DNX_GAMES=<title ID>,<title ID>,… makes libnxhost_<title ID>.so for each (the same sources, each with its own
-# profile header), and no plain nxhost or nxreplay (android/app/src/main/cpp/CMakeLists.txt links a libnxlaunch_<title ID>.so to each)
+# For the APK, NX_GAMES selects the profile catalog embedded in the single libnxhost.so.
 # The Apple-only sources are left out. NVN replays on Vulkan (dm/gfx/vk_android); audio output, AAC, H.264 and input are Android implementations (dm/host/android,
 # dm/host/plat/movie_avc_android.c). The rest of their entry points come from dm/gfx/nvn/android_stub.c, which logs [RED] lines (what the Vulkan replay does not do yet,
 # Vulkan and OpenGL games on Metal).
@@ -21,7 +20,7 @@ endif()
 if(NX_GAMES)
   string(REPLACE "," ";" NX_GAME_LIST "${NX_GAMES}")
 elseif(NOT GAME)
-  message(FATAL_ERROR "GAME is not set: -DGAME=<base game title ID> (the profiles are in dm/games), or -DNX_GAMES=<title ID>,… for one host per game")
+  message(FATAL_ERROR "GAME is not set: -DGAME=<base game title ID> (the profiles are in dm/games), or -DNX_GAMES=<title ID>,… for the APK catalog")
 endif()
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
@@ -37,6 +36,12 @@ set(GEN ${CMAKE_CURRENT_BINARY_DIR}/gen)
 file(GLOB NDK_SHADER_TOOLS LIST_DIRECTORIES true "${CMAKE_ANDROID_NDK}/shader-tools/*")
 find_program(NX_GLSLC glslc PATHS ${NDK_SHADER_TOOLS} NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
 include(${GFX}/vk_android/gsr2/convert_shader.cmake)
+set(DEPTH_COPY ${GFX}/vk_android/depth_copy.frag)
+add_custom_command(OUTPUT ${GEN}/depth_copy_words.h
+  COMMAND ${CMAKE_COMMAND} -E make_directory ${GEN}
+  COMMAND ${NX_GLSLC} -O --target-env=vulkan1.1 -mfmt=c ${DEPTH_COPY} -o ${GEN}/depth_copy_words.h
+  DEPENDS ${DEPTH_COPY} VERBATIM)
+add_custom_target(nx_depth_copy DEPENDS ${GEN}/depth_copy_words.h)
 
 # All game hosts share the validated Native FG and UI / cut guard shaders.
 find_program(NX_SPIRV_VAL spirv-val PATHS ${NDK_SHADER_TOOLS} NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
@@ -136,19 +141,26 @@ target_include_directories(dav1d PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/dav1d_confi
 target_compile_options(dav1d PRIVATE -O2 -w -fvisibility=hidden)
 target_compile_definitions(dav1d PRIVATE _GNU_SOURCE)
 
-# One host: target <tgt> with the profile of <game> compiled in. The game profile header, as dm/host/Makefile makes it (game.py header), goes into gen/<game>
+# The standalone build uses game.py directly. The APK collects those profiles into a runtime table.
 function(nxhost_add tgt game)
   set(GAME_H ${GEN}/${game}/game_profile.h)
-  add_custom_command(OUTPUT ${GAME_H}
-    COMMAND ${Python3_EXECUTABLE} ${ROOT}/dm/games/game.py header ${game} ${GAME_H}
-    DEPENDS ${ROOT}/dm/games/${game}/game.tsv ${ROOT}/dm/games/game.py
-    COMMENT "game profile ${game}")
-  # The profile's prewarm seed list (vk_prewarm.bin, when it has one) as bytes for the Vulkan replay (vka_pso.c pw_load; dm/gfx/vk_android/vka_pwlist.h). A target that runs at
-  # every build (a seed file added after CMake configured would not be seen by a DEPENDS list); game.py writes the header only when it changes
-  set(SEED_H ${GEN}/${game}/vk_prewarm_seed.h)
-  add_custom_target(${tgt}_seed COMMAND ${Python3_EXECUTABLE} ${ROOT}/dm/games/game.py seed ${game} ${SEED_H} BYPRODUCTS ${SEED_H} COMMENT "prewarm seed ${game}")
+  if(NX_GAMES)
+    set(SEED_H ${GEN}/catalog/vk_prewarm_seed.h)
+    add_custom_target(${tgt}_seed COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/catalog.py "${NX_GAMES}" ${GEN}/catalog
+        BYPRODUCTS ${GAME_H} ${SEED_H} ${GEN}/catalog/catalog.inc VERBATIM)
+    list(APPEND HOST_C ${CMAKE_CURRENT_SOURCE_DIR}/catalog.c)
+  else()
+    add_custom_command(OUTPUT ${GAME_H}
+      COMMAND ${Python3_EXECUTABLE} ${ROOT}/dm/games/game.py header ${game} ${GAME_H}
+      DEPENDS ${ROOT}/dm/games/${game}/game.tsv ${ROOT}/dm/games/game.py
+      COMMENT "game profile ${game}")
+    # The profile's prewarm seed list (vk_prewarm.bin, when it has one) as bytes for the Vulkan replay (vka_pso.c pw_load; dm/gfx/vk_android/vka_pwlist.h). A target that runs at
+    # every build (a seed file added after CMake configured would not be seen by a DEPENDS list); game.py writes the header only when it changes
+    set(SEED_H ${GEN}/${game}/vk_prewarm_seed.h)
+    add_custom_target(${tgt}_seed COMMAND ${Python3_EXECUTABLE} ${ROOT}/dm/games/game.py seed ${game} ${SEED_H} BYPRODUCTS ${SEED_H} COMMENT "prewarm seed ${game}")
+  endif()
   add_library(${tgt} SHARED ${HOST_C} ${GFX_C} ${ASM_OUT} ${GAME_H} ${SEED_H})
-  add_dependencies(${tgt} ${tgt}_seed nx_gsr2_convert nx_fg_shaders)
+  add_dependencies(${tgt} ${tgt}_seed nx_gsr2_convert nx_fg_shaders nx_depth_copy)
   target_include_directories(${tgt} PRIVATE ${GEN} ${GEN}/${game} ${GFX}/nvn/include ${TP}/vulkan-headers/include ${TP}/libvpx ${TP}/libvpx/config ${TP}/dav1d/include ${TP}/stb_vorbis ${HOST} ${NX_COOP_VENDOR_DIR})
   # DM_NUP_ZSTD: compressed files of a NUP container are decompressed with zstddec (dm/host/nup_image.h)
   target_compile_definitions(${tgt} PRIVATE _GNU_SOURCE DM_NUP_ZSTD NX_ONLINE=1 NX_COOP_VENDOR=${NX_COOP_VENDOR} $<$<BOOL:${NX_LSFG}>:NX_LSFG>)
@@ -158,18 +170,16 @@ function(nxhost_add tgt game)
   # The replay's draw path runs per draw (thousands a frame): -O2 there (the rest stays at the Mac host's -O1, a later option wins)
   file(GLOB VKA_C ${GFX}/vk_android/*.c)
   set_source_files_properties(${VKA_C} PROPERTIES COMPILE_OPTIONS -O2)
+  # The movie picture conversions (md_rgba, md_nv12 in hle_movie.c: a 2560x1440 picture each video frame, on the game's own video thread) at -O3: at the host's -O1
+  # the NEON loop of md_rgba took about 17 ms a picture on an AYN Thor (docs/reference/movies.md, Movie pictures converted to RGBA on one thread)
+  set_source_files_properties(${HOST}/hle_movie.c PROPERTIES COMPILE_OPTIONS -O3)
   target_link_options(${tgt} PRIVATE -Wl,-Bsymbolic -Wl,--no-undefined -Wl,--error-limit=0 -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/libnxhost.map)
   set_target_properties(${tgt} PROPERTIES LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/libnxhost.map)
   target_link_libraries(${tgt} PRIVATE vpx dav1d zstddec mbedtls nghttp2 aaudio mediandk android log m dl z)   # libvulkan.so is opened at run time (vka_dev.c)
 endfunction()
 
 if(NX_GAMES)
-  foreach(g ${NX_GAME_LIST})
-    if(NOT g MATCHES "^[0-9A-F]+$" OR NOT EXISTS ${ROOT}/dm/games/${g}/game.tsv)
-      message(FATAL_ERROR "NX_GAMES: ${g} is not a profile in dm/games")
-    endif()
-    nxhost_add(nxhost_${g} ${g})
-  endforeach()
+  nxhost_add(nxhost catalog)
 else()
   nxhost_add(nxhost ${GAME})
 endif()

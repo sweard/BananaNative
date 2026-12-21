@@ -118,8 +118,14 @@ static int init_once(void) {
 #undef G
     uint32_t api = VK_API_VERSION_1_0; if (vk.vkEnumerateInstanceVersion) vk.vkEnumerateInstanceVersion(&api);
     if (api < VK_API_VERSION_1_3) { VRED("Vulkan instance %u.%u: the replay needs 1.3", VK_API_VERSION_MAJOR(api), VK_API_VERSION_MINOR(api)); return 0; }
-    uint32_t ne = 0; vk.vkEnumerateInstanceExtensionProperties(NULL, &ne, NULL);
-    VkExtensionProperties *ie = calloc(ne ? ne : 1, sizeof *ie); vk.vkEnumerateInstanceExtensionProperties(NULL, &ne, ie);
+    uint32_t ne_capacity = 0;
+    if (vk.vkEnumerateInstanceExtensionProperties(NULL, &ne_capacity, NULL) < 0) { VRED("cannot count instance extensions"); return 0; }
+    VkExtensionProperties *ie = calloc(ne_capacity ? ne_capacity : 1, sizeof *ie);
+    if (!ie) { VRED("cannot allocate instance extensions"); return 0; }
+    uint32_t ne = ne_capacity;
+    if (vk.vkEnumerateInstanceExtensionProperties(NULL, &ne, ie) < 0 || ne > ne_capacity) {
+        free(ie); VRED("invalid instance extensions enumeration"); return 0;
+    }
     const char *iext[4]; uint32_t niext = 0;
     if (has_ext(ie, ne, VK_KHR_SURFACE_EXTENSION_NAME) && has_ext(ie, ne, VK_KHR_ANDROID_SURFACE_EXTENSION_NAME)) { iext[niext++] = VK_KHR_SURFACE_EXTENSION_NAME; iext[niext++] = VK_KHR_ANDROID_SURFACE_EXTENSION_NAME; V.has_android_surface = 1; }
 #ifdef NX_LINUX   // the window's surface extensions come from the front end (linux/host/front_sdl.c); has_android_surface then means "a surface can be made"
@@ -129,7 +135,14 @@ static int init_once(void) {
     const char *layer = "VK_LAYER_KHRONOS_validation"; uint32_t nlayer = 0;
     const char *ve = getenv("DM_VK_VALIDATE");
     if (ve && atoi(ve)) {
-        uint32_t nl = 0; vk.vkEnumerateInstanceLayerProperties(&nl, NULL); VkLayerProperties *lp = calloc(nl ? nl : 1, sizeof *lp); vk.vkEnumerateInstanceLayerProperties(&nl, lp);
+        uint32_t nl_capacity = 0;
+        if (vk.vkEnumerateInstanceLayerProperties(&nl_capacity, NULL) < 0) { VRED("cannot count validation layers"); return 0; }
+        VkLayerProperties *lp = calloc(nl_capacity ? nl_capacity : 1, sizeof *lp);
+        if (!lp) { VRED("cannot allocate validation layers"); return 0; }
+        uint32_t nl = nl_capacity;
+        if (vk.vkEnumerateInstanceLayerProperties(&nl, lp) < 0 || nl > nl_capacity) {
+            free(lp); VRED("invalid validation layers enumeration"); return 0;
+        }
         for (uint32_t i = 0; i < nl; i++) if (!strcmp(lp[i].layerName, layer)) nlayer = 1;
         free(lp); VLOG("DM_VK_VALIDATE: validation layer %s", nlayer ? "on" : "not installed");
     }
@@ -147,8 +160,15 @@ static int init_once(void) {
     V.pd = pd[0];
     vk.vkGetPhysicalDeviceProperties(V.pd, &V.props); vk.vkGetPhysicalDeviceMemoryProperties(V.pd, &V.memp);
     if (V.props.apiVersion < VK_API_VERSION_1_3) { VRED("device %s is Vulkan %u.%u: the replay needs 1.3", V.props.deviceName, VK_API_VERSION_MAJOR(V.props.apiVersion), VK_API_VERSION_MINOR(V.props.apiVersion)); return 0; }
-    uint32_t nq = 0; vk.vkGetPhysicalDeviceQueueFamilyProperties(V.pd, &nq, NULL);
-    VkQueueFamilyProperties *qp = calloc(nq ? nq : 1, sizeof *qp); vk.vkGetPhysicalDeviceQueueFamilyProperties(V.pd, &nq, qp);
+    uint32_t nq_capacity = 0;
+    vk.vkGetPhysicalDeviceQueueFamilyProperties(V.pd, &nq_capacity, NULL);
+    VkQueueFamilyProperties *qp = calloc(nq_capacity ? nq_capacity : 1, sizeof *qp);
+    if (!qp) { VRED("cannot allocate queue families"); return 0; }
+    uint32_t nq = nq_capacity;
+    vk.vkGetPhysicalDeviceQueueFamilyProperties(V.pd, &nq, qp);
+    if (nq > nq_capacity) {
+        free(qp); VRED("invalid queue families enumeration"); return 0;
+    }
     V.qf = UINT32_MAX; for (uint32_t i = 0; i < nq && V.qf == UINT32_MAX; i++) if ((qp[i].queueFlags & (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT)) == (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT)) V.qf = i;
     { VkPhysicalDeviceFeatures pf; vk.vkGetPhysicalDeviceFeatures(V.pd, &pf); const VkPhysicalDeviceSparseProperties *sp = &V.props.sparseProperties;   // sparse residency: for sparse NVN
       VLOG("sparse: binding %d, residency buffer %d image2D %d image3D %d aliased %d, standard 2D block shape %d, non-resident strict %d, address space %llu MiB, sparse binding on queue family %u: %s; "
@@ -162,8 +182,14 @@ static int init_once(void) {
     free(qp);
     if (V.qf == UINT32_MAX) { VRED("no graphics + compute queue family"); return 0; }
 
-    uint32_t nde = 0; vk.vkEnumerateDeviceExtensionProperties(V.pd, NULL, &nde, NULL);
-    VkExtensionProperties *de = calloc(nde ? nde : 1, sizeof *de); vk.vkEnumerateDeviceExtensionProperties(V.pd, NULL, &nde, de);
+    uint32_t nde_capacity = 0;
+    if (vk.vkEnumerateDeviceExtensionProperties(V.pd, NULL, &nde_capacity, NULL) < 0) { VRED("cannot count device extensions"); return 0; }
+    VkExtensionProperties *de = calloc(nde_capacity ? nde_capacity : 1, sizeof *de);
+    if (!de) { VRED("cannot allocate device extensions"); return 0; }
+    uint32_t nde = nde_capacity;
+    if (vk.vkEnumerateDeviceExtensionProperties(V.pd, NULL, &nde, de) < 0 || nde > nde_capacity) {
+        free(de); VRED("invalid device extensions enumeration"); return 0;
+    }
     const char *dext[32]; uint32_t ndext = 0;
     { char q[700]; size_t qn = 0; q[0] = 0;   // the vendor's own extensions (tile properties, render pass transforms ...): what a tiler-specific path could use
       for (uint32_t i = 0; i < nde && qn < sizeof q; i++) if (strstr(de[i].extensionName, "_QCOM_")) qn += (size_t)snprintf(q + qn, sizeof q - qn, " %s", de[i].extensionName + 3);
@@ -424,6 +450,7 @@ static int init_once(void) {
     vka_gbar_install();   // on top of the encoder: sees every work command the replay records (vka_gbar.c)
     const VkPhysicalDeviceLimits *lim = &V.props.limits;
     V.ub_align = lim->minUniformBufferOffsetAlignment ? lim->minUniformBufferOffsetAlignment : 256; V.sb_align = lim->minStorageBufferOffsetAlignment ? lim->minStorageBufferOffsetAlignment : 256;
+    vka_tex_load_views();
     vka_tex_pfb_flags();   // texture pool reads decided (and their buffers made) here, before any module is made, so no module's hook makes them under a caller's lock
     V.ub_range = lim->maxUniformBufferRange; V.sb_range = lim->maxStorageBufferRange; V.max_vin_bindings = lim->maxVertexInputBindings;
 
@@ -636,8 +663,9 @@ int vka_queue_idle(void) {
     VkResult r = q ? vk.vkWaitSemaphores(V.dev, &wi, vka_hang_ns()) : VK_SUCCESS;
     vka_worker_cpu_wait_end(cw);
     if (r) { VRED("queue idle: fence %llu not reached in %.1f s (%d): not waited for", (unsigned long long)q, vka_hang_ns() / 1e9, r); return 0; }
-    pthread_mutex_lock(&V.qmu); vk.vkQueueWaitIdle(V.q); pthread_mutex_unlock(&V.qmu);
-    return 1;
+    pthread_mutex_lock(&V.qmu); r = vk.vkQueueWaitIdle(V.q); pthread_mutex_unlock(&V.qmu);
+    if (r == VK_ERROR_DEVICE_LOST) vka_device_lost("vkQueueWaitIdle");
+    return r == VK_SUCCESS;
 }
 uint64_t vka_fence_queued(void) { return __atomic_load_n(&V.tl_queued, __ATOMIC_ACQUIRE); }
 
@@ -921,10 +949,15 @@ static void fault_report(void) {
     if (n.addressInfoCount > 32) n.addressInfoCount = 32;
     if (n.vendorInfoCount > 32) n.vendorInfoCount = 32;
     n.vendorBinarySize = 0;
-    VkDeviceFaultAddressInfoEXT ai[32]; VkDeviceFaultVendorInfoEXT vi[32];
+    uint32_t address_capacity = n.addressInfoCount, vendor_capacity = n.vendorInfoCount;
+    VkDeviceFaultAddressInfoEXT ai[32] = {0}; VkDeviceFaultVendorInfoEXT vi[32] = {0};
     VkDeviceFaultInfoEXT fi = {VK_STRUCTURE_TYPE_DEVICE_FAULT_INFO_EXT, .pAddressInfos = n.addressInfoCount ? ai : NULL, .pVendorInfos = n.vendorInfoCount ? vi : NULL};
     r = get(V.dev, &n, &fi);
     if (r && r != VK_INCOMPLETE) { VRED("GPU hang: vkGetDeviceFaultInfoEXT %d", r); return; }
+    if (n.addressInfoCount > address_capacity || n.vendorInfoCount > vendor_capacity) {
+        VRED("GPU hang: driver returned more fault records than requested");
+        return;
+    }
     static const char *const kind[] = {"none", "read of an invalid address", "write to an invalid address", "execution at an invalid address", "instruction pointer unknown",
                                        "instruction pointer invalid", "instruction pointer of the fault"};
     VRED("GPU hang: the driver's fault report: \"%s\" (%u addresses, %u vendor codes)", fi.description, n.addressInfoCount, n.vendorInfoCount);
@@ -933,6 +966,10 @@ static void fault_report(void) {
              (unsigned)ai[i].addressType < 7 ? kind[ai[i].addressType] : "?");
     for (uint32_t i = 0; i < n.vendorInfoCount; i++)
         VRED("GPU hang: vendor fault \"%s\": code %#llx, data %#llx", vi[i].description, (unsigned long long)vi[i].vendorFaultCode, (unsigned long long)vi[i].vendorFaultData);
+}
+void vka_signal_failed(uint64_t signal) {
+    // No safe timeline signal remains. Stop submissions before scratch can be reused.
+    hang_declare(signal, vka_done(), 0, "could not complete the submission timeline in queue order");
 }
 void vka_device_lost(const char *what) {
     if (vka_hung()) return;
@@ -1537,7 +1574,8 @@ void vka_kgsl_perf(uint64_t frame, double nf) {
     if (fd == -2) {
         fd = -1; char b[256]; if (!vka_env_str("DM_VK_KGSL_PERF", b, sizeof b)) return;
         if ((fd = open("/dev/kgsl-3d0", O_RDWR | O_CLOEXEC)) < 0) { VRED("kgsl perf: /dev/kgsl-3d0: %d", errno); return; }
-        for (char *t = strtok(b, ","); t && n < N; t = strtok(NULL, ",")) {
+        char *cursor = NULL;
+        for (char *t = strtok_r(b, ",", &cursor); t && n < N; t = strtok_r(NULL, ",", &cursor)) {
             unsigned g, c; if (sscanf(t, "%u:%u", &g, &c) != 2) continue;
             struct kg_get q = {g, c, 0, 0, 0};
             if (ioctl(fd, KG_PERF_GET, &q) < 0) { VRED("kgsl perf: counter %u:%u not reserved (%d)", g, c, errno); continue; }

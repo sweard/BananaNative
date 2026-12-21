@@ -22,6 +22,7 @@
 #define HLE_FORCE HLE_FORCE_BIG
 
 #define RES_PATH_NOT_FOUND 0x202u      // fs module 2, description 1
+#define RES_INVALID_MOUNT_NAME 0x2F6202u // fs module 2, description 6065
 #define RES_MOUNT_NAME_EXISTS 0x7802u // fs module 2, description 60
 #define RES_PATH_EXISTS    0x402u      // fs module 2, description 2
 #define RES_RENAME_OTHER_FS 0x2F2402u    // fs module 2, description 6034
@@ -71,8 +72,12 @@ typedef struct {
 static mount_t g_mnt[MAX_MOUNT];   // commit non-empty = transactional save mount
 static int g_nmnt;
 // Whether entry m is mounted under the n-byte name s; a released entry (host_unmount) is under none
-static int mnt_is(const mount_t *m, const char *s, size_t n) { return !m->released && strlen(m->name) == n && !strncmp(m->name, s, n); }
-static int mnt_named(const mount_t *m, const char *name) { return mnt_is(m, name, strlen(name)); }
+static int mnt_is(const mount_t *m, const char *s, size_t n) { return n && !m->released && strlen(m->name) == n && !strncmp(m->name, s, n); }
+// Never truncate a name into an alias of another mount.
+static int mount_name_ok(const char *name) {
+    return name && *name && strnlen(name, sizeof g_mnt[0].name) < sizeof g_mnt[0].name;
+}
+static int mnt_named(const mount_t *m, const char *name) { return name && mnt_is(m, name, strlen(name)); }
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t g_path_lock = PTHREAD_MUTEX_INITIALIZER;
 static void path_unlock(pthread_mutex_t **m) { pthread_mutex_unlock(*m); }
@@ -163,7 +168,7 @@ static int dm_fs_test_fail(const char *pt) {
 }
 static int in_txn_dir(const char *hp) { return save_txn_from_path(hp); }
 static int rm_tree(const char *p);
-// Commit durability. A commit's new version is a fresh copy (.new); the swap that makes it the save is a rename (or, on shared storage, a journal of renames whose marker
+// Commit durability. A commit stages a fresh copy (.new, only changed files for an additive FUSE commit); the swap that makes it the save is a rename (or, on shared storage, a journal of renames whose marker
 // is fsynced). Without the copy's data on the storage first, a power loss or a forced restart (the phone held off, a kernel reset) after the swap could leave the save as
 // files of the right names and sizes with their data never written: zeros, or nothing. So every file and folder of .new is fsynced before the swap, and the folder holding
 // the save after it. A filesystem that cannot sync (EINVAL, ENOTSUP, EROFS) is taken as it is; a file whose fsync fails otherwise (EIO, ENOSPC) refuses the commit
@@ -264,6 +269,7 @@ static int img_path(const char *p, int *mi, int64_t *k) {
 // soft: game files that cannot be opened answer "target not found" with a [RED] line instead of stopping the host (add-on content: the game runs without that DLC)
 // releasable: Unmount releases the name (add-on content, cache storage: mount_releasable)
 static Result mount_impl(const char *name, const char *dir, int ro, int txn, int soft, int save, int releasable, const char *overlay) {
+    if (!mount_name_ok(name)) return RES_INVALID_MOUNT_NAME;
     pthread_once(&g_txn_lock_once, txn_locks_init);
     PATH_LOCK(); pthread_mutex_lock(&g_lock);
     int back = -1;
@@ -551,8 +557,8 @@ static const char *normalize_rest(const char *rest, char *out, size_t n) {
 }
 // create only allows the last component to not exist yet; intermediate directories still need an exact match.
 static int host_path_ex(const char *p, char *out, size_t n, int *ro, int create) {
-    char fwd[1024]; p = fwd_slashes(p, fwd, sizeof fwd); const char *c = strchr(p, ':');
-    if (!c) { errno = ENOENT; return 0; }
+    char fwd[1024]; p = fwd_slashes(p, fwd, sizeof fwd); const char *c = p ? strchr(p, ':') : NULL;
+    if (!c || c == p) { errno = ENOENT; return 0; }
     size_t ln = c - p;
     for (int i = 0; i < g_nmnt; i++) {
         if (!mnt_is(&g_mnt[i], p, ln)) continue;
@@ -1049,6 +1055,7 @@ HLE_FORCE("_ZN2nn2fs21MountSaveDataReadOnlyEPKcNS_13ApplicationIdERKNS_7account3
     return mount_impl(name, dir, 1, 0, 0, 1, 0, NULL);
 }
 HLE_FORCE("_ZN2nn2fs13MountSaveDataEPKcRKNS_7account3UidE", "fsp-srv; save data → the user's host directory (DM_SAVE for the first user)", Result, h_fs_MountSave, const char *name, const void *uid) { dm_thread_service_request();
+    if (!mount_name_ok(name)) return RES_INVALID_MOUNT_NAME;
     // No default directory: silently landing on a directory with no characters distorts the "character select" measurement (this once caused a misjudgment). Runs always use a fresh copy of save_ref
     char dd[1024];
     int primary = user_save_dir(uid, dd, sizeof dd);
@@ -1062,6 +1069,7 @@ HLE_FORCE("_ZN2nn2fs13MountSaveDataEPKcRKNS_7account3UidE", "fsp-srv; save data 
 // UserSave (account, main+0x8b0c84), and at boot its save manager deletes CommonSave:/userdata.dat (main+0x8b1910, through its file device's DeleteFile); in one shared directory that
 // was UserSave's own userdata.dat, so every boot started a new save. Decided by main's imports: of the games on hand only this one imports both, and ACNH's islands stay where they are
 HLE_FORCE("_ZN2nn2fs19MountDeviceSaveDataEPKc", "fsp-srv; device save data → the host save directory (one player, as the account save), or a save of its own when main mounts account save data too", Result, h_fs_MountDeviceSave, const char *name) { dm_thread_service_request();
+    if (!mount_name_ok(name)) return RES_INVALID_MOUNT_NAME;
     if (!dm_game_imports("_ZN2nn2fs13MountSaveData")) return h_fs_MountSave(name, NULL);
     const char *d = getenv("DM_SAVE");
     if (!d) die("DM_SAVE is not set: point it at a writable copy of a save directory");
@@ -1164,13 +1172,13 @@ static Result commit_mount_locked(int i, int *notify_error) {
         return RES_FAIL;
     }
     char neu[1100]; snprintf(neu, sizeof neu, "%s.new", g_mnt[i].commit);
-    Result r = RES_OK;
+    Result r = RES_OK; int partial = 0;
     if (swap_journal_left(g_mnt[i].commit)) plat_swap_recover(g_mnt[i].commit);   // a swap an earlier commit of this run left part way: finished first, never its .new cleared
     if (swap_journal_left(g_mnt[i].commit)) { LOG("[RED] save commit: an unfinished save swap journal is left beside %s: refused, the save and its .new are kept for the next start's recovery", g_mnt[i].commit); r = RES_FAIL; }
     else if (!access(neu, F_OK) && rm_tree(neu)) { commit_err_log(neu, COMMIT_ERR_CLEAR, errno); r = RES_FAIL; }
-    else if (plat_clone_tree(g_mnt[i].dir, neu)) { commit_err_log(neu, COMMIT_ERR_CLONE, errno); r = RES_FAIL; }
+    else if (plat_stage_save(g_mnt[i].dir, g_mnt[i].commit, neu, &partial)) { commit_err_log(neu, COMMIT_ERR_CLONE, errno); r = RES_FAIL; }
     else if (dm_fs_test_fail("commitsync") || sync_tree(neu)) { LOG("[RED] save commit: the new version %s could not be written to the storage (fsync errno=%d; committed version unchanged)", neu, errno); rm_tree(neu); r = RES_FAIL; }
-    else if (plat_rename_swap(neu, g_mnt[i].commit)) {
+    else if (plat_publish_save(neu, g_mnt[i].commit, partial)) {
         int e = errno;
         if (swap_journal_left(g_mnt[i].commit)) LOG("[RED] save commit: the file-level swap stopped part way errno=%d: %s and its journal are kept, the next start (or commit) finishes it", e, neu);
         else { commit_err_log(neu, COMMIT_ERR_SWAP, e); rm_tree(neu); }
@@ -1185,6 +1193,7 @@ static Result commit_mount_locked(int i, int *notify_error) {
     return r;
 }
 HLE_FORCE("_ZN2nn2fs6CommitEPKc", "fsp-srv; transactional save: the whole work directory tree is cloned, then swapped atomically with the committed directory (renamex_np RENAME_SWAP)", Result, h_fs_Commit, const char *name) { dm_thread_service_request();
+    if (!mount_name_ok(name)) return RES_INVALID_MOUNT_NAME;
     PATH_LOCK(); pthread_mutex_lock(&g_lock);
     int i = 0; while (i < g_nmnt && !mnt_named(&g_mnt[i], name)) i++;
     if (i == g_nmnt || !g_mnt[i].commit[0]) { pthread_mutex_unlock(&g_lock); return RES_OK; }   // non-transactional mount: nothing to commit
@@ -1204,7 +1213,7 @@ HLE_FORCE("_ZN2nn2fs6CommitEPKPKci", "fsp-srv; commit a validated mount list sha
     PATH_LOCK(); pthread_mutex_lock(&g_lock);
     int target = -1, notify_error = 0; Result r = RES_FAIL;
     for (int k = 0; k < count; k++) {
-        if (!names[k] || strnlen(names[k], sizeof g_mnt[0].name) == sizeof g_mnt[0].name) goto out;
+        if (!mount_name_ok(names[k])) goto out;
         int i = 0; while (i < g_nmnt && !mnt_named(&g_mnt[i], names[k])) i++;
         if (i == g_nmnt || g_mnt[i].ro) goto out;
         if (!g_mnt[i].commit[0]) continue;
@@ -2382,8 +2391,15 @@ void dm_bcat_prepare_local_gifts(module_t *m) {
         const char *build, *directory, *file;
         int record_size;
         const char *host;
+#ifdef DM_GAME_CATALOG
+    } all[][DM_WIDTH_LOCAL_BCAT] = DM_GAME_LOCAL_BCAT;
+    __auto_type deliveries = all[DM_INDEX_LOCAL_BCAT];
+    size_t count = DM_GAME_NLOCAL_BCAT;
+#else
     } deliveries[] = DM_GAME_LOCAL_BCAT;
-    for (size_t i = 0; i < sizeof deliveries / sizeof deliveries[0]; i++) {
+    size_t count = sizeof deliveries / sizeof deliveries[0];
+#endif
+    for (size_t i = 0; i < count; i++) {
         if (strcmp(m->build_id, deliveries[i].build) ||
             !bcat_has_bundle(deliveries[i].directory, deliveries[i].file, deliveries[i].record_size)) continue;
         g_bcat_local_gifts = 1;

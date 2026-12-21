@@ -125,8 +125,9 @@ A game may tell NVN objects apart by their bytes, without an NVN call. A host re
 
 - **Symptom:** `[RED] vk: index buffer … is not in placed guest RAM: skipped` and `[RED] vk: vertex stream … is not in placed guest RAM: it reads zeros` during an otherwise running match. The HUD renders and the pitch or players are black or incomplete.
 - **Cause:** Android keeps NVN's sparse mapping in its page table. A draw's virtual buffer address has no Vulkan allocation of its own, even when its physical backing can be placed and bound.
-- **Fix:** general, `vka_mem.c` `vka_gpu_addr_run` / `vka_gpu_addr` with `hle_nvn.c` `nvn_sparse_run`: vertex, index and storage-buffer bindings that find no placed segment at the address resolve a contiguous physical run through the NVN page table, place it (`mtl_pool_need`) and bind its Vulkan buffer at the physical offset. A hole or a discontinuity ends the run. CPU reads keep their existing address checks.
+- **Fix:** general, `vka_mem.c` `vka_gpu_addr_run` / `vka_gpu_addr` with `hle_nvn.c` `nvn_sparse_run`: vertex, index and storage-buffer bindings that find no placed segment at the address resolve a contiguous physical run through the NVN page table, place it (`mtl_pool_need`) and bind its Vulkan buffer at the physical offset. A hole or a discontinuity ends the run. Buffer transfers repeat the lookup at each boundary, advancing by the shorter run for copies. Indirect records and buffer/image spans require a contiguous range. CPU reads keep their existing address checks.
 - **Found on:** [EA SPORTS FC 27](../../dm/games/0100C49025D3E000/README.md#found-on-this-game), update 1.8d.6523 on an AYN Thor with Turnip R5 (Peanuts Native).
+- **Android replay:** A continuous physical range can span multiple placed buffers. Skip placement when one buffer covers the mapping. A split range still goes through placement so the host can queue a join even when both halves are resident.
 
 ### A finalized sparse pool read through a registered texture
 
@@ -603,6 +604,7 @@ Games read this count as a position in their own command memory and size their h
 - **Symptom:** a movie plays black (Age of Calamity: its intro movie under the "+ Skip" prompt).
 - **Cause:** the decoder's NV12 output is copied by the game into textures in a CPU-visible pool and published with `nvnMemoryPoolFlushMappedRange`, which the host did not take as an upload.
 - **Fix:** the profile key `tex_flush_upload`. Buffer textures stay out of that path: they are views onto the pool buffer, and an upload would have sent them past Metal's 2D size limit.
+- **Android replay:** A flush used to check every registered texture under the registry lock. At 128 entries the first flush builds an address index over 64 KiB cells. The host checks exact overlap and removes hits in descending order so that moving the last entry cannot hide another hit.
 - **Found on:** [Hyrule Warriors: Age of Calamity](../../dm/games/01002B00111A2000/README.md): a 1280×720 R8 and a 640×360 RG8 texture; the buffer texture kept out is a 1,048,576-texel R32F one.
 - **Also found on:** [NieR:Automata The End of YoRHa Edition](../../dm/games/010056B015FE8000/README.md): the title background; the game note records the controlled comparison.
 
@@ -695,6 +697,14 @@ Games read this count as a position in their own command memory and size their h
 - **Fix** (`nvn_dirty.c`): each thread keeps its last eight selections, each with the bounds that made every earlier live range fail that lookup; a hit must keep failing them as well as fit the selected range, so it is the scan's own answer. Registration and retirement bracket their changes with an odd epoch, and every thread drops entries from another epoch, slot reuse included. Only descriptors and copied bounds are cached, never page generations or clean / dirty answers; the fault path is unchanged. Upstream measured a lookup alternating among four or eight late pools of 5,000 at about 6 to 7 ns instead of about 4,500 ns (synthetic, Apple M6), and about 1.2 ns more for a single repeated pool.
 - **Found on:** [Mario Kart World](../../dm/games/0400C3F00006E000/README.md): its slow-run sample reaches the scan through sparse-texture checks (upstream PR #1227). The missed write is reproduced by the CPU fixture, not by a gameplay image.
 - **Check:** `t_dirty_slots`: both orders of adjacent pools sharing a host page, a cached later range superseded by an earlier reused slot on another thread, and retirement of a cached match. The pool offsets are a quarter host page, so the cases hold on 4 KB pages as well as 16 KB ones.
+
+### Cached pre-write range lookups on the Vulkan completion thread
+
+- **Symptom:** after PR #1028 (`d00ccdb9`), `vk-complete` becomes the busiest thread in `[longframe]` on occlusion-query-heavy games, dropping frame rate nearly in half and inserting ~19 ms of idle gap per frame (The Legend of Zelda: Ocarina of Time on Turnip Gen8 V39: 22.2 fps at 1100 MHz down to 11.1 fps at 734 MHz, end-to-end 76.8 to 172.7 ms).
+- **Cause:** PR #1028 added `dm_guest_write_prepare()` before every Vulkan completion write (`oq_done` and `post_run` in `vka_exec.c`). Ocarina of Time registers ~3,400 memory pools and runs ~1,800 to 2,050 occlusion query reports per frame; `prep_write()` in `nvn_dirty.c` lacked the thread-local range cache used by `find_span()` and scanned every live range linearly on each call, while `release_pages()` also executed `atomic_compare_exchange_strong` on already-writable `PG_NONE` pages.
+- **Fix** (`nvn_dirty.c`): add an 8-entry thread-local interval cache (`PREP_CACHE`) to `prep_write()`, sharing `g_range_epoch` with `find_span()`. Scans that hit zero or one live range cache that range (or `NULL`) with the neighbor-free window `[win_lo, win_hi)` between the nearest non-overlapping live ranges; multi-range shared-page spans always scan, and hits verify both `g_range_epoch` and `g_shared_protect`. In `release_pages()`, load `r->state[i]` before `atomic_compare_exchange_strong` so clean `PG_NONE` pages avoid write-intent CAS traffic.
+- **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md) (2.0.0) on AYN Odin 3 (Snapdragon 8 Elite, Turnip Gen8 V39, `DM_FPS_HOLD=off`): restores 11.1 fps (734 MHz, 89.0 ms frame p50) back to 22.0 fps (1100 MHz, 45.1 ms frame p50, matching pre-regression `51ef6ce2` at 22.2 fps / 45.0 ms). ARM64 microbenchmark (3,500 pools x 2,000 calls): hit 11.513 to 0.049 ms (235x), gap 11.073 to 0.026 ms (426x).
+- **Check:** `t_dirty_slots` (gaps, single-range hits, overlapping neighbours, shared pages, cross-thread slot reuse, concurrent stress, and 64 KiB block widening) plus `t_dirty_race`, `t_dirty_retire_race`, `t_dirty_init`, `t_dirty_maps`, and `t_dirty_mpfail` at `-O2` and `-fsanitize=undefined` on Android ARM64.
 
 ### Writes beside a packaged texture in a shared host page
 
@@ -966,3 +976,10 @@ Games read this count as a position in their own command memory and size their h
 - **Cause:** Initialization used to succeed after range allocation failed. Registration added the guest ID without checking the pool size.
 - **Fix:** Give refused pools zero slots, validate all four registration entry points, and bound the allocator by the host table sizes. A base-zero texture pool can use all 2^20 slots.
 - **Found on:** Upstream nxnative's [Pokémon FireRed report](https://github.com/seedds/nxnative/commit/3af95f598), where a game ignored the unsuccessful pool initialization.
+
+### Viewport commands outside the sixteen slots
+
+- **Symptom:** A malformed viewport or swizzle command can overwrite another slot or change the replay state despite an empty range.
+- **Cause:** Adding signed indices can overflow. Guest command memory can also change after recording, before compact expansion or replay.
+- **Fix:** Check the first slot and remaining capacity without signed addition. Skip empty ranges, check compact payload length before expansion, and validate ranges again in the shared Vulkan and Metal replay helpers.
+- **Found on:** [Peanuts Native #3485](https://github.com/igawa6/peanuts-native/commit/fae237efa3cb97aee4daa86ea53d29e32aad9878) and the synthetic command tests in `t_nvn.c`.

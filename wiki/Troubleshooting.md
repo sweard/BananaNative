@@ -51,7 +51,7 @@ You do not need to read the log. These lines help us, and an issue is easier to 
 | A `.nup` stops right after boot with a "cannot be used as a NUP package" error | Reported on v0.2.2 for games with DLC (add-on) mounts; update the app and report if it persists. |
 | A game sees no DLC | Reported on Android with a `dlc/` folder in the dump; update the app and report with the log. |
 | A `.nup` game shows white or missing textures, or the log has `all zeros there` | The package file is damaged or was copied incompletely. Copy it again and compare its size or hash with the original. The app's **Copy into the app** now refuses a copy whose size differs from what the file provider reported |
-| Ocarina of Time crashes at the opening and your phone is set to a language the game lacks (for example Thai) | Fixed in 0.3.40: the game now gets the nearest language it has. Not yet confirmed on a phone ([#290](https://git.eden-emu.dev/moceure/BananaNative/issues/290)) |
+| Ocarina of Time crashes at the opening and your phone is set to a language the game lacks (for example Thai) | Fixed in 0.3.40: the game now gets the nearest language it has. Not yet confirmed on a phone ([#290](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative/issues/290)) |
 | The game's card says **Ready · game code update waits** (or **stopped, tap to retry**) | After an app update the app rewrites a game's code in the background, from your dump, and keeps the shaders. The game still plays. In 0.3.42 a tap on the card runs **Prepare again** (it asks first). If it does nothing, open the game's page > Storage > Prepare again. See [Updates](Updates). |
 | A frontend starts the game but Home opens instead | Something needs you (no pack, Prepare, shaders, All files access); fix it, start again ([Playing](Playing)). |
 
@@ -70,7 +70,7 @@ When a game stops the way a row below says, the notice "The game stopped unexpec
 
 ## Opening an issue
 
-Open an [issue](https://git.eden-emu.dev/moceure/BananaNative/issues/new/choose) with the form. It asks for:
+Open an [issue](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative/issues/new/choose) with the form. It asks for:
 
 - what happened, and what you did just before;
 - the phone, its chip and RAM, and the Android version;

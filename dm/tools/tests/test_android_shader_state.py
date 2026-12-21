@@ -164,15 +164,10 @@ class Jvm(unittest.TestCase):
         self.assertEqual(n(0, 0, 0, 1), 'need SHADERS')
 
     def test_auto_delta(self):
-        """A delta update starts by itself when nothing plays meanwhile (required anyway), or when it is small (a quarter of the set at most); otherwise it is an offer"""
-        a = lambda d, t, p: self.java('autodelta', d, t, p)
-        self.assertEqual(a(-1, 22852, 0), 'autodelta false', 'no manifest row: never by itself')
-        self.assertEqual(a(-1, 22852, 1), 'autodelta false')
-        self.assertEqual(a(22396, 22852, 0), 'autodelta true', 'nothing plays: as before')
-        self.assertEqual(a(22396, 22852, 1), 'autodelta false', 'plays meanwhile, nearly the whole set: an offer')
-        self.assertEqual(a(2322, 22852, 1), 'autodelta true', 'the 2026-11-03 translator change: small')
-        self.assertEqual(a(5713, 22852, 1), 'autodelta true'); self.assertEqual(a(5714, 22852, 1), 'autodelta false')
-        self.assertEqual(a(0, 22852, 1), 'autodelta true')
+        """Known deltas may run automatically only when no older library plays."""
+        for delta in (-1, 0, 1, 2322, 22396):
+            self.assertEqual(self.java('autodelta', delta, 1), 'autodelta false')
+            self.assertEqual(self.java('autodelta', delta, 0), 'autodelta ' + str(delta >= 0).lower())
 
     def test_skip_shaders(self):
         """Finish without shaders: when the game plays without the set and the job makes something the pack lacks"""

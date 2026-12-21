@@ -29,8 +29,19 @@ int dm_rt_pool_top(unsigned *w, unsigned *h);        // loader.c: the max_render
 #define DM_RENDER_QUALITY DM_GAME_RENDER_QUALITY
 #define DM_RENDER_DEFAULT_OUT DM_GAME_RENDER_DEFAULT_OUT
 #endif
+#ifdef DM_GAME_CATALOG
+static const rcfg_row_t k_rcfg_all[][DM_WIDTH_RENDER_CFG] = DM_RENDER_CFG_ROWS;
+#define k_rcfg (k_rcfg_all[DM_INDEX_RENDER_CFG])
+#else
 static const rcfg_row_t k_rcfg[] = DM_RENDER_CFG_ROWS;
-static const int k_rq[4] = DM_RENDER_QUALITY;   // Quality: performance mode, smallest level; Performance: the same
+#endif
+
+#ifdef DM_GAME_CATALOG
+static const int k_rq_all[][DM_WIDTH_RENDER_QUALITY] = DM_RENDER_QUALITY;
+#define k_rq (k_rq_all[DM_INDEX_RENDER_QUALITY])
+#else
+static const int k_rq[4] = DM_RENDER_QUALITY;
+#endif
 
 typedef struct { unsigned ow, oh; int pct, quality; } rset_t;   // a setting: output, render scale, quality (1) or performance (0)
 typedef struct { unsigned rw, rh; int clamped, max_res, perf; } rout_t;   // what it gives

@@ -21,4 +21,4 @@ Words the app and this wiki use, in plain terms.
 | **Side panel** | The panel you open while playing to change settings without leaving the game ([Side panel in game](Side-Panel-In-Game)). |
 | **Readiness check** | **Settings** > **Readiness check**: the app tests whether your phone can run your games. |
 | **Supported / Experimental** | How well a game runs. Supported: played through real sessions on the author's phones. Experimental: it starts but is little tested. See [Games](Games). |
-| **Issue** | A report on the project's [issue tracker](https://git.eden-emu.dev/moceure/BananaNative/issues). Reports with a log are the most useful. |
+| **Issue** | A report on the project's [issue tracker](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative/issues). Reports with a log are the most useful. |

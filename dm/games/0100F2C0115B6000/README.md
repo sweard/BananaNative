@@ -85,6 +85,8 @@ Game-specific findings. The general host changes they led to are listed under [F
 
 ## Found on this game
 
+- [Long save commits on Android shared storage](../../../docs/reference/services.md#long-save-commits-on-android-shared-storage) (upstream album report, local timing open).
+
 - **Resolved on Android: black pond water on Turnip** (found and checked in Peanuts Native, not run here): on 1.4.3 the Great Sky Island pond regained its blue-green water and reflections with [precise fragment depth for lighting](../../../docs/reference/rendering.md#precision-of-fragment-depth-used-by-an-equal-depth-lighting-pass). The live trace showed the water material drawing and the half-resolution classifiers `5218c5e5e3c80255` and `b117e55c979c3620` writing a D16 target before the equal-depth passes.
 - [Main's copies of a shader taken last, unchecked](../../../docs/reference/packing.md#mains-copies-of-a-shader-taken-last-unchecked): the map's `main` rows refreshed for the first-copy selection, 2026-11-17 (upstream nxnative e99583c9); every registered key, stage and package kept.
 - [Benchmark captures perturb the measured frame pacing](../../../docs/reference/frame-rate.md#benchmark-captures-perturb-the-measured-frame-pacing).
@@ -136,3 +138,7 @@ General host changes first needed here; each applies to every game:
 - Ground textures drawn as a checkerboard of blocks at different levels of detail that fill in over a few seconds (iPad Pro M5, GitHub issue #471, second part); the only red line is `texture type mismatch: shader 9808aabbd3219e97_b (stage 1) declares slot 1 as Metal type 2, texture ID … is type 7`. Not investigated.
 - Texture layout: NVN's automatic block height now truncates for every game (`pick_tile(ah * 3 / 16)`). That changes layouts at 6–10, 17–21, 38–42 and 81–85 block rows, which matters for this game's flushed textures. Not re-checked here.
 - `game.tsv` still describes the game as "In bring-up", and some memory values as "Breath of the Wild's", not measured for this game.
+
+### Targeted shader sources for v720896
+
+The [source list](shader_files.tsv) covers 1596 RomFS files for v720896, including 586 paths missing from first appearances in the shader map. The paths come from the [Peanuts Native split](https://github.com/igawa6/peanuts-native/commit/8399b130cdb2c0fbfdba51dbe432c38c99867fe9). Banana keeps its own shader tables and falls back to a full scan on a mismatch. Preparation time on a phone remains unmeasured here.

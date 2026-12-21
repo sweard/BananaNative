@@ -553,6 +553,8 @@ final class GameSettings {
         // with Turnip in 1-2 of 5 starts: open), each one can be turned on alone
         advanced.add(new Ui.Setting(a, "🧩", Tx.s(R.string.game_instanced_draws), null).toggle(a, Prefs.instancedDraws(a, id), (b, on) -> Prefs.instancedDraws(a, id, on))
                 .says(Tx.s(R.string.game_repeated_meshes_drawn_as_one), Tx.s(R.string.game_one_draw_per_mesh)));
+        advanced.add(new Ui.Setting(a, "🔍", Tx.s(R.string.game_gpu_report), null).toggle(a, Prefs.gpuReport(a, id), (b, on) -> Prefs.gpuReport(a, id, on))
+                .says(Tx.s(R.string.game_gpu_report_on), Tx.s(R.string.game_off)));
         advanced.add(new Ui.Setting(a, "🧱", Tx.s(R.string.game_classic_render_passes), null).toggle(a, Prefs.classicPasses(a, id), (b, on) -> Prefs.classicPasses(a, id, on))
                 .says(Tx.s(R.string.game_less_cpu_a_pass_on), Tx.s(R.string.game_dynamic_rendering)));
         advanced.add(new Ui.Setting(a, "⚡", Tx.s(R.string.game_fast_fp16_shader_math), null).toggle(a, Prefs.fp16(a, id), (b, on) -> Prefs.fp16(a, id, on))
@@ -830,6 +832,14 @@ final class GameSettings {
     }
 
     static String windowChoiceLabel(Profile p, String choice) {
+        if (p != null && p.displayTiers()) {
+            switch (p.windowChoice(choice)) {
+                case "1280x720": return Tx.s(R.string.game_performance) + " (720p)";
+                case "1920x1080": return Tx.s(R.string.game_clarity_balanced) + " (1080p)";
+                case "2560x1440": return Tx.s(R.string.game_lsfg_quality) + " (1440p)";
+                default: return Tx.s(R.string.game_automatic) + " (2160p)";
+            }
+        }
         // by the 3D scene for a game that names it (Profile.sceneWindows, sceneName)
         String name = p != null && p.sceneWindows() != null ? p.sceneName(p.sceneChoice(choice), false) : Prefs.windowName(choice, false);
         return p == null ? name : p.windowLabel(choice, name);

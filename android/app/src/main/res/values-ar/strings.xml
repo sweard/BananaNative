@@ -64,6 +64,7 @@
     <string name="common_open_settings">فتح الإعدادات</string>
     <string name="common_open_the_in_game_panel">افتح لوحة اللعبة باستخدام ذراع التحكم</string>
     <string name="common_play">تشغيل</string>
+    <string name="game_build_while_playing">البناء أثناء اللعب</string>
     <string name="common_prepare">تجهيز</string>
     <string name="common_prepare_again">إعادة التجهيز</string>
     <string name="common_prepare_shaders">تجهيز المُظلِّلات</string>
@@ -254,6 +255,8 @@
     <string name="game_background_pipelines">خطوط المعالجة في الخلفية</string>
     <string name="game_busy_threads_off_the_small">إبعاد الخيوط المشغولة عن الأنوية الصغيرة</string>
     <string name="game_centre">المنتصف</string>
+    <string name="game_gpu_report">تشخيص الرسومات</string>
+    <string name="game_gpu_report_on">قد يؤدي التسجيل الإضافي إلى إبطاء اللعبة</string>
     <string name="game_classic_render_passes">تمريرات العرض الكلاسيكية</string>
     <string name="game_clear">مسح</string>
     <string name="game_controller_panel">لوحة ذراع التحكم</string>
@@ -537,6 +540,7 @@
     <string name="prepare_cannot_prepare_this_dump">تعذّر تجهيز هذا التفريغ</string>
     <string name="prepare_preparing_is_not_finished">لم ينتهِ التجهيز</string>
     <string name="prepare_update_the_pack">تحديث الحزمة؟</string>
+    <string name="prepare_wait_memory">في انتظار توفر ذاكرة كافية. سيستمر التحضير تلقائيًا.</string>
     <string name="prepare_build_all_shaders_now">بناء كل المُظلِّلات الآن؟</string>
     <string name="prepare_prepare_shaders">تجهيز المُظلِّلات؟</string>
     <string name="prepare_this_pack_was_made_by">أنشأ هذه الحزمة المحرك المحاكى: وهي عنصر نائب، لذلك لا تبدأ اللعبة. «تشغيل» متاح لأن الحزمة ومكتبتها مكتملتان.</string>
@@ -993,6 +997,8 @@
     <string name="ready_this_phone">هذا الهاتف</string>
     <string name="ready_gpu_driver_picked">تعريف GPU المختار</string>
     <string name="ready_gpu_and_driver">GPU والتعريف</string>
+    <string name="prepare_foreign_pack">هذه الحزمة تخص تطبيقًا آخر.</string>
+    <string name="prepare_invalid_pack_path">مسار الحزمة غير صالح.</string>
     <string name="prepare_step_checking_the_dump">فحص التفريغ</string>
     <string name="prepare_step_rewriting_the_game_s_code">إعادة كتابة رمز اللعبة</string>
     <string name="prepare_step_finding_the_shaders">العثور على المُظلِّلات</string>
@@ -1352,7 +1358,7 @@
     <string name="settings_the_release_sources">مصادر الإصدار</string>
     <string name="settings_is_not_a_release_version">) ليس رقم إصدار رسميًا: لا شيء للمقارنة.</string>
     <string name="settings_this_build_s_version">رقم إصدار هذا البناء (</string>
-    <string name="settings_only_the_release_app_dev">تطبيق الإصدار فقط (dev.bananative.android) يتحقق من التحديثات. أما تطبيق الاختبار فيتحقق عندما يحدد update.txt في مجلد ملفاته repo= أو url=.</string>
+    <string name="settings_only_the_release_app_dev">تطبيق الإصدار فقط (dev.bananative.app) يتحقق من التحديثات. أما تطبيق الاختبار فيتحقق عندما يحدد update.txt في مجلد ملفاته repo= أو url=.</string>
     <string name="settings_no_release_source">لا يوجد مصدر إصدار</string>
     <string name="settings_did_not_answer_in_time">" لم يردّ في الوقت المناسب)"</string>
     <string name="settings_s_answer_is_too_large">: الرد كبير جدًا</string>
@@ -1612,6 +1618,7 @@
     <string name="vela_latency_instant">Instant (أقل تأخير)</string>
     <string name="vela_latency_smooth">Max Smooth (أعلى سلاسة)</string>
     <string name="vela_latency_follow">استخدام الإعداد العام · %1$s</string>
+    <string name="vela_no_fg">لا توليد إطارات عبر NPU</string>
     <string name="vela_fg2">MLFI FG2</string>
     <string name="vela_fg">Vela NPU 2× (%1$s)</string>
     <string name="vela_fg_experimental">Vela NPU 2× (%1$s, تجريبي)</string>

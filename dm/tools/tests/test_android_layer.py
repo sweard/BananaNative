@@ -53,7 +53,13 @@ class Wiring(unittest.TestCase):
         ga, svc = (main / 'GameActivity.java').read_text(encoding='utf-8'), (J / 'ondevice/java/dev/nxnative/android/LayerService.java').read_text(encoding='utf-8')
         self.assertIn('"DM_VK_LAYER=0"', ga)   # Shaders while playing off
         self.assertIn('if (!runLayer) return;', ga)   # no watcher then: the switch as the host got it at the start (the in-game panel's switch is for the next start)
-        self.assertIn('runLayer ? LayerGuard.dropCovered(layerRoot, hostLib, progId) : 0', ga); self.assertIn('ShaderLibs.hostLibrary(', ga)
+        worker = ga[ga.index('layerWork.execute('):ga.index('private static final class LaunchLayer')]
+        self.assertLess(worker.index('new LaunchLayer('), worker.index('ui.post('))
+        self.assertLess(worker.index('isDestroyed()'), worker.index('launchPrepared('))
+        prep = ga[ga.index('private static final class LaunchLayer'):ga.index('private void launchPrepared')]
+        self.assertIn('enabled ? LayerGuard.dropCovered(directory, library, progId) : 0', prep)
+        self.assertIn('ShaderLibs.hostLibrary(', prep)
+        self.assertIn('LayerDir.tidy(', prep)
         sp = (main / 'SidePanel.java').read_text(encoding='utf-8')
         self.assertIn('Advanced › Shaders while playing', sp); self.assertNotIn('CheckBox', sp[sp.index('private void shaderRows'):sp.index('private void general')]); self.assertIn('layerShown()', sp)
         self.assertIn('new LayerWatch(this, titleId(), root,', ga)   # the layer folder itself (LayerWatch no longer adds shader_layer to it)
@@ -64,7 +70,19 @@ class Wiring(unittest.TestCase):
             self.assertNotRegex(t, r'(shadersOnDemand|layerCovers|libraryBlock|shaderUpdateOptional)\([^;]*Prefs\.gameEnv\(', f)
         gs = (main / 'GameSettings.java').read_text(encoding='utf-8')
         self.assertIn('"Shaders while playing"', gs); self.assertIn('"Import a library"', gs); self.assertIn('R.plurals.game_n_built_while_you_play', gs); self.assertIn('Prefs.layerBuild(a, g.titleId, !on)', gs)   # the one small row and its dialog
-        self.assertIn('Prefs.layerExplained', (main / 'MainActivity.java').read_text(encoding='utf-8'))
+        launch = (main / 'MainActivity.java').read_text(encoding='utf-8')
+        prompt = launch[launch.index('boolean onDemand = lp != null'):launch.index('choice.show();', launch.index('String revision = manifest.'))]
+        self.assertIn('if (onDemand || older != null || legacy)', prompt)
+        self.assertIn('(onDemand || build) && !Prefs.layerExplained', prompt)
+        self.assertIn('Pack.shaderLayerFills(packDir, g.titleId, env)', prompt)
+        self.assertIn('whilePlaying ? R.string.game_build_while_playing : R.string.common_play', prompt)
+        self.assertIn('manifest.lastModified()', prompt)
+        self.assertIn('BuildConfig.NX_DMSH_VK_CHAIN', prompt)
+        self.assertIn('Prefs.layerExplained(this, g.titleId, revision)', prompt)
+        self.assertIn('dump && !ShaderLibs.noShaderStep(g.titleId)', prompt)
+        self.assertIn('"Prepare shaders", (d, w) -> prepareShaders(g)', prompt)
+        self.assertEqual(prompt.count('Prefs.markLayerExplained'), 1)
+        self.assertRegex(prompt, r'OnClickListener play = .*?\{\s*Prefs.markLayerExplained\(this, g.titleId, revision\);\s*start\(g\);')
         lw = (main / 'LayerWatch.java').read_text(encoding='utf-8')
         self.assertIn('RETRY_MS = 5000', lw); self.assertIn('MAX_EMPTY_RUNS = 5', lw)
         adv = [l.split('\t') for l in (REPO / 'docs/advanced_settings.tsv').read_text(encoding='utf-8').splitlines() if l.startswith('DM_VK_LAYER\t')]

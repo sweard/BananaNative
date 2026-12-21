@@ -64,6 +64,7 @@
     <string name="common_open_settings">Ayarları aç</string>
     <string name="common_open_the_in_game_panel">Oyun içi paneli kumandayla aç</string>
     <string name="common_play">Oyna</string>
+    <string name="game_build_while_playing">Oynarken derle</string>
     <string name="common_prepare">Hazırla</string>
     <string name="common_prepare_again">Yeniden hazırla</string>
     <string name="common_prepare_shaders">Gölgelendiricileri hazırla</string>
@@ -250,6 +251,8 @@
     <string name="game_background_pipelines">Arka plan işlem hatları</string>
     <string name="game_busy_threads_off_the_small">Yoğun iş parçacıkları küçük çekirdeklerden uzak</string>
     <string name="game_centre">Orta</string>
+    <string name="game_gpu_report">GPU tanılama</string>
+    <string name="game_gpu_report_on">Ek günlükler oyunu yavaşlatabilir</string>
     <string name="game_classic_render_passes">Klasik çizim geçişleri</string>
     <string name="game_clear">Temizle</string>
     <string name="game_controller_panel">Kumanda paneli</string>
@@ -533,6 +536,7 @@
     <string name="prepare_cannot_prepare_this_dump">Bu döküm hazırlanamıyor</string>
     <string name="prepare_preparing_is_not_finished">Hazırlama bitmedi</string>
     <string name="prepare_update_the_pack">Paket güncellensin mi?</string>
+    <string name="prepare_wait_memory">Belleğin boşalması bekleniyor. Hazırlık otomatik olarak devam edecek.</string>
     <string name="prepare_build_all_shaders_now">Tüm gölgelendiriciler şimdi oluşturulsun mu?</string>
     <string name="prepare_prepare_shaders">Gölgelendiriciler hazırlansın mı?</string>
     <string name="prepare_this_pack_was_made_by">Bu paket simüle edilmiş motorla yapıldı: yer tutucudur, bu yüzden oyun başlatılmaz. Paket ve kitaplığı tam olduğu için Oyna etkindir.</string>
@@ -973,6 +977,8 @@
     <string name="ready_this_phone">Bu telefon</string>
     <string name="ready_gpu_driver_picked">Seçilen GPU sürücüsü</string>
     <string name="ready_gpu_and_driver">GPU ve sürücü</string>
+    <string name="prepare_foreign_pack">Bu paket başka bir uygulamaya ait.</string>
+    <string name="prepare_invalid_pack_path">Paket yolu geçersiz.</string>
     <string name="prepare_step_checking_the_dump">Döküm denetleniyor</string>
     <string name="prepare_step_rewriting_the_game_s_code">Oyunun kodu yeniden yazılıyor</string>
     <string name="prepare_step_finding_the_shaders">Gölgelendiriciler bulunuyor</string>
@@ -1320,7 +1326,7 @@
     <string name="settings_the_release_sources">sürüm kaynakları</string>
     <string name="settings_is_not_a_release_version">) bir sürüm numarası değil: karşılaştırılacak bir şey yok.</string>
     <string name="settings_this_build_s_version">Bu sürümün sürüm numarası (</string>
-    <string name="settings_only_the_release_app_dev">Yalnızca sürüm uygulaması (dev.bananative.android) güncellemeleri denetler. Bir test uygulaması, dosyalar klasöründeki update.txt repo= veya url= belirttiğinde denetler.</string>
+    <string name="settings_only_the_release_app_dev">Yalnızca sürüm uygulaması (dev.bananative.app) güncellemeleri denetler. Bir test uygulaması, dosyalar klasöründeki update.txt repo= veya url= belirttiğinde denetler.</string>
     <string name="settings_no_release_source">sürüm kaynağı yok</string>
     <string name="settings_did_not_answer_in_time">" zamanında yanıt vermedi)"</string>
     <string name="settings_s_answer_is_too_large">\'in yanıtı çok büyük</string>
@@ -1568,6 +1574,7 @@
     <string name="vela_latency_instant">Instant (en düşük gecikme)</string>
     <string name="vela_latency_smooth">Max Smooth (en akıcı)</string>
     <string name="vela_latency_follow">Genel ayarı kullan · %1$s</string>
+    <string name="vela_no_fg">NPU FG yok</string>
     <string name="vela_fg2">MLFI FG2</string>
     <string name="vela_fg">Vela NPU 2× (%1$s)</string>
     <string name="vela_fg_experimental">Vela NPU 2× (%1$s, deneysel)</string>

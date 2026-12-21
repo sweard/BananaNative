@@ -46,9 +46,6 @@ The NPU preview includes experimental support for **version 3.0.1** of the main 
 
 # Banana Native
 
-> [!IMPORTANT]
-> **Updates are moving to a new lead maintainer.** Banana Native is now led by **Wick3dPhant0m** ([MAINTAINERS.md](../MAINTAINERS.md)). The next release is built and signed by the new maintainer from now on; it installs once as a new app and receives updates from there, so [back up your saves first](../wiki/Updates.md#project-hand-over). Previous versions keep working.
-
 Banana Native runs Switch and Switch 2 games from your own dumps on Android phones. Like Wine, it emulates no hardware: the
 game's own ARM64 code runs on the phone's CPU, Banana Native supplies the system services it calls and translates its
 graphics to Vulkan. It is an Android port of [nxnative](https://github.com/seedds/nxnative) by seedds.
@@ -60,39 +57,149 @@ graphics to Vulkan. It is an Android port of [nxnative](https://github.com/seedd
 
 ## Games
 
-The default APK also includes experimental profiles for the 87 Switch titles from Peanuts Native 0.1.9. See the [game profiles and build versions](../dm/games/README.md#games). These profiles still need testing on Banana Native.
+The APK includes **21 Switch 2 games** and **96 Switch games**. Select a title for its test results and known issues.
+Supported games have reached gameplay. [Experimental games](../docs/guides/experimental-games.md) may stop at startup or have graphics or performance problems.
+A version starting with `v` is a package revision. The app checks your dump against the listed builds.
 
-| Game | Version | Status | Notes |
-|---|---|---|---|
-| Donkey Kong Bananza (`040074A01BF12000`) | update 458752 | Supported | 30 fps |
-| Fire Emblem Fortune's Weave (`04007EF01F8AE000`) | update 131072 | Supported | 30 fps; native 4:3 option; on Adreno 740 pick Turnip |
-| Mario Kart World (`0400C3F00006E000`) | 1.8.0 | Supported | a phone cooler is recommended |
-| Pokémon Pokopia (`0400A3A01EE4C000`) | update 655360 (Ver. 2.0.1) | Supported | about 60 fps |
-| The Legend of Zelda: Ocarina of Time (`0400486024DEC000`) | 2.0 | Experimental | plays on the system driver and Turnip, full foliage; about 30 fps in Kokiri Forest, 50 indoors |
-| Star Fox (`0400E88025B1A000`) | update 131072 | Supported | played from start to finish by a player, who reported no problems; frame rate and memory not measured |
-| Mario Tennis Fever (`0400D4201C6EA000`) | update 327680 (1.1.1) | Experimental | plays at 60 fps on Turnip on the tested phone; Qualcomm's own driver stalls and shows dark patches on the player intros; a long first Prepare (35,045 shaders) |
-| Fast Fusion (`040041E0212AE000`) | update 262144 | Experimental | in bring-up: title, menus and races at about 60 fps on the system driver and Turnip on the tested phone; the game's own GRAPHICS modes have no effect yet |
-| Hyrule Warriors: Age of Imprisonment (`04003F40232DE000`) | update 196608 | Supported | 35-56 fps in field and battles (median 46 fps) on Turnip on the tested 16 GB handheld; the system driver is not tested yet |
-| Super Mario Bros. Wonder - Nintendo Switch 2 Edition (`040015100B514001`) | update 327680 (1.2.1), program 1 | Experimental | reached a first course at 30 fps on Turnip on one phone; the system driver is not tested; needs a dump with the edition's own program |
-| Splatoon Raiders (`0400380020056000`) | update 65536 | Experimental | boots and runs, but not playable yet (very low frame rate) |
-| Orbitals (`040032B023CA4000`) | update 327680 (1.1.2.0) | Experimental | two players in split screen (Play Local waits for a second controller); about 20 fps in split-screen play on Turnip on the tested 16 GB handheld, more with its game options; Turnip is recommended over Qualcomm's drivers before 512.800 |
-| Nintendo Switch 2 Welcome Tour (`040057C02159A000`) | update 262144 | Experimental | reached the tour on Turnip with RAM saver. See the [game note](../dm/games/040057C02159A000/README.md) for memory and mouse-control limits |
-| Kirby Air Riders (`040077201BE50000`) | update 458752 | Experimental | the opening race rendered slowly on the tested phone. See the [game note](../dm/games/040077201BE50000/README.md) |
-| Yoshi and the Mysterious Book (`0400245021D2C000`) | update 131072 | Experimental | Turnip reached the first habitat on the tested AYN Thor. The Qualcomm system driver crashed at the title or after the opening. See the [game note](../dm/games/0400245021D2C000/README.md) |
+### Switch 2
 
-The app tells you if your dump is another version. Splatoon Raiders is not playable yet: it boots and runs at a very low
-frame rate, and ships so that people can test it and help. Ocarina of Time: only version 2.0 is
-tested; the first starts are slow (minutes of loading, then low fps and black frames) until the GPU driver's pipeline cache fills.
-Games with a recommendation for your phone show it at the top of their ⋯ page: one tap applies it. Game language follows the
-phone (Polish and Thai too, where the game has them) or can be set per game. [Experimental games](../docs/guides/experimental-games.md) has their known problems and how to help.
+| Game | Versions | Status | Notes |
+| --- | --- | --- | --- |
+| [Donkey Kong Bananza](../dm/games/040074A01BF12000/README.md) | v458752 | Supported | 30 fps |
+| [Fire Emblem Fortune's Weave](../dm/games/04007EF01F8AE000/README.md) | 1.1.0 | Supported | Use Turnip on Adreno 740. Native 4:3 available. |
+| [Hyrule Warriors: Age of Imprisonment](../dm/games/04003F40232DE000/README.md) | 1.0.3 | Supported | 35-56 fps in field and battle tests on Turnip. |
+| [Mario Kart World](../dm/games/0400C3F00006E000/README.md) | 1.8.0, 1.9.0 | Supported | Use RAM Saver on 12 GB devices. A cooler is recommended. |
+| [Pokémon Pokopia](../dm/games/0400A3A01EE4C000/README.md) | 2.0.1, 3.0.0 | Supported | About 60 fps on the tested device. |
+| [Star Fox](../dm/games/0400E88025B1A000/README.md) | 1.2.0 | Supported | Turnip recommended. |
+| [Xenoblade Chronicles X: Definitive Edition - Nintendo Switch 2 Edition](../dm/games/0400453019AA8001/README.md) | 2.0.0 | Supported | Opening at 60 fps in handheld mode. Turnip recommended. |
+| [ELDEN RING Tarnished Edition](../dm/games/0400F5802371E000/README.md) | 1.0.1 | Experimental |  |
+| [Fast Fusion](../dm/games/040041E0212AE000/README.md) | v262144 | Experimental | Menus and races on both system and Turnip drivers. |
+| [Kirby Air Riders](../dm/games/040077201BE50000/README.md) | 1.3.3 | Experimental |  |
+| [Kirby and the Forgotten Land - Nintendo Switch 2 Edition](../dm/games/04004D300C5AE001/README.md) | 1.1.0 | Experimental | Includes Star-Crossed World. Select the Switch 2 Edition in game settings. |
+| [Mario Tennis Fever](../dm/games/0400D4201C6EA000/README.md) | 1.1.1 | Experimental | 60 fps on Turnip. Some Qualcomm drivers stall. |
+| [Nintendo Switch 2 Welcome Tour](../dm/games/040057C02159A000/README.md) | v262144 | Experimental |  |
+| [Orbitals](../dm/games/040032B023CA4000/README.md) | 1.1.2.0 | Experimental | Play Local needs two controllers. |
+| [Splatoon Raiders](../dm/games/0400380020056000/README.md) | v65536 | Experimental | Boots, but frame rates are too low for play. |
+| [Super Mario Bros. Wonder - Nintendo Switch 2 Edition](../dm/games/040015100B514001/README.md) | 1.2.1 | Experimental | First course reached at 30 fps. |
+| [Super Mario Odyssey - Nintendo Switch 2 Edition](../dm/games/0400000000010000/README.md) | 1.4.1 | Experimental |  |
+| [The Duskbloods Network Test](../dm/games/0400D1D02399A000/README.md) | 0.900.0 | Experimental |  |
+| [The Legend of Zelda: Ocarina of Time](../dm/games/0400486024DEC000/README.md) | 1.1.1 | Experimental | First launches can take several minutes while the pipeline cache fills. |
+| [The Legend of Zelda: Tears of the Kingdom - Nintendo Switch 2 Edition](../dm/games/0400F2C0115B6001/README.md) | 1.4.3 | Experimental |  |
+| [Yoshi and the Mysterious Book](../dm/games/0400245021D2C000/README.md) | 1.0.2 | Experimental |  |
+
+<details>
+<summary><strong>Switch games (96)</strong> - expand the list</summary>
+
+| Game | Versions | Status |
+| --- | --- | --- |
+| [DRAGON BALL FighterZ](../dm/games/0100A250097F0000/README.md) | 1.33 | Supported |
+| [13 Sentinels: Aegis Rim](../dm/games/01003FC01670C000/README.md) | 1.10 | Experimental |
+| [Advance Wars 1+2: Re-Boot Camp](../dm/games/0100300012F2A000/README.md) | 1.0.0 | Experimental |
+| [Animal Crossing: New Horizons](../dm/games/01006F8002326000/README.md) | 3.0.3 | Experimental |
+| [ASTRAL CHAIN](../dm/games/01007300020FA000/README.md) | 1.0.1 | Experimental |
+| [Batman: Arkham Knight](../dm/games/0100ACD0163D0000/README.md) | 1.0.5 | Experimental |
+| [Battle Brothers](../dm/games/0100C5000F294000/README.md) | 1.14.0 | Experimental |
+| [Captain Toad: Treasure Tracker](../dm/games/01009BF0072D4000/README.md) | 1.4.2 | Experimental |
+| [CAPTAIN TSUBASA 2: WORLD FIGHTERS](../dm/games/01009720213B0000/README.md) | 1.0.6 | Experimental |
+| [Castlevania: Belmont's Curse](../dm/games/0100BA4026E94000/README.md) | 1.1.0 | Experimental |
+| [Chained Echoes](../dm/games/0100C510166F0000/README.md) | v1310720 | Experimental |
+| [Crash Team Racing Nitro-Fueled](../dm/games/0100F9F00C696000/README.md) | 1.0.15 | Experimental |
+| [CRISIS CORE -FINAL FANTASY VII- REUNION](../dm/games/01004BC0166CC000/README.md) | 1.0.0 | Experimental |
+| [DAVE THE DIVER](../dm/games/010097F018538000/README.md) | 1.0.6.1267 | Experimental |
+| [Demon Slayer -Kimetsu no Yaiba- The Hinokami Chronicles 2](../dm/games/0100AD80208A8000/README.md) | 1.80 | Experimental |
+| [Diablo III: Eternal Collection](../dm/games/01001B300B9BE000/README.md) | 2.7.7.92380 | Experimental |
+| [Digimon Story Time Stranger](../dm/games/010062E01FE0C000/README.md) | 1.2.2 | Experimental |
+| [Double Dragon Revive](../dm/games/01006AE02236C000/README.md) | 1.0.0, v65536 | Experimental |
+| [DRAGON BALL Z: KAKAROT + A NEW POWER AWAKENS SET](../dm/games/010051C0134F8000/README.md) | 1.70 | Experimental |
+| [DRAGON BALL: Sparking! ZERO](../dm/games/010035F022078000/README.md) | 2.0.76, 1.0.0 | Experimental |
+| [DRAGON QUEST III HD-2D Remake](../dm/games/01003E601E324000/README.md) | 1.1.2 | Experimental |
+| [DRAGON QUEST VII Reimagined](../dm/games/0100A9D01C446000/README.md) | 1.2.0, 1.0.0, 1.1.0 | Experimental |
+| [EA SPORTS FC 27](../dm/games/0100C49025D3E000/README.md) | v393216, v458752, v524288 | Experimental |
+| [FANTASIAN Neo Dimension](../dm/games/01001BB01E8E2000/README.md) | 1.0.0, 1.0.2 | Experimental |
+| [FANTASY LIFE i: The Girl Who Steals Time](../dm/games/0100755017EE0000/README.md) | 1.5.0, 2.2.0 | Experimental |
+| [FINAL FANTASY (Pixel Remaster)](../dm/games/01000EA014150000/README.md) | 1.2.0 | Experimental |
+| [FINAL FANTASY RESONANCE](../dm/games/0100606026F12000/README.md) | 1.0.1 | Experimental |
+| [FINAL FANTASY XII THE ZODIAC AGE](../dm/games/0100EB100AB42000/README.md) | 1.1.0 | Experimental |
+| [Fire Emblem Engage](../dm/games/0100A6301214E000/README.md) | 2.0.0 | Experimental |
+| [Fire Emblem: Three Houses](../dm/games/010055D009F78000/README.md) | 1.2.0 | Experimental |
+| [Hogwarts Legacy](../dm/games/0100F7E00C70E000/README.md) | 1.0.5 | Experimental |
+| [Hyrule Warriors: Age of Calamity](../dm/games/01002B00111A2000/README.md) | 1.3.0 | Experimental |
+| [Kirby and the Forgotten Land](../dm/games/01004D300C5AE000/README.md) | 1.1.0 | Experimental |
+| [Kirby Star Allies](../dm/games/01007E3006DDA000/README.md) | v393216 | Experimental |
+| [Kirby's Return to Dream Land Deluxe](../dm/games/01006B601380E000/README.md) | 1.0.0 | Experimental |
+| [LEGO 2K Drive](../dm/games/0100739018020000/README.md) | 1.17 | Experimental |
+| [LEGO CITY UNDERCOVER](../dm/games/010085500130A000/README.md) | 1.0.3 | Experimental |
+| [LEGO MARVEL Super Heroes](../dm/games/01006F600FFC8000/README.md) | 1.0.1 | Experimental |
+| [Luigi's Mansion 3](../dm/games/0100DCA0064A6000/README.md) | 1.4.0 | Experimental |
+| [Mario Golf: Super Rush](../dm/games/0100C9C00E25C000/README.md) | 4.0.0 | Experimental |
+| [Mario Kart 8 Deluxe](../dm/games/0100152000022000/README.md) | 4.0.0, 4.0.1 | Experimental |
+| [Metroid Dread](../dm/games/010093801237C000/README.md) | 2.1.0 | Experimental |
+| [Metroid Prime 4: Beyond](../dm/games/010019A01E2F2000/README.md) | 1.1.0 | Experimental |
+| [Minecraft Dungeons II](../dm/games/0100A7C01B792000/README.md) | 1.1.3.0 | Experimental |
+| [Monster Sanctuary](../dm/games/0100A0F00DA68000/README.md) | 2.1.0 | Experimental |
+| [My Time at Sandrock](../dm/games/0100B63016916000/README.md) | 1.4.2.0 | Experimental |
+| [New Pokémon Snap](../dm/games/0100F4300BF2C000/README.md) | v0 | Experimental |
+| [NieR:Automata The End of YoRHa Edition](../dm/games/0100B8E016F76000/README.md) | 1.0.3 | Experimental |
+| [OCTOPATH TRAVELER](../dm/games/010057D006492000/README.md) | 1.0.5 | Experimental |
+| [OCTOPATH TRAVELER 0](../dm/games/01005270232F2000/README.md) | 1.0.5 | Experimental |
+| [One Piece Pirate Warriors 4](../dm/games/01008FE00E2F6000/README.md) | 1.0.0, 1.8.7 | Experimental |
+| [Persona 5 Royal](../dm/games/01005CA01580E000/README.md) | 1.0.2 | Experimental |
+| [Pokémon Brilliant Diamond](../dm/games/0100000011D90000/README.md) | 1.3.0 | Experimental |
+| [Pokémon Legends: Arceus](../dm/games/01001F5010DFA000/README.md) | 1.1.1 | Experimental |
+| [Pokémon Legends: Z-A](../dm/games/0100F43008C44000/README.md) | 2.0.2 | Experimental |
+| [Pokémon Mystery Dungeon: Rescue Team DX](../dm/games/01003D200BAA2000/README.md) | 1.0.0 | Experimental |
+| [Pokémon Scarlet](../dm/games/0100A3D008C5C000/README.md) | 1.0.0, 4.0.0 | Experimental |
+| [Pokémon Shield](../dm/games/01008DB008C2C000/README.md) | 1.3.2 | Experimental |
+| [Pokémon Shining Pearl](../dm/games/010018E011D92000/README.md) | 1.3.0 | Experimental |
+| [Pokémon Sword](../dm/games/0100ABF008968000/README.md) | 1.3.2 | Experimental |
+| [Pokémon Violet](../dm/games/01008F6008C5E000/README.md) | 1.0.0, 4.0.0 | Experimental |
+| [Pokémon: Let's Go, Eevee!](../dm/games/0100187003A36000/README.md) | 1.0.2 | Experimental |
+| [Pokémon: Let's Go, Pikachu!](../dm/games/010003F003A34000/README.md) | 1.0.2 | Experimental |
+| [Prince of Persia: The Lost Crown](../dm/games/0100210019428000/README.md) | 1.4.2 | Experimental |
+| [Princess Peach: Showtime!](../dm/games/01007A3009184000/README.md) | 1.0.0 | Experimental |
+| [Resident Evil 4](../dm/games/010099A00BC1E000/README.md) | v131072 | Experimental |
+| [Sea of Stars](../dm/games/01008C0016544000/README.md) | 2.0.59001, 1.0.45861, 3.0.60151 | Experimental |
+| [SPY×ANYA Operation Memories](../dm/games/010089B01AB44000/README.md) | 1.0.1 | Experimental |
+| [STAR OCEAN THE SECOND STORY R](../dm/games/010065301A2E0000/README.md) | 1.1.0 | Experimental |
+| [STEINS;GATE RE:BOOT](../dm/games/01008BC024FDE000/README.md) | 1.0.3, 1.0.4 | Experimental |
+| [STORY OF SEASONS: Grand Bazaar](../dm/games/0100DAE01E4C8000/README.md) | 1.5.0 | Experimental |
+| [Stray](../dm/games/010075101EF84000/README.md) | 1.0.0 | Experimental |
+| [Super Mario 3D All-Stars](../dm/games/010049900F546000/README.md) | 1.1.4 | Experimental |
+| [Super Mario 3D World + Bowser's Fury](../dm/games/010028600EBDA000/README.md) | 1.2.2 | Experimental |
+| [Super Mario Bros. Wonder](../dm/games/010015100B514000/README.md) | 1.0.0, 1.0.1, 1.2.1 | Experimental |
+| [Super Mario Galaxy](../dm/games/010099C022B96000/README.md) | 1.2.0, 1.3.1 | Experimental |
+| [Super Mario Galaxy 2](../dm/games/0100FD8022DAA000/README.md) | 1.2.0, 1.4.0 | Experimental |
+| [Super Mario Odyssey](../dm/games/0100000000010000/README.md) | 1.4.1 | Experimental |
+| [Super Mario RPG](../dm/games/0100BC0018138000/README.md) | 1.0.1 | Experimental |
+| [Tetris Effect: Connected](../dm/games/0100DE501433A000/README.md) | 2.0.2.2 | Experimental |
+| [The Hundred Line -Last Defense Academy-](../dm/games/010093C0215B4000/README.md) | 1.2.1 | Experimental |
+| [The Legend of Zelda: Breath of the Wild](../dm/games/01007EF00011E000/README.md) | 1.9.0, 1.6.0 | Experimental |
+| [The Legend of Zelda: Echoes of Wisdom](../dm/games/01008CF01BAAC000/README.md) | 1.1.0 | Experimental |
+| [The Legend of Zelda: Link's Awakening](../dm/games/01006BB00C6F0000/README.md) | 1.1.0 | Experimental |
+| [The Legend of Zelda: Skyward Sword HD](../dm/games/01002DA013484000/README.md) | 1.0.1 | Experimental |
+| [The Legend of Zelda: Tears of the Kingdom](../dm/games/0100F2C0115B6000/README.md) | 1.4.3 | Experimental |
+| [The Witcher 3: Wild Hunt - Complete Edition](../dm/games/01003D100E9C6000/README.md) | v458752 | Experimental |
+| [Tomodachi Life: Living the Dream](../dm/games/010051F0207B2000/README.md) | 1.0.4 | Experimental |
+| [Trails in the Sky 1st Chapter](../dm/games/01002C9022770000/README.md) | 1.0.7, 1.0.8 | Experimental |
+| [Trails in the Sky 2nd Chapter](../dm/games/01007A2027548000/README.md) | 1.0.3 | Experimental |
+| [Unicorn Overlord](../dm/games/010069401ADB8000/README.md) | 1.05 | Experimental |
+| [Viewfinder](../dm/games/0100F9D023176000/README.md) | 1.0.0 | Experimental |
+| [WarioWare: Get It Together!](../dm/games/0100563010E0C000/README.md) | 1.0.0 | Experimental |
+| [Xenoblade Chronicles X: Definitive Edition](../dm/games/0100453019AA8000/README.md) | 1.0.1, 1.0.2 | Experimental |
+| [Yoru, Tomosu](../dm/games/0100C2901153C000/README.md) | v0 | Experimental |
+| [Yoshi's Crafted World](../dm/games/01006000040C2000/README.md) | 1.0.1 | Experimental |
+
+</details>
+
+Open a game’s **⋯** menu to apply recommended settings for your phone when available.
+Games use the phone’s language by default. You can override it for each game.
 
 ## What you need
 
 - An Android 13+ phone with a Snapdragon (Adreno) GPU and at least 12 GB of RAM, 16 GB for Mario Kart World
   (`0400C3F00006E000`). Tested on a Snapdragon 8 Elite Gen 5 with 16 GB, with the phone's own Qualcomm (system) driver
   and Turnip.
-- Your own dump of the game, as a folder (or a `.nup` file of one): `base/`, and `updates/<version>/` and `dlc/` if you
-  have them, each with `exefs/` and `romfs/`. XCI and encrypted (retail) NSP files don't work; a plain NSP that NSP Box wrote is read where it is, as a `.nup` is.
+- Your own dump from your console. Choose a [`.nx` archive](../android/NX.md), a [`.nup` file](../android/NUP.md) or a folder with `base/` and any `updates/<version>/` and `dlc/`, each with `exefs/` and `romfs/`.
 - Recommended: a Windows PC or a Mac, and a phone cooler.
 
 ## Setup
@@ -100,31 +207,31 @@ phone (Polish and Thai too, where the game has them) or can be set per game. [Ex
 Each game is prepared once into a **pack** (its code rewritten for Android, its shaders translated for Vulkan). A
 computer does this much faster than the phone.
 
-First install the APK from [Releases](https://git.eden-emu.dev/moceure/BananaNative/releases) and allow **All files access**. Later versions come through the app's own updater.
+First install the APK from [Releases](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative/releases) and allow **All files access**. Later versions come through the app's own updater.
 
 **PC (Windows) or Mac** ([guide](../docs/guides/pc-mac-packing.md)). Mac: tested. Windows: new and not yet tested on a
-real PC — please report how it goes.
+real PC - please report how it goes.
 
 1. Download this repository and double-click `scripts\bananative.bat` (Windows) or `scripts/bananative.command`
    (Mac). The first time, it installs its tools (about 400 MB) into a folder you pick.
-2. Pick the game (its folder or `.nup` file) and click **Prepare**.
-3. Copy the game folder to the phone, and the pack next to it: `<title ID>-work/android-pack`.
-4. In the app, tap **Add game** and pick the game folder. It finds the pack. (Or use **Import pack…** with the pack
+2. Pick the game (its folder, `.nx` or `.nup` file) and click **Prepare**.
+3. Copy the game file or folder to the phone, and the pack next to it: `<title ID>-work/android-pack`.
+4. In the app, tap **Add game** and pick the game file or folder. It finds the pack. (Or use **Import pack…** with the pack
    folder.)
 
-**Phone only** ([guide](../docs/guides/getting-started.md)): copy the game folder to the phone, tap **Add game**, then
+**Phone only** ([guide](../docs/guides/getting-started.md)): copy the game file or folder to the phone, tap **Add game**, then
 **Prepare**. It runs in the background and can be paused; keep the phone on the charger. The first Prepare takes
-about 20–45 minutes (mostly translating shaders). Prepare is incremental: later runs reuse existing shaders and
+about 20-45 minutes (mostly translating shaders). Prepare is incremental: later runs reuse existing shaders and
 only rewrite code when its key changes (a few minutes). A computer is recommended for Mario Kart World (`0400C3F00006E000`).
 
 ## Problems
 
 - Settings › **Readiness check** says what your phone is missing and fixes most items.
 - A game's ⋯ button › **Storage** › **Share log** shares its log.
-- Open an [issue](https://git.eden-emu.dev/moceure/BananaNative/issues/new/choose) with the form; questions are welcome there too. More: [Troubleshooting](../docs/guides/troubleshooting.md).
+- Open an [issue](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative/issues/new/choose) with the form; questions are welcome there too. More: [Troubleshooting](../docs/guides/troubleshooting.md).
 
 > [!IMPORTANT]
-> The official place for Banana Native is [git.eden-emu.dev/moceure/BananaNative](https://git.eden-emu.dev/moceure/BananaNative) (the GitHub repository
+> The official place for Banana Native is [git.eden-emu.dev/Wick3dPhant0m/BananaNative](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative) (the GitHub repository
 > is not available at the moment): download the APK only from its releases. Nobody
 > from the project will ask you for money, keys or game files.
 
@@ -153,7 +260,7 @@ only rewrite code when its key changes (a few minutes). A computer is recommende
 Each game's note says what is known and what is open ([games table](../dm/games/README.md#games)); working on the code:
 [docs/agents](../docs/agents/README.md), [android/README.md](../android/README.md). The experimental games need the
 most help: see the issues marked
-[help wanted](https://git.eden-emu.dev/moceure/BananaNative/issues?state=open&labels=help+wanted).
+[help wanted](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative/issues?state=open&labels=help+wanted).
 
 ## Licence and credits
 

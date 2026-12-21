@@ -1,15 +1,13 @@
 // The nxnative launcher: one APK with the host (libnxhost.so, built from android/host) and the launcher's JNI shim (libnxlaunch.so). No game code and no game data:
 // the user's pack and game folder stay on the phone's storage (android/README.md, android/TESTING.md)
 plugins {
-    id 'com.android.application' version '8.13.2'
+    id 'com.android.application' version '9.5.3'
 }
 
 def nxPython = providers.gradleProperty('nxPython').getOrElse(
     System.getProperty('os.name').startsWith('Windows') ? 'python' : 'python3')
 
-// The games this APK runs: -PnxGames=<title ID>,<title ID>,... (default: gradle.properties' nxGames, every game supported on Android). Each has its profile (dm/games/<title ID>) compiled into a host of its
-// own, libnxhost_<title ID>.so with its libnxlaunch_<title ID>.so (src/main/cpp/CMakeLists.txt): the host has its profile compiled in, as dm/host/Makefile's GAME, so a game
-// runs only in an APK built with its profile. The first is the default (the graphics self-test loads its host)
+// -PnxGames selects profiles in one native catalog. Its first entry is the graphics self-test profile.
 def gameIds = { String ids -> ids.split(',').collect { it.trim() }.findAll { it } }
 def nxExperimentalGames = gameIds(providers.gradleProperty('nxExperimentalGames').getOrElse(''))
 def nxGames = (gameIds(providers.gradleProperty('nxGames').getOrElse('') ?: providers.gradleProperty('nxGame').getOrElse('')) + nxExperimentalGames).unique()
@@ -24,7 +22,7 @@ def nxPlay = providers.gradleProperty('nxPlay').getOrElse('false') == 'true'
 def nxApp = providers.gradleProperty('nxApp').getOrElse('')
 if (nxApp && !(nxApp ==~ /[a-z][a-z0-9]*/)) throw new GradleException("nxApp must be lower-case letters and digits, not $nxApp")
 if (nxApp && nxPlay) throw new GradleException('nxApp and nxPlay build different apps: give one of them')
-// -PnxLive=true builds the public release (dev.bananative.android, "Banana Native"): the play app's behaviour (saves/<id>, no test switches), not debuggable, signed
+// -PnxLive=true builds the public release (dev.bananative.app, "Banana Native"): the play app's behaviour (saves/<id>, no test switches), not debuggable, signed
 // with the release key named by the environment (NX_SIGN_STORE, NX_SIGN_ALIAS, NX_SIGN_PASS; the key never lives in this repository). -PnxVersion sets its version
 // -PnxMovedTo=<https URL> adds a permanent card to Home, "Updates are moving to a new lead maintainer", that opens the URL: the last release of a signing key hands the project over (docs/maintainers/handover.md); empty for every other build
 def nxMovedTo = providers.gradleProperty('nxMovedTo').getOrElse('')
@@ -32,7 +30,7 @@ if (nxMovedTo && !(nxMovedTo ==~ /https:\/\/[^\s"\\]+/)) throw new GradleExcepti
 def nxLive = providers.gradleProperty('nxLive').getOrElse('false') == 'true'
 if (nxLive && (nxPlay || nxApp)) throw new GradleException('nxLive builds the release app: give neither nxPlay nor nxApp')
 def nxVersion = providers.gradleProperty('nxVersion').getOrElse('0.1-bringup')
-// -PnxReleaseKind=major|hotfix|critical|preview says which kind of release this build is (the release notes' "Update type" line; preview for a vX.Y.Z-preview tag). The launcher shows a
+// -PnxReleaseKind=major|hotfix|critical|preview says which kind of release this build is (the release notes' "Update type" line; preview for an rX.Y.Z-preview tag). The launcher shows a
 // Preview or Hotfix chip on Home and a line in Settings › Updates for it, and the logs name it. Empty (the default) is a test build of unknown kind; a versionName ending in "-preview" is a preview
 def nxReleaseKind = providers.gradleProperty('nxReleaseKind').getOrElse('')
 if (nxReleaseKind && !(nxReleaseKind in ['major', 'hotfix', 'critical', 'preview'])) throw new GradleException("nxReleaseKind must be major, hotfix, critical or preview, not $nxReleaseKind")
@@ -171,7 +169,7 @@ def windowChoicesOf = { String game -> tsvRows(game, 'res_choice').collect { c -
 // A window_row game with window_scene: "window:<n>:<the game's own WxH>:<the largest WxH>" (the launcher lists its choices by the 3D scene: Profile.sceneWindows)
 def windowSceneOf = { String game -> def s = tsvRows(game, 'window_scene'); def w = tsvRows(game, 'window_row')
     s.isEmpty() || w.isEmpty() || s[0].size() < 2 || w[0].size() < 4 ? '' : "window:${s[0][1].trim()}:${w[0][3].trim()}:${(w[0].size() > 4 ? w[0][4] : w[0][3]).trim()}" }
-def resolutionOf = { String game -> !renderOf(game).isEmpty() ? renderOf(game) : !windowTableOf(game).isEmpty() ? windowTableOf(game) : !windowSceneOf(game).isEmpty() ? windowSceneOf(game) : !tsvRows(game, 'window_fn').isEmpty() || !tsvRows(game, 'res_levels').isEmpty() || !tsvRows(game, 'window_row').isEmpty() ? 'window' + (windowChoicesOf(game).isEmpty() ? '' : ';' + windowChoicesOf(game)) : graphicsScaleOf(game) }
+def resolutionOf = { String game -> !tsvRows(game, 'display_tiers').isEmpty() ? 'display' : !renderOf(game).isEmpty() ? renderOf(game) : !windowTableOf(game).isEmpty() ? windowTableOf(game) : !windowSceneOf(game).isEmpty() ? windowSceneOf(game) : !tsvRows(game, 'window_fn').isEmpty() || !tsvRows(game, 'res_levels').isEmpty() || !tsvRows(game, 'window_row').isEmpty() ? 'window' + (windowChoicesOf(game).isEmpty() ? '' : ';' + windowChoicesOf(game)) : graphicsScaleOf(game) }
 // The RomFS checks (game.tsv romfs_check rows, as "<path>|<line>|<expected or main>", ';' between them: Profile.romfsChecks, RomfsCheck.java)
 def romfsChecksOf = { String game -> tsvRows(game, 'romfs_check').findAll { it.size() >= 4 }.collect { c -> [c[1].trim(), c[2].trim(), c[3].trim().replaceAll(/[\\"]/, ' ')].join('|') }.join(';') }
 // The profile's GPU timestamp mode (game.tsv gpu_timestamps: segment or submission, the host's default when it has no row): Game settings › GPU timing names it as "Game default"
@@ -314,13 +312,15 @@ def nxProfiles = nxGames.collect { g -> [g, nameOf(g).replaceAll(/[\t\n\\"]/, ' 
 def lockOf = { String key -> def f = new File(repo, 'dm/gfx/tools/dmsh_chain.lock'); f.isFile() ? (f.readLines().find { it.startsWith(key + '\t') }?.split('\t')?.getAt(1) ?: 'unknown') : 'unknown' }
 
 android {
-    namespace 'dev.nxnative.android'
-    compileSdk 36
-    ndkVersion '28.2.13676358'
+    namespace = 'dev.nxnative.android'
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
+    buildToolsVersion = "37.0.0"
+    ndkVersion = '30.0.16248370'
 
     defaultConfig {
-        applicationId nxLive ? 'dev.bananative.android' : nxPlay ? 'dev.nxnative.android.play' : nxApp ? "dev.nxnative.android.$nxApp" : 'dev.nxnative.android'
-        resValue 'string', 'app_name', nxPlay || nxLive ? 'Banana Native' : nxApp ? nxLabel : velaStage ? 'Banana Native NPU' : 'Banana Native test'
+        applicationId nxLive ? 'dev.bananative.app' : nxPlay ? 'dev.nxnative.android.play' : nxApp ? "dev.nxnative.android.$nxApp" : 'dev.nxnative.android'
+        resValue 'string', 'app_name', nxLive && nxReleaseKind == 'preview' ? 'Banana Native Preview' :
+                (nxPlay || nxLive ? 'Banana Native' : nxApp ? nxLabel : velaStage ? 'Banana Native NPU' : 'Banana Native test')
         minSdk nxMinSdk
         targetSdk 35
         versionCode nxVersionCode
@@ -340,7 +340,7 @@ android {
         buildConfigField 'int', 'NX_MIN_SDK', "$nxMinSdk"
         // The play app and the release behave alike (saves/<id>, the user's build tag, no test switches); every other app is a test app
         buildConfigField 'boolean', 'NX_PLAY', "${nxPlay || nxLive}"
-        // The public release (dev.bananative.android) alone checks GitHub for a newer release at start (Updater; a test app only through its update.txt)
+        // The public release (dev.bananative.app) alone checks Forgejo for a newer release at start (Updater; a test app only through its update.txt)
         buildConfigField 'boolean', 'NX_LIVE', "$nxLive"
         // The shader library the host loads: <pack>/shaders/v-<DMSH_VK_CHAIN>/dmsh_vk.lib (vka_shader.c); the launcher checks a pack has it before starting the game
         buildConfigField 'String', 'NX_DMSH_CHAIN', "\"${defineOf('dm/gfx/nvn/dmsh_chain.h', 'DMSH_CHAIN')}\""
@@ -364,11 +364,11 @@ android {
             cmake {
                 arguments "-DNX_GAMES=${nxGames.join(',')}", '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON', "-DNX_LSFG=${nxLsfg ? 'ON' : 'OFF'}"
                 // a host and its shim per game, then the custom GPU drivers' loader and hooks (DM_VK_DRIVER)
-                targets(*(nxGames.collectMany { ["nxhost_$it".toString(), "nxlaunch_$it".toString()] } + ['nxadreno', 'hook_impl', 'main_hook', 'nxpack_decoder']))
+                targets 'nxhost', 'nxlaunch', 'nxadreno', 'hook_impl', 'main_hook', 'nxpack_decoder'
             }
         }
     }
-    buildFeatures { buildConfig true }
+    buildFeatures { buildConfig = true; resValues = true }
     // Vela test builds use the NPU badge. Standard test builds use T.
     sourceSets {
         main {
@@ -395,21 +395,31 @@ android {
         release {
             minifyEnabled false
             debuggable !nxLive       // bring-up builds: run-as and the app's files stay reachable over adb; the release is not debuggable
-            signingConfig nxLive ? signingConfigs.live : signingConfigs.debug
+            signingConfig = nxLive ? signingConfigs.live : signingConfigs.debug
         }
     }
     externalNativeBuild {
-        cmake { path 'src/main/cpp/CMakeLists.txt'; version '3.22.1' }
+        cmake { path = file('src/main/cpp/CMakeLists.txt'); version = '4.4.5' }
     }
     packaging {
-        jniLibs { useLegacyPackaging velaStage != null }   // stored uncompressed and 16 KB-aligned in the APK, mapped in place
+        jniLibs { useLegacyPackaging = true }   // compress native libraries for distribution, extract at install
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
-    lint { abortOnError false; checkReleaseBuilds false }
+    lint { abortOnError = false; checkReleaseBuilds = false }
 }
+
+// Keep the notices with the compiled pipeline recipes, including builds without LSFG.
+def nxPrewarmNotices = tasks.register('nxPrewarmNotices', Sync) {
+    from(new File(repo, 'android/PREWARM-NOTICE.txt'))
+    from(new File(repo, 'dm/gfx/vk_android/lsfg/COPYING'))
+    from(new File(repo, 'LICENSE'))
+    into layout.buildDirectory.dir('generated/nxprewarm/assets/notices/prewarm')
+}
+android.sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/nxprewarm/assets').get().asFile)
+tasks.named('preBuild') { dependsOn nxPrewarmNotices }
 
 // The log digest's tables (ExitWatch's notice, LogDigest.java): dm/tools/log_rules.tsv and log_noise.tsv, the files dm/tools/log_digest.py reads, copied at every build
 // into the APK's assets/digest/ (never a copy kept in the app's sources; test_android_logdigest.py checks)
@@ -417,7 +427,7 @@ def nxDigest = tasks.register('nxDigestAssets', Sync) {
     from(new File(repo, 'dm/tools')) { include 'log_rules.tsv', 'log_noise.tsv' }
     into layout.buildDirectory.dir('generated/nxdigest/assets/digest')
 }
-android.sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/nxdigest/assets'))
+android.sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/nxdigest/assets').get().asFile)
 tasks.named('preBuild') { dependsOn nxDigest }
 
 // The Advanced pages' table (AdvancedTable.java): docs/advanced_settings.tsv (and env_switches.tsv, for the developer rows' meanings), copied at every build into the APK's assets/advanced/ (dm/tools/advanced_switches.py keeps it
@@ -427,7 +437,7 @@ def nxAdvanced = tasks.register('nxAdvancedAssets', Sync) {
     from(new File(repo, 'dm/tools')) { include 'advanced_fix.tsv' }   // the fix finder's table (FixFinder.java, dm/tools/advanced_fix.py)
     into layout.buildDirectory.dir('generated/nxadvanced/assets/advanced')
 }
-android.sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/nxadvanced/assets'))
+android.sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/nxadvanced/assets').get().asFile)
 tasks.named('preBuild') { dependsOn nxAdvanced }
 
 // The shared-font stand-in (GameFonts.java, dm/third_party/fonts): Noto Sans Regular, subset, with its licence, copied at every build into the APK's assets/fonts/
@@ -435,7 +445,7 @@ def nxFontAssets = tasks.register('nxFontAssets', Sync) {
     from(new File(repo, 'dm/third_party/fonts')) { include 'NotoSans-Regular-subset.ttf', 'OFL.txt' }
     into layout.buildDirectory.dir('generated/nxfonts/assets/fonts')
 }
-android.sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/nxfonts/assets'))
+android.sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/nxfonts/assets').get().asFile)
 tasks.named('preBuild') { dependsOn nxFontAssets }
 
 // The Nintendo extension shared font's stand-in (button icons in game text, e.g. "Press L + R"): dm/tools/make_ext_font.py makes assets/fonts/nintendo_ext.ttf at
@@ -466,7 +476,7 @@ def nxFont = tasks.register('nxExtFont') {
         }
     }
 }
-android.sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/nxextfont/assets'))
+android.sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/nxextfont/assets').get().asFile)
 tasks.named('preBuild') { dependsOn nxFont }
 
 // ./gradlew apk → out/nxnative-android.apk (-PnxPlay=true: nxnative-android-play.apk; -PnxApp=<suffix>: nxnative-android-<suffix>.apk)
@@ -539,7 +549,7 @@ if (nxPackEngine == 'native') {
             }.result.get().assertNormalExitValue()
         }
     }
-    android.sourceSets.main.assets.srcDir(hookRoot)
+    android.sourceSets.main.assets.srcDir(hookRoot.get().asFile)
     tasks.named('preBuild') { dependsOn surveyHooks }
     def toolsZip = tasks.register('nxPackTools', Zip) {
         from(repo) {
@@ -565,9 +575,20 @@ if (nxPackEngine == 'native') {
         reproducibleFileOrder = true
     }
     // Prepare recomputes the translator digests from tools.zip, after unpacking it on the phone.
+    // Capture the same values as BuildConfig at configuration time. A header edited during assembly needs a fresh build.
+    def vkVersions = ['--version': defineOf('dm/gfx/nvn/dmsh_chain_vk.h', 'DMSH_VK_CHAIN'),
+                      '--abi': defineOf('dm/gfx/nvn/dmsh_chain_vk.h', 'DMSH_VK_ABI')]
     def toolsCheck = tasks.register('nxPackToolsCheck') {
         dependsOn toolsZip, xlateCheck
         doLast {
+            def builder = new File(repo, 'dm/gfx/tools/vk_android_build.py')
+            vkVersions.each { flag, expected ->
+                def check = new ProcessBuilder(nxPython, builder.path, flag).redirectErrorStream(true).start()
+                def actual = check.inputStream.text.trim()
+                if (check.waitFor() != 0) throw new GradleException("Cannot check Vulkan shader tools $flag: $actual")
+                if (actual != expected) throw new GradleException("Vulkan shader tools $flag returned $actual, APK expects $expected. " +
+                        "Run $nxPython dm/gfx/tools/vk_android_build.py --header from the repository root and rebuild the APK.")
+            }
             def archive = toolsZip.get().archiveFile.get().asFile
             def tool = new File(repo, 'dm/gfx/tools/xlate_tree.py')
             def p = new ProcessBuilder(nxPython, tool.path, '--check-archive', archive.path).redirectErrorStream(true).start()
@@ -580,22 +601,30 @@ if (nxPackEngine == 'native') {
         dependsOn pyZip, toolsCheck
         def zips = nxPack.map { it.dir('zips') }
         def out = nxPack.map { it.dir('assets/pack') }
-        inputs.files(pyZip, toolsZip)
+        def compact = file('tools/compact_profiles.py')
+        inputs.files(pyZip, toolsZip, compact)
         outputs.dir out
         doLast {
             def o = out.get().asFile
-            project.delete(o); o.mkdirs()
+            if (o.exists() && !o.deleteDir()) throw new GradleException("Could not clean $o")
+            java.nio.file.Files.createDirectories(o.toPath())
             def md = java.security.MessageDigest.getInstance('SHA-256')
             ['python.zip', 'tools.zip'].each { n ->
                 def f = zips.get().file(n).asFile
-                md.update(n.bytes); md.update(f.bytes)
-                java.nio.file.Files.copy(f.toPath(), new File(o, n).toPath())
+                def dest = new File(o, n)
+                if (n == 'tools.zip') {
+                    def proc = new ProcessBuilder(nxPython, compact.path, f.path, dest.path).inheritIO().start()
+                    if (proc.waitFor() != 0) throw new GradleException("Profile compression failed")
+                } else {
+                    java.nio.file.Files.copy(f.toPath(), dest.toPath())
+                }
+                md.update(n.bytes); md.update(dest.bytes)
             }
             new File(o, 'version.txt').text = md.digest().encodeHex().toString().substring(0, 16) + '\n'
         }
     }
-    android.sourceSets.main.jniLibs.srcDir(nxPack.map { it.dir('jni') })
-    android.sourceSets.main.assets.srcDir(nxPack.map { it.dir('assets') })
+    android.sourceSets.main.jniLibs.srcDir(nxPack.map { it.dir('jni') }.get().asFile)
+    android.sourceSets.main.assets.srcDir(nxPack.map { it.dir('assets') }.get().asFile)
     android.androidResources.noCompress.add('zip')   // the zips are deflated already; stored, they are read from the APK as they are
     tasks.named('preBuild') { dependsOn jni, assets }
 }

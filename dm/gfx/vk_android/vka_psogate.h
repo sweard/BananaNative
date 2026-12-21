@@ -49,6 +49,13 @@ static inline int vkpg_slots(uint64_t avail_mb, long maps, long maps_max, int ca
 // a draw waits for them. A cause in the driver, not the host (docs/reference/memory.md "Driver compiles leave memory maps behind"); this only stops work nobody asked for
 static inline int vkpg_spec_ok(long maps, long max, int pct) { return max <= 0 || maps < 0 || pct <= 0 || maps * 100 < (long)pct * max; }   // (pct: DM_VK_SPEC_MAPS_PCT, VKPG_SPEC_PCT by default; 0 = never held)
 
+// Only shorten an imported queue on repeat Turnip launches. Its driver can report
+// partial hits while spending seconds compiling other stages of the same pipeline.
+static inline int vkpg_prepare_seconds(int imported, int turnip, int matching_cache, int own_keys) {
+    if (!imported) return 300;
+    return turnip && matching_cache && own_keys > 0 ? 5 : 0;
+}
+
 // DM_VK_PSO_SLOTS's default by driver (driverID): one on Turnip (VK_DRIVER_ID_MESA_TURNIP), as g_pw_one ran them before 2026-11-11. With the gate at 4 slots Mario Kart
 // World lost the device on Turnip V39 twice in two runs (frames 484 and 416, `submission N: -4`), and ran on with DM_VK_PSO_SLOTS=1; the cause is not known (open in
 // docs/reference/rendering.md), so Turnip keeps one background compile at a time until it is
@@ -228,16 +235,47 @@ static inline int vkpg_lib_sync(vkpg_lib_stamp *s, const char *path, const char 
     return -1;
 }
 
-// Replace path with len bytes through tmp and rename (1 on success; tmp removed on failure, the file path held before kept). An atomic replacement, not a durable one
-// (no fsync); data NULL is refused, as the writer before did
+// Replace path with len bytes through tmp and rename (1 on success; tmp removed on failure, the file path held before kept). Sync the file before
+// replacing the old cache. The directory entry itself is not synced.
 static inline int vkpg_write_atomic(const char *path, const char *tmp, const void *data, size_t len) {
     FILE *f = (path && tmp && data) ? fopen(tmp, "wb") : NULL;
     if (f) {
         int ok = len == 0 || fwrite(data, 1, len, f) == len;
+        if (ok && (fflush(f) || fsync(fileno(f)))) ok = 0;
         if (fclose(f)) ok = 0;
         if (ok && !rename(tmp, path)) return 1;
     }
     if (tmp) unlink(tmp);
     return 0;
+}
+// A burst counts new keys only. Rebuilding an evicted handle must not
+// cause another one-frame trim of the same scene.
+// A repeat start can speculate only with room for the first scene as well as
+// the compiler. Unknown headroom, borrowed lists and cold caches stay demand-only.
+enum { VKPG_REPEAT_RESERVE_MB = 4096, VKPG_REPEAT_KEY_MB = 32 };
+static inline unsigned vkpg_repeat_keys(int matched, int own, uint64_t available_mb) {
+    if (!matched || own <= 0 || available_mb <= VKPG_REPEAT_RESERVE_MB) return 0;
+    uint64_t room = (available_mb - VKPG_REPEAT_RESERVE_MB) / VKPG_REPEAT_KEY_MB;
+    unsigned n = own < 64 ? (unsigned)own : 64;
+    return room < n ? (unsigned)room : n;
+}
+
+// Rank only handles already eligible for pressure retirement. An expensive
+// allocation gets a head start, but repeated use or a slow rebuild reduces it.
+// A little more age outweighs any preference, so nothing is pinned.
+static inline uint64_t vkpg_retire_rank(uint64_t age, unsigned keep, int large, int slow, int reused) {
+    if (age < keep) return age;
+    return age + (large ? 3 : 0) + !slow + !reused;
+}
+
+enum { VKPG_GFX_PRESSURE_TARGET = 64 };
+static inline unsigned vkpg_gfx_keep_frames(uint64_t new_keys) {
+    return new_keys >= VKPG_GFX_PRESSURE_TARGET ? 1 : 2;
+}
+static inline uint64_t vkpg_pipeline_age(uint64_t now, uint64_t used, unsigned interval) {
+    return now > used ? (now - used) / interval : 0;
+}
+static inline int vkpg_gfx_pressure(uint64_t available_mb) {
+    return available_mb && available_mb < VKPG_MEM_FREE_MB + 2 * VKPG_MEM_PER_MB;
 }
 #endif

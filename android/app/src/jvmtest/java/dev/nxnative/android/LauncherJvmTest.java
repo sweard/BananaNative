@@ -94,6 +94,14 @@ public final class LauncherJvmTest {
         check(win.hasResolution() && win.resolutionEnv("1280x720").equals(List.of("DM_WINDOW_SIZE=1280x720"))
                 && win.resolutionEnv("original").equals(List.of("DM_WINDOW_SIZE=original")), "window_fn: DM_WINDOW_SIZE as before: " + win.resolutionEnv("original"));
         String[] all = {"original", "2560x1440", "1920x1080", "1600x900", "1280x720", "960x540", "848x480"};
+        Profile disp = Profile.parse("0400E88025B1A000\tS\t0\tx\t\t\t\t\t\tdisplay").get(0);
+        check(disp.hasResolution() && java.util.Arrays.equals(disp.windowChoices(all),
+                new String[]{"original", "2560x1440", "1920x1080", "1280x720"}), "display tiers only");
+        for (String size : new String[]{"2560x1440", "1920x1080", "1280x720"})
+            check(disp.resolutionEnv(size).equals(List.of("DM_DISPLAY_RES=" + size.split("x")[1])), size);
+        check(disp.resolutionEnv("original").isEmpty() && disp.resolutionEnv("unknown").isEmpty(), "automatic display tier");
+        for (String size : new String[]{"1600x900", "960x540", "848x480"})
+            check(disp.resolutionEnv(size).equals(List.of("DM_DISPLAY_RES=720")), "global resolution " + size);
         check(win.windowChoices(all) == all && win.windowChoice("1920x1080").equals("1920x1080") && win.windowLabel("1600x900", "n").equals("n"), "no res_choice rows: every size, as before");
         // a res_levels game with res_choice rows (Pokopia): its choices only, each labelled by what it gives; a stored size a row names as the same shows as that row
         Profile lv = Profile.parse("0400A3A01EE4C000\tP\t0\tx\t\t\t\t\t\twindow;original=1728x972|2560x1440|1920x1080,1600x900=1600x900,1280x720=1280x720,960x540=960x540|848x480").get(0);

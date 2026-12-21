@@ -604,19 +604,25 @@ final class SaveStore {
     }
 
     private static void stage1(File a, File b) throws IOException {   // remove from b what a does not have
-        String[] names = b.list();
-        if (names == null) return;
+        if (Files.notExists(b.toPath(), LinkOption.NOFOLLOW_LINKS)) return;
+        String[] names = b.list(), source = a.list();
+        if (names == null || source == null) throw new IOException("cannot list save journal directories");
+        // On case-folding storage a lookup by the old spelling can still find the renamed directory.
+        Arrays.sort(source);
         for (String n : names) {
             File pa = new File(a, n), pb = new File(b, n);
-            boolean da = Files.isDirectory(pa.toPath(), LinkOption.NOFOLLOW_LINKS), db = Files.isDirectory(pb.toPath(), LinkOption.NOFOLLOW_LINKS);
-            if (!Files.exists(pa.toPath(), LinkOption.NOFOLLOW_LINKS) || da != db) deleteTree(pb);
+            if (Arrays.binarySearch(source, n) < 0) { deleteTree(pb); continue; }
+            boolean da = Files.readAttributes(pa.toPath(), java.nio.file.attribute.BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS).isDirectory();
+            boolean db = Files.readAttributes(pb.toPath(), java.nio.file.attribute.BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS).isDirectory();
+            if (da != db) deleteTree(pb);
             else if (db) stage1(pa, pb);
         }
     }
 
     private static void stage2(File a, File b) throws IOException {   // move a's files over b's
+        if (Files.notExists(a.toPath(), LinkOption.NOFOLLOW_LINKS)) return;
         String[] names = a.list();
-        if (names == null) return;
+        if (names == null) throw new IOException("cannot list " + a);
         for (String n : names) {
             File pa = new File(a, n), pb = new File(b, n);
             if (Files.isDirectory(pa.toPath(), LinkOption.NOFOLLOW_LINKS)) {

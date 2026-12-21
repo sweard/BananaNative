@@ -111,16 +111,9 @@ final class ShaderLibs {
         return best != null ? best : bestOlder;
     }
 
-    /**
-     * Whether a delta update (the profile's manifest knows the pack's older library: delta shaders to translate, -1 when it does not) starts by itself in the background.
-     * When nothing plays meanwhile (playsMeanwhile false) the shaders are required and a known delta starts as before. When the game plays meanwhile only a small one
-     * starts by itself (at most a quarter of the set: it never blocks Play and the player can pause it); a larger one is an offer on the game's page, as the update with
-     * no manifest is
-     */
-    static boolean autoDelta(int delta, int total, boolean playsMeanwhile) {
-        if (delta < 0) return false;
-        if (!playsMeanwhile) return true;
-        return (long) delta * 4 <= Math.max(0, total);
+    /** A playable library leaves the update decision to the player, even for a small delta. */
+    static boolean autoDelta(int delta, boolean playsMeanwhile) {
+        return delta >= 0 && !playsMeanwhile;
     }
 
     /**

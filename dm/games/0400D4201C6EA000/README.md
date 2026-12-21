@@ -20,7 +20,7 @@ The NRO and the archive need no key: the NSP script captures one and `shader_spl
 - A dump folder (`base/`, `updates/327680/`): `build_ipa_from_nsp.py <folder> --platform mac` packs it with no keys. The display version `v327680` is a placeholder, as a dump has no control data.
 - `main` has about 600 KB of code. It is a boot stub (`nxboot`): six threads unscramble and unpack the game's code, a 24.7 MB NRO, out of its data segment, and it loads that with `nn::ro` (A game that decodes its code at run time). The NSP script captures it from a boot in about 2 s. Its SHA-256 is the one the RomFS's NRR registers (NRR version 1). The stub obfuscates its strings and streams, but runs as it is: no game code is changed for this.
 - The RomFS is `42` (7.6 GB, magic `CRA.`) and the NRR. `42` holds 8,671 files, listed only in the NRO: 5,474 sound, 164 WebM movies, the rest NARC containers of FRES, FSHA, BNTX, VFXB, SARC (One scrambled archive indexed by the NRO). `dm/gfx/tools/cra.py <42> <NRO> <folder>` writes them out.
-- Movies: VP9 WebM with Vorbis, up to 2560x1440 at 60 fps; the title movie is 368 MB. The game reads them itself from the archive and feeds the SDK's extractor (`AppendMediaSourceData`).
+- Movies: VP9 WebM with Vorbis, up to 2560x1440 at 60 fps; the title movie is 368 MB. The game reads them itself from the archive and feeds the SDK's extractor (`AppendMediaSourceData`). On an AYN Thor the title movie's sound cut in and out: each picture's conversion to RGBA (`md_rgba`, 17 ms) on the game's movie thread let the player read only about 47 pictures a second ([Movie pictures converted to RGBA on one thread](../../../docs/reference/movies.md#movie-pictures-converted-to-rgba-on-one-thread-android)).
 
 ## Shaders
 

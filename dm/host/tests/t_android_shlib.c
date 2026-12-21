@@ -229,6 +229,38 @@ static int counted_rd(void *ctx, uint64_t a, void *out, size_t n) {
     return rd(NULL, a, out, n);
 }
 
+#include "../../gfx/vk_android/vka_gw.h"
+
+static uint64_t read_source(void *dst, uintptr_t a, size_t n) {
+    return !rd(NULL, a, dst, n);
+}
+
+static int read_copied(void *ctx, uint64_t a, void *out, size_t n) {
+    return gw_copy_word(ctx, 3, 0, a, n, out, read_source);
+}
+
+static void test_copied_uniform(void) {
+    uint8_t bytes[] = {1, 2, 3, 4};
+    gw_t log[] = {
+        {.lo = 0x10000, .hi = 0x10004, .kind = GW_UPDATE, .data = bytes},
+        {.lo = 0x10004, .hi = 0x10008, .kind = GW_FILL, .value = 0x08070605},
+        {.lo = 0x10200, .hi = 0x10208, .kind = GW_COPY, .src = 0x10000},
+        {.lo = 0x10000, .hi = 0x10008, .kind = GW_OPAQUE},
+        {.lo = 0x10000, .hi = 0x10008, .kind = GW_COPY, .src = 0x10200},
+    };
+    uint8_t out[8];
+    CHECK(gw_copy_word(log, 5, 0, 0x10000, 8, out, read_source) &&
+          !memcmp(out, (uint8_t[]){1,2,3,4,5,6,7,8}, 8), "copy back through an intervening opaque store");
+    CHECK(gw_copy_word(log, 5, 0, 0x10203, 3, out, read_source) &&
+          out[0] == 4 && out[1] == 5 && out[2] == 6, "partial copy across update and fill");
+    CHECK(!gw_copy_word(log, 4, 0, 0x10000, 4, out, read_source), "opaque source is unknown");
+    log[0].fence = 3;
+    CHECK(gw_copy_word(log, 3, 3, 0x10200, 8, out, read_source) &&
+          out[0] == g_mem[0] && out[4] == 5, "retired data comes from RAM");
+    CHECK(!gw_copy_word(log, 0, 0, 0x20000, 4, out, read_source), "unreadable source");
+    CHECK(!gw_copy_word(log, 0, 0, UINT64_MAX - 2, 4, out, read_source), "source overflow");
+}
+
 static void test_walk(void) {
     static vka_bstate s; memset(&s, 0, sizeof s);
     s.ubo[1][0] = (vka_range){0x10000, 256}; s.ubo[1][2] = (vka_range){0x10100, 64};
@@ -347,6 +379,21 @@ static void test_walk(void) {
         int ni = vka_walk(&cs, 5, &ei, ib, 0, 64, rd, NULL, r, 32, NULL, why, sizeof why);
         CHECK(ni == 2 && r[0].what == VKA_R_IMG && r[0].tid == 117 && (r[0].flags & DMSH_VK_BF_ATOMIC) && r[1].what == VKA_R_NULL,
               "image handle in a uniform buffer: %d, what %d tid %d, then %d (%s)", ni, ni > 0 ? r[0].what : -1, ni > 0 ? r[0].tid : -1, ni > 1 ? r[1].what : -1, why);
+    }
+    {
+        static vka_bstate cs;
+        cs.ubo[5][0] = (vka_range){0x10000, 256};
+        cs.tex_base = 100;
+        uint32_t h = 23 | 4u << 20;
+        gw_t log[] = {
+            {.lo = 0x10200, .hi = 0x10204, .kind = GW_UPDATE, .data = (uint8_t *)&h},
+            {.lo = 0x10088, .hi = 0x1008c, .kind = GW_COPY, .src = 0x10200},
+            {.lo = 0x10200, .hi = 0x10204, .kind = GW_FILL, .value = 99},
+        };
+        dmsh_vk_bind ib = {.kind = DMSH_VK_KIND_IMG_UBO, .desc = 3, .binding = 8, .count = 1, .reg = 0, .off = 0x88, .dim = 2};
+        dmsh_vk_entry ei = {.stage = DMSH_VK_STAGE_CS, .bind_count = 1};
+        int nr = vka_walk(&cs, 5, &ei, &ib, 0, 64, read_copied, log, r, 32, NULL, why, sizeof why);
+        CHECK(nr == 1 && r[0].what == VKA_R_IMG && r[0].tid == 123, "compute sees the handle at copy time");
     }
     // Separate handles in a uniform buffer: the shader ORs a texture word and a sampler word, in either order (Orbitals' deferred light 7d5d50be3bfa00f7 has the sampler first)
     {
@@ -604,6 +651,7 @@ static void test_later_pool(void) {
 }
 
 int main(void) {
+    test_copied_uniform();
     test_made();
     test_entry_hash(); test_extract(); test_split();
     test_compat();

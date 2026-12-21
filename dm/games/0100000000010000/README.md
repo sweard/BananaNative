@@ -90,3 +90,7 @@ General host and tool changes first needed here; each applies to every game:
 - The silent first minute of sound.
 - development.md calls SDK 7.3.2 "the oldest so far"; Mario Kart 8 Deluxe (SDK 4.4.0) is older now.
 - `game.tsv` says values marked "Mario's" are not measured yet, but none is marked.
+
+### Targeted shader sources for v393216
+
+The [source list](shader_files.tsv) covers 38 RomFS files for v393216, including 4 paths missing from first appearances in the shader map. The paths come from the [Peanuts Native split](https://github.com/igawa6/peanuts-native/commit/696cc935db1939ba8db3606d0e5dadd5bbdbdbf7). Banana keeps its own shader tables and falls back to a full scan on a mismatch. Preparation time on a phone remains unmeasured here.

@@ -246,6 +246,7 @@ DM_MOTION_LOG	developer	Diagnostics			text			both
 DM_MOTION_SENS	advanced	Input	Motion sensitivity		toggle			game		Game settings > Motion sensitivity					
 DM_MOVIE_LETTERBOX	developer	Game			text			both							
 DM_MOVIE_RGBA_NEON	developer	Diagnostics			text			both							
+DM_MOVIE_RGBA_THREADS	developer	Performance			text			both							
 DM_MOVIE_SKIP	developer	Diagnostics			text			both							
 DM_MOVIE_TRACE	developer	Diagnostics			text			both							
 DM_MSL_DIR	internal	Diagnostics			text			both						Mac or iOS only	
@@ -629,6 +630,8 @@ DM_VK_DISPATCH_SKIP_KEY	developer	Diagnostics			text			both
 DM_VK_DISP_OBJ	developer	Diagnostics			text			both							
 DM_VK_DISP_OBJ_EVERY	developer	Diagnostics			text			both							
 DM_VK_DLSS	developer	Graphics			text			both							
+DM_VK_DLSS_DIRECT	developer	Diagnostics			text			both							
+DM_VK_DLSS_FIT	developer	Graphics			text			both							
 DM_VK_DLSS_JX	developer	Diagnostics			text			both							
 DM_VK_DLSS_JY	developer	Diagnostics			text			both							
 DM_VK_DLSS_SHARP	developer	Graphics			text			both							
@@ -840,7 +843,7 @@ DM_VK_POOL_SLOT_BIND	developer	Diagnostics			text			both
 DM_VK_PREFAULT	developer	Diagnostics			text			both							
 DM_VK_PREPARE	developer	Graphics			text		1: the game waits at its start until the pipelines of earlier runs are made	both							
 DM_VK_PREPARE_CLOCK	developer	Packing			text			both							
-DM_VK_PREPARE_MAX_S	developer	Graphics			text		300 s	both							
+DM_VK_PREPARE_MAX_S	developer	Graphics			text		300 s without imports, 5 s for warm Turnip imports, otherwise unlimited	both							
 DM_VK_PREPARE_SHOW_MS	developer	Graphics			text		1000 ms	both							
 DM_VK_PREPARE_SLOTS	developer	Graphics			text		4 compiles at once while the game waits (Turnip: its own 1 unless set)	both							
 DM_VK_PRESENT_GATE_WAIT	developer	Performance			text		30 ms with Turnip, 0 (off) with other drivers	both							
@@ -850,7 +853,7 @@ DM_VK_PRESENT_OWNFMT	developer	Diagnostics			text			both
 DM_VK_PRESENT_PREWAIT	developer	Diagnostics			text			both							
 DM_VK_PRESENT_SCALE	developer	Performance			text			both							
 DM_VK_PRETRANSFORM	developer	Graphics			text			both							
-DM_VK_PREWARM	developer	Graphics			text		4 threads; 0 (off) with Qualcomm's driver before 512.800	both							
+DM_VK_PREWARM	developer	Graphics			text		4 threads; Qualcomm before 512.800 uses 0 on cold starts, up to 1 with matching cache and memory headroom	both							
 DM_VK_PREWARM_COMPUTE_SEED	developer	Graphics			text			both							
 DM_VK_PREWARM_FILE	developer	Diagnostics			text			both							
 DM_VK_PREWARM_HEAVY_LANES	developer	Graphics			text			both							

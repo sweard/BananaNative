@@ -9,10 +9,12 @@ static struct { const void *k; void *v; } om[8];
 void *objmap_get(const void *k) { for (int i = 0; i < 8; i++) if (om[i].k == k) return om[i].v; return NULL; }
 void objmap_put(const void *k, void *v) { for (int i = 0; i < 8; i++) if (!om[i].k) { om[i].k = k; om[i].v = v; return; } }
 void *objmap_del(const void *k) { for (int i = 0; i < 8; i++) if (om[i].k == k) { om[i].k = 0; return om[i].v; } return NULL; }
+// SDK auto-clear events coalesce concurrent signals. Popping one buffer re-signals
+// when more are queued. Count the wakes that actually deliver a buffer to a waiter.
 static _Atomic int g_sig;
-void hle_signal_system_event(void *g) { (void)g; atomic_fetch_add_explicit(&g_sig, 1, memory_order_seq_cst); }
+void hle_signal_system_event(void *g) { (void)g; atomic_store_explicit(&g_sig, 1, memory_order_release); }
 int hle_signal_bound_system_event(void *g) { hle_signal_system_event(g); return 1; }
-void hle_bind_system_event(void *g, int autoclear) { (void)g; (void)autoclear; }   // the real implementation needs a guest thread + SDK kernel event; the unit test only counts triggers
+void hle_bind_system_event(void *g, int autoclear) { (void)g; (void)autoclear; }   // the real implementation needs a guest thread + SDK kernel event; use the auto-clear flag above
 module_t *module_of(const void *p) { (void)p; return NULL; }   // call sites in the log: no guest modules in the unit test
 int dm_guest_as_contains(uintptr_t a) { (void)a; return 0; }   // hle_svc.c: no guest address space in the unit test, so the big-stack take-overs (Start / Stop / CloseAudioOut, hle_bigstack.c) run on the calling host stack
 void dm_host_helper_qos(qos_class_t q) { (void)q; }   // hle_thread.c: the helper threads keep the default class in the unit test
@@ -228,8 +230,11 @@ static int test_short_tail(void) {
 }
 
 int main(void) {
+    // The first mixer read caches DM_AUDIO_VOLUME for the process. Exercise initialization before mixing.
+    if (test_master_volume()) return 1;
     if (test_short_tail()) { puts("FAIL short guest PCM tail"); return 1; }
-    if (test_master_volume() || test_surround_output() || test_output_lifetime() || test_inflight_limit() || test_notify_worker_lifecycle()) return 1;
+    if (test_surround_output() || test_output_lifetime() || test_inflight_limit() || test_notify_worker_lifecycle()) return 1;
+    g_sig = 0;
     char out[64], ev[64]; uint8_t prm[16]; gbuf b[3]; static int16_t pcm[3][4800 * 2];
     h_au_InitParam(prm);
     if (h_au_Open(out, ev, NULL, prm)) return 1;
@@ -238,16 +243,19 @@ int main(void) {
     if (h_au_Released(out)) { puts("FAIL buffers released before start"); return 1; }
     uint64_t t0 = now_ns(); h_au_Start(out);
     int got = 0, fail = 0;
+    int sig1 = 0;
     while (got < 3 && now_ns() - t0 < 10000000000ull) {
+        if (!atomic_exchange_explicit(&g_sig, 0, memory_order_acquire)) { usleep(1000); continue; }
         gbuf *r = h_au_Released(out);
-        if (!r) { usleep(1000); continue; }
+        if (!r) continue;
+        sig1++;
         int ok = r == &b[got];
         printf("release #%d: expected block %d in order → got block %ld %s\n", got, got, (long)(r - b), ok ? "✓" : "✗");
         fail |= !ok; got++;
     }
     h_au_Close(out);
-    int sig1 = atomic_load_explicit(&g_sig, memory_order_acquire);
-    printf("released %d/3, event signaled %d times (expected 3)\n", got, sig1);
+
+    printf("released %d/3, buffers delivered by %d wakes (expected 3)\n", got, sig1);
     if (fail || got != 3 || sig1 != 3) return 1;
 
     // Scenario 2: the real audio output sink (PCM all 0, inaudible) plays 6 blocks of 100 ms each, pausing at 150 ms (app to background / incoming call) and resuming at 350 ms.
@@ -259,19 +267,22 @@ int main(void) {
     for (int i = 0; i < 6; i++) { h_au_SetBuf(&b2[i], pcm2[i], sizeof pcm2[i], sizeof pcm2[i]); h_au_Append(out2, &b2[i]); }
     t0 = now_ns(); h_au_Start(out2);
     int got2 = 0, order_ok = 1, susp = 0, resumed = 0;
+    int sig2 = 0;
     while (got2 < 6 && now_ns() - t0 < 10000000000ull) {
         uint64_t ms = (now_ns() - t0) / 1000000;
         if (!susp && ms >= 150) { dm_audio_suspend(1); susp = 1; }
         if (susp && !resumed && ms >= 350) { dm_audio_suspend(0); resumed = 1; }
+        if (!atomic_exchange_explicit(&g_sig, 0, memory_order_acquire)) { usleep(1000); continue; }
         gbuf *r = h_au_Released(out2);
-        if (!r) { usleep(1000); continue; }
+        if (!r) continue;
+        sig2++;
         order_ok &= r == &b2[got2]; got2++;
     }
     double total = (now_ns() - t0) / 1e6;
     h_au_Close(out2);
-    int sig2 = atomic_load_explicit(&g_sig, memory_order_acquire);
+
     int ok2 = got2 == 6 && order_ok && sig2 == 6 && total > 520;
-    printf("suspend / resume: released %d/6 in order=%d events %d (expected 6), total duration lower bound 520 ms, got %.0f ms %s\n", got2, order_ok, sig2, total, ok2 ? "✓" : "✗");
+    printf("suspend / resume: released %d/6 in order=%d wakes %d (expected 6), total duration lower bound 520 ms, got %.0f ms %s\n", got2, order_ok, sig2, total, ok2 ? "✓" : "✗");
     if (!ok2) return 1;
 
     // Scenario 3: the device stops calling back while the output plays (iOS does this when another audio session takes over, without telling the AudioUnit). 20 blocks of 100 ms; at 150 ms the AudioUnit is stopped behind the host's back.

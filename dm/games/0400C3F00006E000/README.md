@@ -2,6 +2,8 @@
 
 A Switch 2 game with [1.8.0 and 1.9.0 builds](#builds). SDK 21.4.0 built for the Switch 2 (`sdk` names its spec `Ounce`), NVN2. Nintendo EPD's engine (sead / agl / gsys, Phive, Havok 2023.2), modules `main` + `subsdk0` (NintendoSDK movie) + `subsdk1` (`nn::ecli`, Nintendo's embedded Mono runtime) + `sdk`. **Plays on Android** (1.8.0 checked on a 16 GB phone, 2026-11-08; Supported on the player pages; needs a 16 GB phone, `readiness.tsv`). Earlier (resolved): the base build stopped at its first frames on the Mac and the arm64 Android emulator on its sparse textures, and on the phone its image allocations ran out ([Open](#open)); see [Boot (Android; 1.8.0)](#boot-android-180). Its closest relative here is [Donkey Kong Bananza](../040074A01BF12000/README.md) (same engine, NVN2, Ampere shader code).
 
+**Android compute preparation (current, 2026-12-20).** The [nxnative import](vk_prewarm_compute.tsv) matches the 1.8.0 main module. All 236 matching compute keys are eligible for startup preparation, with the 115 seen in the first-launch trace first. The 1.9.0 main build has no matching upstream capture. Cold-start and pacing measurements are open.
+
 ## What it needs
 
 | Setting | Where | Why |
@@ -271,6 +273,10 @@ In the order they block. Line numbers are those of `dm/gfx/vk_android/vka_tex.c`
 - **Turnip v27.0.0-R3 (native mesh shaders) hangs in races (current, 2026-11-26):** on the AYN Odin 3 Ultra (Snapdragon 8 Elite / Adreno 830) with R3's defaults the game hung twice (`MISC: GPU hang detected`); with `DM_VK_MESH_EMU=1` it matched Turnip v32. On a Turnip build that reports `VK_EXT_mesh_shader`, use `DM_VK_MESH_EMU=1` ([Custom GPU drivers](../../../android/README.md#custom-gpu-drivers)). Cause not known.
 
 ## Found on this game
+
+- [No compilation screen after switching GPU drivers](../../../docs/reference/rendering.md#no-compilation-screen-after-switching-gpu-drivers-android) (current, phone verification pending).
+
+- [RSS sampling during rapid growth](../../../docs/reference/memory.md#a-per-category-rss-line-android) (#1010, open). On Mali-G1-Ultra with PanVK the process reached 10 GB RSS during race loading. The six GPU-written terrain images took 2,134 MiB of dense allocations. Only the first frame has an RSS breakdown, so the remaining growth is unaccounted for.
 
 - [Runtime layer updates repeatedly wrote the same shader payload](../../../docs/reference/shaders.md#runtime-layer-updates-repeatedly-wrote-the-same-shader-payload) and [Shader seeding failed when Android requested process workers](../../../docs/reference/shaders.md#shader-seeding-failed-when-android-requested-process-workers) (resolved).
 - [Idle Vulkan pipelines stayed live for the entire game session](../../../docs/reference/rendering.md#idle-vulkan-pipelines-stayed-live-for-the-entire-game-session-android) (resolved).

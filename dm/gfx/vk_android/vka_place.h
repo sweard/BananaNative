@@ -65,6 +65,49 @@ static inline int vkp_join(const void *segs, size_t stride, int n, uint64_t a, u
 #undef VKP_LO
 #undef VKP_HI
 }
+typedef struct { uint64_t id; uintptr_t a, e; const char *why; } vkp_request;
+
+// Plan without consuming anything. Requests arrive in arbitrary order, so
+// a later bridge may connect a range we skipped on the first pass.
+static inline vkp_request vkp_batch(vkp_request q, const vkp_request *pending, int n, uint64_t limit) {
+    int changed;
+    do {
+        changed = 0;
+        for (int i = 0; i < n; i++) {
+            const vkp_request *r = &pending[i];
+            if (r->id != q.id || r->a > q.e || r->e < q.a || r->a >= r->e) continue;
+            uintptr_t a = r->a < q.a ? r->a : q.a, e = r->e > q.e ? r->e : q.e;
+            if ((a != q.a || e != q.e) && e - a <= limit) {
+                q.a = a; q.e = e; changed = 1;
+            }
+        }
+    } while (changed);
+    return q;
+}
+
+// Only after the new segment exists. A refused batch leaves the other
+// requests intact, including ones whose smaller allocations can still fit.
+static inline int vkp_retire(vkp_request *queue, int n, uint64_t id, uintptr_t lo, uintptr_t hi) {
+    int kept = 0;
+    for (int i = 0; i < n; i++) {
+        if (queue[i].id == id && queue[i].a >= lo && queue[i].e <= hi) continue;
+        queue[kept++] = queue[i];
+    }
+    return kept;
+}
+
+// Every segment base in this contiguous range was replaced. One pool
+// takes exactly one reference, regardless of how many parts it held.
+static inline int vkp_replace(uintptr_t *bases, int *n, uintptr_t lo, uintptr_t hi) {
+    int w = 0;
+    for (int i = 0; i < *n; i++)
+        if (bases[i] < lo || bases[i] >= hi) bases[w++] = bases[i];
+    if (w == *n) return 0;
+    bases[w++] = lo;
+    *n = w;
+    return 1;
+}
+
 // The per-thread record of an ask with nothing left to do (vka_mem.c t_neg) holds for a later ask only if that record's ask did all
 // the later one needs: an ask that only placed (mtl_pool_place: a texture's storage) leaves a range across two parts not joined, so a joining ask of the same range
 // (the same texture as a linear or buffer texture, its address, a command naming it) must not be answered from it. rec_join / join: 1 = the ask joins

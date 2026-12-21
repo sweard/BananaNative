@@ -5,12 +5,12 @@ import java.util.Locale;
 /**
  * The compiling-shaders screen's words and numbers (android/README.md, In-game notices; pure Java: dm/tools/tests/test_android_preparescreen.py runs it on the JVM).
  * While the host holds the game at its start to make the pipelines of earlier runs and of the game's profile (vka_pso.c, DM_VK_PREPARE), it answers
- * Native.prepareStatus() with "&lt;taken&gt; &lt;total&gt; &lt;seconds left or -1&gt;"; GameActivity shows the screen while that answer is not empty.
+ * Native.prepareStatus() with "&lt;finished&gt; &lt;total&gt; &lt;seconds left or -1&gt;"; GameActivity shows the screen while that answer is not empty.
  */
 final class PrepareScreen {
     private PrepareScreen() {}
 
-    /** The host's answer as {taken, total, seconds left (-1: not known yet)}; null when there is no hold to show (empty, or not three numbers) */
+    /** The host's answer as {finished, total, seconds left (-1: not known yet)}; null when there is no hold to show (empty, or not three numbers) */
     static int[] parse(String s) {
         if (s == null) return null;
         String[] p = s.trim().split("\\s+");

@@ -205,6 +205,24 @@ typedef struct { int32_t size; } p_patch_size;
 typedef struct { int32_t on; float lo, hi; } p_depth_bounds;   // SetDepthBounds: the enable and the bounds as the game passed them (clamped and checked at replay, nvn_dbnd.h)
 typedef struct { int32_t on; } p_depth_clamp;   // SetDepthClamp: depth outside [near, far] is clamped instead of clipped (Metal's depth clip mode)
 typedef struct { int32_t first, n; uint8_t sw[16][4]; } p_vp_swizzle;   // SetViewportSwizzles: per viewport the source of clip x, y, z, w (NVNviewportSwizzle) XOR the identity (0, 2, 4, 6), so 0 = unchanged
+
+// Commands live in guest memory until submission. Validate the range again on
+// replay, including captures. Empty ranges never select a viewport or change state.
+static inline int nvn_vp_range_ok(int first, int n) {
+    return (unsigned)first <= 16 && (unsigned)n <= 16u - (unsigned)first;
+}
+static inline int nvn_apply_viewports(float vp[][4], uint8_t *origin, const p_viewports *b) {
+    if (!b->n || !nvn_vp_range_ok(b->first, b->n)) return 0;
+    for (int i = 0; i < b->n; i++) {
+        memcpy(vp[b->first + i], b->v[i], sizeof vp[0]);
+        if (origin) origin[b->first + i] = (uint8_t)b->origin;
+    }
+    return 1;
+}
+static inline void nvn_apply_vp_swizzles(uint8_t sw[][4], const p_vp_swizzle *b) {
+    if (b->n && nvn_vp_range_ok(b->first, b->n)) memcpy(sw + b->first, b->sw, sizeof sw[0] * (size_t)b->n);
+}
+
 typedef struct { const prog_t *prog; int32_t stages; uint32_t saved_stages; } p_bind_program;
 // NVN2 bind records own the stage descriptors. Only the active prefix of sd is recorded.
 // The control points into the host's immutable shader-control table, never the guest.

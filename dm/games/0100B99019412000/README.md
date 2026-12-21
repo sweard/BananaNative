@@ -57,3 +57,7 @@ General host changes first needed here; each applies to every game:
 ## Open
 
 - `game.tsv`'s header says the game plays on the Mac and does not mention the iPhone, where it plays.
+
+### Targeted shader sources for v65536
+
+The [source list](shader_files.tsv) covers 646 RomFS files for v65536, including 150 paths missing from first appearances in the shader map. The paths come from the [Peanuts Native split](https://github.com/igawa6/peanuts-native/commit/8b5fece61e0fa9e080393473afb84e5c2519f066). Banana keeps its own shader tables and falls back to a full scan on a mismatch. Preparation time on a phone remains unmeasured here.

@@ -13,6 +13,13 @@ The NSO rewriter (`dm/tools/patch_nso.py`) and its per-build tables (`dm/tools/s
 
 ## Patch discovery
 
+### Large memory spike before the x18 scan
+
+- **Symptom:** Android kills Prepare during the main module rewrite, before the first x18 progress line.
+- **Cause:** The frame-rate controller search unpacked all executable words into a tuple. Each entry kept a Python integer alive alongside the original image, even for games without a matching controller.
+- **Fix:** On little-endian hosts with 32-bit unsigned ints, both the search and the profile check read the same words through a memory view. Other hosts retain the explicit little-endian unpack.
+- **Found on:** [Star Fox](../../dm/games/0400E88025B1A000/README.md#found-on-this-game).
+
 ### Repository patches missing under bracketed paths
 
 - **Symptom:** a build made from a checkout or folder under a name such as `Game [0400486024DEC000][v131072]` silently loses the repository's per-game cuts, observation gates and frame-step stubs, although its build ID is registered; no error, as the SDK and engine patch files, named directly, still load. Under the same kind of folder, `nso_match.py --registered` finds no cuts, a provisional profile is guessed with no host hooks, and the shader split finds no NRO captured from a boot (`DM_NRO_DIR`, in the NSP folder): no CRA file table, no shaders from NROs.

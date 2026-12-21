@@ -460,7 +460,13 @@ static void one_lane_env(void) {
     else if (g_one_nenv) VLOG("subgroup_one_lane: %d shader key%s from DM_VK_ONE_LANE", g_one_nenv, g_one_nenv == 1 ? "" : "s");
 }
 static int one_lane_forced(uint64_t key) {
-    static const uint64_t prof[] = DM_GAME_SUBGROUP_ONE_LANE; static pthread_once_t once = PTHREAD_ONCE_INIT;
+#ifdef DM_GAME_CATALOG
+    static const uint64_t prof_all[][DM_WIDTH_SUBGROUP_ONE_LANE] = DM_GAME_SUBGROUP_ONE_LANE;
+    __auto_type prof = prof_all[DM_INDEX_SUBGROUP_ONE_LANE];
+#else
+    static const uint64_t prof[] = DM_GAME_SUBGROUP_ONE_LANE;
+#endif
+ static pthread_once_t once = PTHREAD_ONCE_INIT;
     pthread_once(&once, one_lane_env);
     for (int i = 0; i < g_one_nenv; i++) if (g_one_env[i] == key) return 1;
     if (g_one_mode > 0 || (!g_one_mode && V.driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY))
@@ -531,7 +537,29 @@ static void prep_words(const dmsh_vk_entry *e, uint64_t key, uint32_t **w, size_
 // A library module's words. With the mesh draws drawn through compute (V.memu, vka_memu.c), a pixel shader of per-primitive inputs is only ever drawn behind the generated
 // vertex shader: every module of it is made from its words with those inputs flat (vka_memu_fs_flat), so the variants and retypes made from them are too; likewise a
 // pixel shader's early discards made demotions (kill_demote)
+// The profile identifies a depth-only fragment shader whose entire operation
+// is a 2D sample at location 0. Check the descriptor ABI on older libraries too.
+int vka_depth_copy_module(const vka_shlib *lib, const dmsh_vk_entry *e) {
+    if (!V.qcom_old || !DM_GAME_DEPTH_COPY_FS || !e || e->key != DM_GAME_DEPTH_COPY_FS ||
+        e->stage != DMSH_VK_STAGE_FS || e->bind_count != 2) return 0;
+    const dmsh_vk_bind *b = vka_shlib_binds(lib, e);
+    return b && !b[0].set && !b[1].set && b[0].count == 1 && b[1].count == 1 &&
+           b[0].binding == 256 && b[0].kind == DMSH_VK_KIND_SUPPORT && b[0].desc == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER &&
+           b[1].binding == 257 && b[1].kind == DMSH_VK_KIND_TEX && b[1].desc == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+}
+
 static uint32_t *lib_words(const vka_shlib *L, const dmsh_vk_entry *e, const dmsh_vk_module *m, size_t *nb, char *err, size_t errn) {
+    if (vka_depth_copy_module(L, e)) {
+        static const uint32_t code[] =
+#include "depth_copy_words.h"
+        ;
+        uint32_t *copy = malloc(sizeof code);
+        if (!copy) { snprintf(err, errn, "out of memory for depth copy shader"); return NULL; }
+        memcpy(copy, code, sizeof code);
+        *nb = sizeof code;
+        VLOG("depth copy %016llx: viewport coordinates for the screen triangle", (unsigned long long)e->key);
+        return copy;
+    }
     uint32_t *w = vka_shlib_spirv(L, m, nb, err, errn);
     if (w && e && e->stage == DMSH_VK_STAGE_CS) {
         uint64_t indexed = 0;

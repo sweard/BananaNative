@@ -196,6 +196,8 @@ uint64_t plat_uc_esr(ucontext_t *uc);
 PLAT_FN int plat_fd_path(int fd, char *out, size_t n);   // the path an open descriptor names; 0 = found
 PLAT_FN int plat_clone_tree(const char *from, const char *to);   // copy-on-write copy of a tree (clonefile); -1 with errno
 PLAT_FN int plat_rename_swap(const char *a, const char *b);      // swap two paths atomically (RENAME_SWAP / RENAME_EXCHANGE); -1 with errno
+PLAT_FN int plat_stage_save(const char *work, const char *base, const char *out, int *partial);
+PLAT_FN int plat_publish_save(const char *out, const char *base, int partial);
 PLAT_FN void plat_swap_recover(const char *b);                    // at mount: finish a plat_rename_swap a crash interrupted (Android shared storage); nothing elsewhere
 // Extended attributes of the path itself (never followed); an absent one fails with errno PLAT_ENOATTR
 PLAT_FN ssize_t plat_getxattr(const char *path, const char *name, void *buf, size_t n);

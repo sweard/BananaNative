@@ -42,18 +42,17 @@ enum { MAXT = 16 };
 static int32_t g_tid[MAXT]; static int g_nt, g_dirty;
 static int64_t g_target = 16666667;
 
-static int avail(void) {
-    if (g_state) return g_state > 0;
+static void avail_init(void) {
     g_state = -1;
-    const char *e = getenv("DM_VK_ADPF"); if (e && !atoi(e)) { VLOG("DM_VK_ADPF=0: no performance hint session"); return 0; }
+    const char *e = getenv("DM_VK_ADPF"); if (e && !atoi(e)) { VLOG("DM_VK_ADPF=0: no performance hint session"); return; }
     void *h = dlopen("libandroid.so", RTLD_NOW);
-    if (!h) return 0;
+    if (!h) return;
     H.get = dlsym(h, "APerformanceHint_getManager"); H.create = dlsym(h, "APerformanceHint_createSession"); H.target = dlsym(h, "APerformanceHint_updateTargetWorkDuration");
     H.report = dlsym(h, "APerformanceHint_reportActualWorkDuration"); H.threads = dlsym(h, "APerformanceHint_setThreads"); H.close = dlsym(h, "APerformanceHint_closeSession");
     H.wd_create = dlsym(h, "AWorkDuration_create"); H.wd_release = dlsym(h, "AWorkDuration_release"); H.wd_start = dlsym(h, "AWorkDuration_setWorkPeriodStartTimestampNanos");
     H.wd_total = dlsym(h, "AWorkDuration_setActualTotalDurationNanos"); H.wd_cpu = dlsym(h, "AWorkDuration_setActualCpuDurationNanos");
     H.wd_gpu = dlsym(h, "AWorkDuration_setActualGpuDurationNanos"); H.report2 = dlsym(h, "APerformanceHint_reportActualWorkDuration2");
-    if (!H.get || !H.create || !H.target || !H.report || !H.get()) { VRED("no ADPF performance hint manager: the frame's threads run on the default governor"); return 0; }
+    if (!H.get || !H.create || !H.target || !H.report || !H.get()) { VRED("no ADPF performance hint manager: the frame's threads run on the default governor"); return; }
     H.cfg_create = dlsym(h, "ASessionCreationConfig_create"); H.cfg_release = dlsym(h, "ASessionCreationConfig_release"); H.cfg_tids = dlsym(h, "ASessionCreationConfig_setTids");
     H.cfg_target = dlsym(h, "ASessionCreationConfig_setTargetWorkDurationNanos"); H.cfg_pipeline = dlsym(h, "ASessionCreationConfig_setGraphicsPipeline");
     H.create_cfg = dlsym(h, "APerformanceHint_createSessionUsingConfig"); H.feature = dlsym(h, "APerformanceHint_isFeatureSupported");
@@ -63,8 +62,9 @@ static int avail(void) {
         VLOG("ADPF features: %s; report with GPU time %s", b, H.report2 && H.wd_gpu ? "yes" : "no");
     }
     g_state = 1;
-    return 1;
 }
+// Looked up once: a thread that came while another was still looking returned with nothing and never joined the session; pthread_once also publishes H to every caller
+static int avail(void) { static pthread_once_t once = PTHREAD_ONCE_INIT; pthread_once(&once, avail_init); return g_state > 0; }
 static void session_update(void) {   // g_mu held
     if (!g_dirty || !g_nt) return;
     g_dirty = 0;
@@ -85,15 +85,16 @@ static void session_update(void) {   // g_mu held
 }
 // The calling thread takes part in frames: into the session (once)
 void vka_perf_thread(int nice) {
-    static __thread int in;
-    if (in) return;
-    in = 1;
-    if (nice) setpriority(PRIO_PROCESS, 0, nice);
-    if (!avail()) return;
+    static __thread int in;   // 1: in the session (or there is none), 2: priority set, the session was full
+    if (in == 1) return;
+    if (nice && !in) setpriority(PRIO_PROCESS, 0, nice);
+    in = avail() ? 2 : 1;
+    if (in == 1) return;
     int32_t t = (int32_t)gettid();
     pthread_mutex_lock(&g_mu);
     int k = 0; while (k < g_nt && g_tid[k] != t) k++;
     if (k == g_nt && g_nt < MAXT) { g_tid[g_nt++] = t; g_dirty = 1; }
+    if (k < g_nt) in = 1;
     session_update();
     pthread_mutex_unlock(&g_mu);
 }
@@ -350,7 +351,12 @@ static void ts_busiest(const tsnap *base, const tsnap *now, char *out, size_t n)
 }
 static void *ts_main(void *a) {
     (void)a; pthread_setname_np(pthread_self(), "dm-lfthreads");
-    tsnap *tmp = malloc(sizeof *tmp), *base = malloc(sizeof *base); if (!tmp || !base) return NULL;
+    tsnap *tmp = malloc(sizeof *tmp), *base = malloc(sizeof *base);
+    if (!tmp || !base) {
+        free(tmp);
+        free(base);
+        return NULL;
+    }
     uint64_t next = 0;
     pthread_mutex_lock(&g_tsmu);
     for (;;) {

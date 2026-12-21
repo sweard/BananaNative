@@ -64,6 +64,7 @@
     <string name="common_open_settings">Abrir ajustes</string>
     <string name="common_open_the_in_game_panel">Abrir el panel del juego con un mando</string>
     <string name="common_play">Jugar</string>
+    <string name="game_build_while_playing">Compilar al jugar</string>
     <string name="common_prepare">Preparar</string>
     <string name="common_prepare_again">Preparar de nuevo</string>
     <string name="common_prepare_shaders">Preparar shaders</string>
@@ -251,6 +252,8 @@
     <string name="game_background_pipelines">Pipelines en segundo plano</string>
     <string name="game_busy_threads_off_the_small">Hilos ocupados fuera de los núcleos pequeños</string>
     <string name="game_centre">Centro</string>
+    <string name="game_gpu_report">Diagnóstico de GPU</string>
+    <string name="game_gpu_report_on">El registro adicional puede ralentizar el juego</string>
     <string name="game_classic_render_passes">Pasadas de render clásicas</string>
     <string name="game_clear">Borrar</string>
     <string name="game_controller_panel">Panel del mando</string>
@@ -534,6 +537,7 @@
     <string name="prepare_cannot_prepare_this_dump">No se puede preparar este volcado</string>
     <string name="prepare_preparing_is_not_finished">La preparación no ha terminado</string>
     <string name="prepare_update_the_pack">¿Actualizar el paquete?</string>
+    <string name="prepare_wait_memory">Esperando a que se libere memoria. La preparación continuará automáticamente.</string>
     <string name="prepare_build_all_shaders_now">¿Crear todos los shaders ahora?</string>
     <string name="prepare_prepare_shaders">¿Preparar shaders?</string>
     <string name="prepare_this_pack_was_made_by">Este paquete lo hizo el motor simulado: es un marcador de posición, así que el juego no se inicia. Jugar está habilitado porque el paquete y su biblioteca están completos.</string>
@@ -978,6 +982,8 @@
     <string name="ready_this_phone">Este móvil</string>
     <string name="ready_gpu_driver_picked">Controlador de GPU elegido</string>
     <string name="ready_gpu_and_driver">GPU y controlador</string>
+    <string name="prepare_foreign_pack">Este paquete pertenece a otra aplicación.</string>
+    <string name="prepare_invalid_pack_path">La ruta del paquete no es válida.</string>
     <string name="prepare_step_checking_the_dump">Comprobando el volcado</string>
     <string name="prepare_step_rewriting_the_game_s_code">Reescribiendo el código del juego</string>
     <string name="prepare_step_finding_the_shaders">Buscando los shaders</string>
@@ -1328,7 +1334,7 @@
     <string name="settings_the_release_sources">las fuentes de versiones</string>
     <string name="settings_is_not_a_release_version">) no es una versión publicada: nada que comparar.</string>
     <string name="settings_this_build_s_version">La versión de esta compilación (</string>
-    <string name="settings_only_the_release_app_dev">Solo la app de versión final (dev.bananative.android) busca actualizaciones. Una app de pruebas busca cuando update.txt en su carpeta de archivos indica repo= o url=.</string>
+    <string name="settings_only_the_release_app_dev">Solo la app de versión final (dev.bananative.app) busca actualizaciones. Una app de pruebas busca cuando update.txt en su carpeta de archivos indica repo= o url=.</string>
     <string name="settings_no_release_source">sin fuente de versiones</string>
     <string name="settings_did_not_answer_in_time">" no respondió a tiempo)"</string>
     <string name="settings_s_answer_is_too_large">: su respuesta es demasiado grande</string>
@@ -1579,6 +1585,7 @@
     <string name="vela_latency_instant">Instant (mínima latencia)</string>
     <string name="vela_latency_smooth">Max Smooth (máxima fluidez)</string>
     <string name="vela_latency_follow">Usar el ajuste global · %1$s</string>
+    <string name="vela_no_fg">sin FG en NPU</string>
     <string name="vela_fg2">MLFI FG2</string>
     <string name="vela_fg">Vela NPU 2× (%1$s)</string>
     <string name="vela_fg_experimental">Vela NPU 2× (%1$s, experimental)</string>

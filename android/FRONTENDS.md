@@ -3,7 +3,7 @@
 Banana Native starts a game for an emulator frontend (ES-DE, Daijisho, Beacon, Pegasus, or anything that runs `am start`). The frontend lists your `.nup` files ([NUP.md](NUP.md)) and sends the one you pick to the app. The app's component for this is:
 
 ```
-dev.bananative.android/dev.bananative.android.Launch
+dev.bananative.app/dev.bananative.app.Launch
 ```
 
 `Launch` is an alias of `FrontendLaunch`, and its name follows the application ID, so the test app's is `dev.nxnative.android/dev.nxnative.android.Launch`. The alias, and `Open` for file managers, are the only exported parts of the app that start games.
@@ -47,7 +47,7 @@ ES-DE reads custom emulators from `ES-DE/custom_systems/es_find_rules.xml` and c
 <ruleList>
     <emulator name="BANANA-NATIVE">
         <rule type="androidpackage">
-            <entry>dev.bananative.android/dev.bananative.android.Launch</entry>
+            <entry>dev.bananative.app/dev.bananative.app.Launch</entry>
         </rule>
     </emulator>
 </ruleList>
@@ -80,10 +80,10 @@ Daijisho has no screen for adding a player by hand. Its platforms are JSON files
 ```json
 {
   "name": "switch - Banana Native",
-  "uniqueId": "switch.dev.bananative.android",
+  "uniqueId": "switch.dev.bananative.app",
   "description": "Supported extensions: nup.",
   "acceptedFilenameRegex": "^(.*)\\.(?:nup)$",
-  "amStartArguments": "-n dev.bananative.android/dev.bananative.android.Launch\n -e game {file.path}",
+  "amStartArguments": "-n dev.bananative.app/dev.bananative.app.Launch\n -e game {file.path}",
   "killPackageProcesses": false,
   "killPackageProcessesWarning": false,
   "extra": ""
@@ -97,13 +97,13 @@ A second entry with `-a android.intent.action.VIEW\n -d {file.uri}` is the URI f
 Any frontend that runs `am start` works with the same arguments. In Pegasus's `metadata.pegasus.txt`:
 
 ```
-launch: am start -n dev.bananative.android/dev.bananative.android.Launch -e game "{file.path}"
+launch: am start -n dev.bananative.app/dev.bananative.app.Launch -e game "{file.path}"
 ```
 
 From a computer, with the phone on adb:
 
 ```bash
-adb shell am start -n dev.bananative.android/dev.bananative.android.Launch -e game /storage/emulated/0/ROMs/game.nup
+adb shell am start -n dev.bananative.app/dev.bananative.app.Launch -e game /storage/emulated/0/ROMs/game.nup
 ```
 
 ## Opening a .nup from a file manager

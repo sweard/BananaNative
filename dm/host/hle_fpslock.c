@@ -130,7 +130,13 @@ static const lock_t k_locks[] = {
 #define DM_FPS_NSTEPS_ROWS DM_GAME_NFPS_STEPS
 #endif
 typedef struct { const char *build; uint64_t ptr_off; uint32_t mode, count; uint8_t nderef; uint16_t deref[3]; } steps_row_t;
+#ifdef DM_GAME_CATALOG
+static const steps_row_t k_steps_all[][DM_WIDTH_FPS_STEPS] = DM_FPS_STEPS_ROWS;
+#define k_steps (k_steps_all[DM_INDEX_FPS_STEPS])
+#else
 static const steps_row_t k_steps[] = DM_FPS_STEPS_ROWS;
+#endif
+
 #define NSTEPS DM_FPS_NSTEPS_ROWS
 #define STEPS_MAX 3    // 20 fps: the most steps a frame offered (each 1/60 s)
 #define STEPS_HOLD 3   // a mode outside the game's 0..2: its pick then leaves the count the host wrote
@@ -145,7 +151,13 @@ static const steps_row_t k_steps[] = DM_FPS_STEPS_ROWS;
 #define DM_FPS_NHALF_ROWS DM_GAME_NFPS_HALF_DRAW
 #endif
 typedef struct { const char *module, *build; uint64_t off; uint8_t mask; } half_row_t;
+#ifdef DM_GAME_CATALOG
+static const half_row_t k_half_all[][DM_WIDTH_FPS_HALF_DRAW] = DM_FPS_HALF_ROWS;
+#define k_half (k_half_all[DM_INDEX_FPS_HALF_DRAW])
+#else
 static const half_row_t k_half[] = DM_FPS_HALF_ROWS;
+#endif
+
 #define NHALF DM_FPS_NHALF_ROWS
 // A frame interval with a mode, the profile's fps_vmode rows (dm/games/game.py; one per main build): the interval, an int32 at [main + its global] + its offset, and the mode byte
 // at [main + its global] + its offset, which the game sets only through two setters of its own, 1 and on in play and 2 and off where it runs at 30 (Xenoblade Chronicles X:
@@ -156,7 +168,13 @@ static const half_row_t k_half[] = DM_FPS_HALF_ROWS;
 #define DM_FPS_NVMODE_ROWS DM_GAME_NFPS_VMODE
 #endif
 typedef struct { const char *build; uint64_t iv_ptr; uint32_t iv_off; uint32_t mode_ptr; uint16_t mode_off; } vmode_row_t;
+#ifdef DM_GAME_CATALOG
+static const vmode_row_t k_vmode_all[][DM_WIDTH_FPS_VMODE] = DM_FPS_VMODE_ROWS;
+#define k_vmode (k_vmode_all[DM_INDEX_FPS_VMODE])
+#else
 static const vmode_row_t k_vmode[] = DM_FPS_VMODE_ROWS;
+#endif
+
 #define NVMODE DM_FPS_NVMODE_ROWS
 static struct { _Atomic(uint8_t *) p; uint8_t mask, ours; int nlog, refused; } g_half;
 static uint8_t *half_find(void) {
@@ -549,8 +567,11 @@ static void fs_flip_restore(const char *src) {
     fs_flip.nlog = 0;
 }
 // The running main's engine limiters, found once: by the first present (dm_fps_lock_tick) or by the graphics layer's present cap, which may ask first (dm_fps_lock_engine, from the acquire)
-#define NROWS (NLOCKS + 8 + NSTEPS + NVMODE)   // target, Monolith, four Unreal rows, Unity targetFrameRate, Frostbite frame regulator, the steps rows, the mode pair rows
-static lock_t ue[4], target_lock, monolith_lock, unity_tfr, fb_reg_lock, steps[NSTEPS > 0 ? NSTEPS : 1], vmodes[NVMODE > 0 ? NVMODE : 1]; static const lock_t *rows[NROWS]; static int nrow, nier, ue_missing; static uint8_t *base; static uint32_t display;
+// Storage covers the largest compiled table. NSTEPS and NVMODE select the active rows.
+#define STEP_CAP (sizeof k_steps / sizeof *k_steps)
+#define VMODE_CAP (sizeof k_vmode / sizeof *k_vmode)
+#define NROWS (NLOCKS + 8 + STEP_CAP + VMODE_CAP)   // target, Monolith, four Unreal rows, Unity targetFrameRate, Frostbite frame regulator, the steps rows, the mode pair rows
+static lock_t ue[4], target_lock, monolith_lock, unity_tfr, fb_reg_lock, steps[STEP_CAP ? STEP_CAP : 1], vmodes[VMODE_CAP ? VMODE_CAP : 1]; static const lock_t *rows[NROWS]; static int nrow, nier, ue_missing; static uint8_t *base; static uint32_t display;
 static pthread_once_t g_found = PTHREAD_ONCE_INIT;
 static void lock_find(void) {
     for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) {
@@ -615,6 +636,7 @@ static int vmode_row(void) { pthread_once(&g_found, lock_find); for (int r = 0; 
 // DM_CTL "fps <n>"). 0 = the game's own; else 15, 20, 30, 40, 45 or 60, each applied by the limiters that can hold it (rate_ok)
 static int target_ok(int t) { return t == 0 || t == 15 || t == 20 || t == 30 || t == 40 || t == 45 || t == 60; }
 static _Atomic int g_target = -1, g_target_gen; static const char *g_target_src;
+__attribute__((weak)) uint32_t *dm_fps_limit_state;
 __attribute__((weak)) uint8_t *dm_fps_state;   // loader.c: the frame step state page (NULL without a frame step); the unit tests have no loader
 void dm_fps_step_fold(void);   // below: the frame limit folded into the frame step's cap
 int dm_fps_target(void) {
@@ -882,6 +904,7 @@ int dm_fps_limit_step(void) {
 // The frame step's cap in the state page (+0, float; 0 = the stubs run the game's own logic): the frame rate cap (fps_target, the in-game panel's cap) and the frame limit's
 // step, whichever is lower. The stubs know 30 and 60 (several compare with 30.0): a 20 fps limit writes 30 there, and hle_nvn.c fps_step_cap takes the 20 from dm_fps_limit_step
 void dm_fps_step_fold(void) {
+    if (dm_fps_limit_state) __atomic_store_n(dm_fps_limit_state, (uint32_t)limit_raw(), __ATOMIC_RELAXED);
     if (!dm_fps_state) return;
     uint32_t b = __atomic_load_n((uint32_t *)dm_fps_state, __ATOMIC_RELAXED); float was; memcpy(&was, &b, sizeof was);
     int t = dm_fps_target(), l = dm_fps_limit_step(), c = t == 30 || t == 60 ? t : 0;

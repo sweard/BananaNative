@@ -14,7 +14,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * A game this APK runs: its profile (dm/games/&lt;title ID&gt;) was compiled into a host of its own, libnxhost_&lt;title ID&gt;.so (build.gradle nxGames,
+ * A game this APK runs: its profile (dm/games/&lt;title ID&gt;) was compiled into the shared libnxhost.so (build.gradle nxGames,
  * src/main/cpp/CMakeLists.txt), and what the launcher needs of it comes from build.gradle as BuildConfig.NX_PROFILES: one line per game, tab-separated: title ID,
  * name, the shader count Prepare translates, the shader inputs digest, the builds (game.tsv build rows, "version module=build ID …", ';' between builds), and, when the APK has them, the readiness rows (the profile's readiness.tsv: "level|fact|min|what", ';' between rows: Readiness.parseReqs), its status row (playable or bring-up; dm/games/README.md "Readiness rows"), the shader delta rows (vk_delta.tsv's "from" rows: "version=count", ',' between them), its "stamp" rows ("version:old SHA-256:new SHA-256", ';' between them), what Game resolution sets (resolutionEnv), the RomFS checks (romfsChecks), the GPU timestamp mode (gpuTs), the default Game resolution (window), whether the game is paced or skips late frames (decoupled, frameSkip: "1" or "skip"), dynamic resolution (drs), the default frame limit (fpsLimit) and whether the game's DLSS runs on the host's stand-in (dlss), and, after the vegetation flag and the option rows, the 3D scene overlays (scenes), the Resolution presets (presets), the Speedhack's layers (skipLayers) and the recommended settings (recommend).
  * A game without a profile here cannot run in this APK (its host has no profile for it): the launcher says so instead of starting it.
@@ -94,7 +94,11 @@ final class Profile {
     String romfsChecks = "";   // game.tsv romfs_check rows (build.gradle romfsChecksOf): "<path>|<line>|<expected or main>", ';' between them (RomfsCheck)
 
     /** Whether Game resolution does something for this game (its profile has window_fn, res_levels or graphics_scale rows) */
-    boolean hasResolution() { return resolution.equals("window") || resolution.startsWith("window:") || resolution.startsWith("scale:"); }
+    // QueryDisplayBufferMaxResolution has discrete docked tiers. Round global choices
+    // down to a supported tier, with 720p as the minimum. Original keeps the host default.
+    boolean displayTiers() { return resolution.equals("display"); }
+
+    boolean hasResolution() { return displayTiers() || resolution.equals("window") || resolution.startsWith("window:") || resolution.startsWith("scale:"); }
 
     /**
      * A window_row game whose 3D scene is a part of its frame (game.tsv window_scene; resolution "window:<n>:<the game's own WxH>:<the largest WxH>", build.gradle
@@ -184,7 +188,11 @@ final class Profile {
     List<String> resolutionEnv(String choice) {
         if (PHONE.equals(window) && PHONE.equals(choice) && modes() != null) choice = modes()[0];
         List<String> env = new ArrayList<>();
-        if (resolution.equals("window")) env.add("DM_WINDOW_SIZE=" + choice);
+        if (displayTiers()) {
+            String tier = windowChoice(choice);
+            if (!"original".equals(tier)) env.add("DM_DISPLAY_RES=" + tier.substring(tier.indexOf('x') + 1));
+        }
+        else if (resolution.equals("window")) env.add("DM_WINDOW_SIZE=" + choice);
         else if (resolution.startsWith("window:")) env.add("DM_WINDOW_SIZE=" + sceneChoice(choice));   // a choice its list lacks: the game's own
         else {
             int[] m = scaleRow(choice);
@@ -389,6 +397,7 @@ final class Profile {
      * several sizes give one result), else all of the launcher's (all)
      */
     String[] windowChoices(String[] all) {
+        if (displayTiers()) return new String[]{"original", "2560x1440", "1920x1080", "1280x720"};
         if (windowChoices.isEmpty()) return all;
         List<String> out = new ArrayList<>();
         for (String r : windowChoices.split(",")) { int eq = r.indexOf('='); if (eq > 0) out.add(r.substring(0, eq)); }
@@ -397,6 +406,11 @@ final class Profile {
 
     /** The offered choice a stored Game resolution value gives (a res_choice row that names it as giving the same), else the value itself */
     String windowChoice(String v) {
+        if (displayTiers()) {
+            if ("2560x1440".equals(v) || "1920x1080".equals(v)) return v;
+            if ("1280x720".equals(v) || "1600x900".equals(v) || "960x540".equals(v) || "848x480".equals(v)) return "1280x720";
+            return "original";
+        }
         String[] row = windowChoiceRow(v);
         return row == null ? v : row[0];
     }

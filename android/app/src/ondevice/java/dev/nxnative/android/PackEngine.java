@@ -181,11 +181,17 @@ final class PackNative {
         try (InputStream in = app.getAssets().open(asset); ZipInputStream z = new ZipInputStream(in)) {
             ZipEntry e;
             while ((e = z.getNextEntry()) != null) {
-                File f = new File(to, e.getName());
+                String name = e.getName();
+                boolean table = name.endsWith(".tsv.bnt");
+                File f = new File(to, table ? name.substring(0, name.length() - 4) : name);
                 if (!f.getCanonicalPath().startsWith(top)) throw new IOException(asset + ": entry outside its folder: " + e.getName());
                 if (e.isDirectory()) { f.mkdirs(); continue; }
                 f.getParentFile().mkdirs();
                 try (OutputStream out = new FileOutputStream(f)) {
+                    if (table) {
+                        ProfileTables.restore(z, out);
+                        continue;
+                    }
                     int n;
                     while ((n = z.read(buf)) > 0) out.write(buf, 0, n);
                 }

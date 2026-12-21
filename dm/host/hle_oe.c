@@ -186,7 +186,9 @@ HLE_FORCE("_ZN2nn2oe23GetPreviousProgramIndexEv", "previous program index: the p
 // application lacks (Super Mario 3D All-Stars' Galaxy, 32-bit ARM, which an arm64 host cannot run): its first program starts instead, with no parameters, as after a restart from
 // HOME. Without DM_EXEC_OUT the program ends; the iPhone's app of one program asks the player to open it again (front_program_handoff)
 static const char *prog_name(int index) {   // the profile's name of a program of this host (game.py header_multi), NULL when it has no such program
-#ifdef DM_GAME_MULTI
+#ifdef DM_GAME_CATALOG
+    if (dm_selected->multi) return dm_catalog_program(index);
+#elif defined(DM_GAME_MULTI)
     for (size_t i = 0; i < sizeof dm_games / sizeof *dm_games; i++) if (dm_games[i].program == index) return dm_games[i].name;
 #endif
     (void)index; return NULL;
@@ -204,7 +206,11 @@ static void oe_start(int index, const void *param, size_t n, int relaunch) {
     char hex[3 * 32 + 1] = "", call[192]; for (size_t i = 0; i < n && i < 32; i++) snprintf(hex + 3 * i, 4, " %02x", ((const uint8_t *)param)[i]);
     if (relaunch) snprintf(call, sizeof call, "%s", what); else snprintf(call, sizeof call, "%s(%d, %zu bytes of parameters:%s)", what, index, n, hex);
     int cur = (int)(DM_GAME_PROGRAM_ID & 0xf);   // the program index is the program ID less the application's
-#ifdef DM_GAME_MULTI
+#ifdef DM_GAME_CATALOG
+    int multi = dm_selected->multi;
+    int ok = multi || relaunch || index == cur, ix = multi ? (prog_name(index) ? index : 0) : cur;
+    if (multi && ix != index) { LOG("[RED] %s: missing program %d", call, index); n = 0; }
+#elif defined(DM_GAME_MULTI)
     int ok = 1, ix = prog_name(index) ? index : 0;
     if (ix != index) { LOG("[RED] %s: this application has no such program here; its first program starts instead", call); n = 0; }
 #else
@@ -237,9 +243,14 @@ HLE_FORCE_BIG("_ZN2nn2oe28RequestToRelaunchApplicationEv", "end this application
 // back in its menu and is told why), anything else ends here with die's message
 void dm_program_refuse(const char *why) {
     LOG("[RED] %s", why);
-#ifdef DM_GAME_MULTI
-    if ((DM_GAME_PROGRAM_ID & 0xf) && getenv("DM_EXEC_OUT") && *getenv("DM_EXEC_OUT")) { g_handoff_note = why; oe_start(0, NULL, 0, 0); }
+#ifdef DM_GAME_CATALOG
+    int secondary = dm_selected->multi && dm_selected->program;
+#elif defined(DM_GAME_MULTI)
+    int secondary = DM_GAME_PROGRAM_ID & 0xf;
+#else
+    int secondary = 0;
 #endif
+    if (secondary && getenv("DM_EXEC_OUT") && *getenv("DM_EXEC_OUT")) { g_handoff_note = why; oe_start(0, NULL, 0, 0); }
     die("%s", why);
 }
 // The SDK 3 entry point transfers a work buffer to the am capture applet. The host has no system recorder or application proxy, so leave the caller's buffer alone.

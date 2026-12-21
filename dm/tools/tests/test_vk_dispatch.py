@@ -32,7 +32,7 @@ static const char *control(const char *name) {
     reads++;
     return !strcmp(name, "DM_VK_DISPATCH_SKIP") ? range_value : keys_value;
 }
-#define getenv control
+#define VKA_ENV_STR control
 #define VKA_ENV(k, d) (d)
 #define vka_is_ndve_key(k) 0
 #define vka_cap_dry() 0

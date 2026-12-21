@@ -64,7 +64,7 @@ final class Job {
     static Job create(DumpCheck.Result r, File appPack) throws JSONException { return create(r, appPack, false); }
 
     /**
-     * codeOnly: a Prepare with no shader translation (the default for a game the shader layer covers, ShaderLibs.layerCovers): identify, rewrite and pack, with the shader
+     * codeOnly: a Prepare with no shader translation (an option for a game the shader layer covers, ShaderLibs.layerCovers): identify, rewrite and pack, with the shader
      * steps (split, shaders) recorded done as not wanted and the pack made without a library (pack_android.py --optional-shaders). The job ends "done" and the game plays,
      * building its shaders while it runs; the translation of the whole set is a later job the player starts (adopt with shaders). Job.json "code_only"
      */
@@ -109,10 +109,18 @@ final class Job {
         return j;
     }
 
+    static final class ForeignPack extends IOException {
+        private static final long serialVersionUID = 1L;
+        ForeignPack(File f) { super(f + ": " + Tx.s(R.string.prepare_foreign_pack)); }
+    }
+
     static Job read(File f) throws IOException {
         try {
             JSONObject o = new JSONObject(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
             if (o.optInt("format") != FORMAT) throw new IOException(f + ": job format " + o.optInt("format") + ", this app writes " + FORMAT);
+            // The work folder is shared by test and release builds. Never inherit another app's job or Try anyway.
+            if (o.optString("pack").indexOf(0) >= 0) throw new IOException(f + ": " + Tx.s(R.string.prepare_invalid_pack_path));
+            if (OtherApp.foreign(o.optString("pack"), BuildConfig.APPLICATION_ID)) throw new ForeignPack(f);
             Job j = new Job(f, o);
             // A job of a game with no NVN shaders that an older app made with the shader steps (its split stopped: the profile has no shader_groups) goes on with the code only
             if (!j.codeOnly() && !"done".equals(j.state()) && ShaderLibs.noShaderStep(j.titleId())) j.codeOnly(true);
@@ -338,6 +346,8 @@ final class Job {
         JSONObject j = steps == null ? null : steps.optJSONObject(s);
         return j != null ? j : new JSONObject();
     }
+
+    synchronized int unfinishedStarts(String s) { return step(s).optInt("starts", 0); }
 
     synchronized String stepState(String s) { return step(s).optString("state", "pending"); }
 

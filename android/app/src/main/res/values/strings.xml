@@ -75,6 +75,7 @@
     <string name="common_open_settings">Open settings</string>
     <string name="common_open_the_in_game_panel">Open the in-game panel with a controller</string>
     <string name="common_play">Play</string>
+    <string name="game_build_while_playing">Build while playing</string>
     <string name="common_prepare">Prepare</string>
     <string name="common_prepare_again">Prepare again</string>
     <string name="common_prepare_shaders">Prepare shaders</string>
@@ -267,6 +268,8 @@
     <string name="game_background_pipelines">Background pipelines</string>
     <string name="game_busy_threads_off_the_small">Busy threads off the small cores</string>
     <string name="game_centre">Centre</string>
+    <string name="game_gpu_report">GPU diagnostics</string>
+    <string name="game_gpu_report_on">Extra logging may slow the game</string>
     <string name="game_classic_render_passes">Classic render passes</string>
     <string name="game_clear">Clear</string>
     <string name="game_controller_panel">Controller panel</string>
@@ -560,6 +563,7 @@
     <string name="prepare_cannot_prepare_this_dump">Cannot prepare this dump</string>
     <string name="prepare_preparing_is_not_finished">Preparing is not finished</string>
     <string name="prepare_update_the_pack">Update the pack?</string>
+    <string name="prepare_wait_memory">Waiting for free memory. Preparation will continue automatically.</string>
     <string name="prepare_build_all_shaders_now">Build all shaders now?</string>
     <string name="prepare_prepare_shaders">Prepare shaders?</string>
     <string name="prepare_this_pack_was_made_by">This pack was made by the simulated engine: it is a placeholder, so the game is not started. Play is enabled because the pack and its library are complete.</string>
@@ -1027,6 +1031,8 @@
     <string name="ready_gpu_driver_picked">GPU driver picked</string>
     <string name="ready_gpu_and_driver">GPU and driver</string>
     <!-- Prepare's steps (Job.stepText) -->
+    <string name="prepare_foreign_pack">Another app owns this pack.</string>
+    <string name="prepare_invalid_pack_path">The pack path is invalid.</string>
     <string name="prepare_step_checking_the_dump">Checking the dump</string>
     <string name="prepare_step_rewriting_the_game_s_code">Rewriting the game\'s code</string>
     <string name="prepare_step_finding_the_shaders">Finding the shaders</string>
@@ -1405,7 +1411,7 @@
     <string name="settings_the_release_sources">the release sources</string>
     <string name="settings_is_not_a_release_version">) is not a release version: nothing to compare.</string>
     <string name="settings_this_build_s_version">This build\'s version (</string>
-    <string name="settings_only_the_release_app_dev">Only the release app (dev.bananative.android) checks for updates. A test app checks when update.txt in its files folder names repo= or url=.</string>
+    <string name="settings_only_the_release_app_dev">Only the release app (dev.bananative.app) checks for updates. A test app checks when update.txt in its files folder names repo= or url=.</string>
     <string name="settings_no_release_source">no release source</string>
     <string name="settings_did_not_answer_in_time">" did not answer in time)"</string>
     <string name="settings_s_answer_is_too_large">\'s answer is too large</string>
@@ -1637,6 +1643,7 @@
     <string name="vela_latency_instant">Instant (lowest latency)</string>
     <string name="vela_latency_smooth">Max Smooth (smoothest motion)</string>
     <string name="vela_latency_follow">Use global setting · %1$s</string>
+    <string name="vela_no_fg">no NPU FG</string>
     <string name="vela_fg2">MLFI FG2</string>
     <string name="vela_fg">Vela NPU 2× (%1$s)</string>
     <string name="vela_fg_experimental">Vela NPU 2× (%1$s, experimental)</string>

@@ -55,7 +55,7 @@ static vka_img *g_pass_c0; static int g_pass_pre, g_pass_comp, g_layer_tid;   //
 static VkFormat g_pass_fmt; static uint64_t g_pass_tex;   // the pre-UI target's format as the pass writes it and its texture's serial (vka_draw.c vka_rp_att_fmt)
 static _Atomic uint64_t g_win[2];          // the last presented window texture serials (vka_fgui_note_present)
 
-uint64_t vka_exec_cur_fence(void); uint64_t vka_frame(void); uint64_t now_ns(void);
+uint64_t vka_frame(void); uint64_t now_ns(void);
 VkFormat vka_rp_att_fmt(const vka_img *im, uint64_t *tex);   // vka_draw.c
 // The switches, as one snapshot both threads read (vka_gensnap.h): built whole when vka_env_gen moved, and the changes logged once, by the thread that built it. keys()
 // is never called under g_mu

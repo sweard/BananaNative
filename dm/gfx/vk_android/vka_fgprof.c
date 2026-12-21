@@ -66,11 +66,17 @@
 #define DM_GAME_FG_TUNE_CUT_MV 0.220848056537   // the cut guard's mean motion, a fraction of the render width (250 px at 1132)
 #endif
 
-static const vka_fgprof g_prof = {DM_GAME_FG_MV, DM_GAME_FG_UI_PRE, DM_GAME_FG_UI_LAYER, DM_GAME_FG_FEATURES, DM_GAME_FG_TUNE_RATIO, DM_GAME_FG_TUNE_TOL, DM_GAME_FG_TUNE_EDGE,
+#include <pthread.h>
+static pthread_once_t profile_once = PTHREAD_ONCE_INIT;
+static vka_fgprof g_prof;
+static void init_profile(void) {
+    g_prof = (vka_fgprof){DM_GAME_FG_MV, DM_GAME_FG_UI_PRE, DM_GAME_FG_UI_LAYER, DM_GAME_FG_FEATURES, DM_GAME_FG_TUNE_RATIO, DM_GAME_FG_TUNE_TOL, DM_GAME_FG_TUNE_EDGE,
                                   DM_GAME_FG_TUNE_CUT_RES, DM_GAME_FG_TUNE_CUT_CORR, DM_GAME_FG_TUNE_CUT_MV, DM_GAME_FG_TUNE_FILL, DM_GAME_FG_TUNE_SOFT, DM_GAME_FG_TUNE_UISR,
                                   DM_GAME_FG_TUNE_UISSUPR, DM_GAME_FG_TUNE_UISINTEG, DM_GAME_FG_TUNE_UISPASS, DM_GAME_FG_TUNE_UISGUARD};
+}
 static _Atomic int g_told;
 const vka_fgprof *vka_fgprof_get(void) {
+    pthread_once(&profile_once, init_profile);
     if (!atomic_exchange(&g_told, 1)) {
         static const char *const fn[] = {"uiflow", "uigate", "static", "staticz", "bothfar", "dither", "cut", "uipick", "uicons", "uismall", "uicap", "uisplit", "stfix", "bothu", "onespill"};
         char f[128] = ""; size_t n = 0;

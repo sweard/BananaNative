@@ -1,6 +1,8 @@
 """dm/tools/vk_prewarm.py: prewarm lists (dm/gfx/vk_android/vka_pwlist.h) merged into a profile's seed, each record once in first-seen order, lists of another key
 layout refused; and dm/games/game.py seed, which compiles a profile's seed into the Android host's vk_prewarm_seed.h byte for byte."""
 import gzip
+import hashlib
+import shutil
 import re
 import struct
 import subprocess
@@ -106,6 +108,58 @@ class MetalImport(unittest.TestCase):
                 self.assertEqual(vk_prewarm.import_compute(manifest, shader_map), ([first, second], 1))
 
 
+class BuildRecipes(unittest.TestCase):
+    def test_build_and_stage_checks(self):
+        import game
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            build = 'build\tv1\tmain=' + 'a' * 32
+            (root / 'game.tsv').write_text(build.replace('v1', 'v1\t1.0') + '\n')
+            (root / 'shader_map.tsv').write_text('shader\t0\tcompute\t1122334455667788\tsource\n')
+            path = root / 'vk_prewarm.tsv'
+            profile = game.Game(root)
+            record = 'compute\t1122334455667788\n'
+            path.write_text(build + '\n' + record * 2)
+            modules, data = vk_prewarm.recipe_list(profile, path)
+            self.assertEqual(modules, {'main': 'a' * 32})
+            self.assertEqual(len(vk_prewarm.parse(data)[2]), 1)
+            path.write_text(build[:-1] + 'b\n' + record)
+            with self.assertRaisesRegex(ValueError, 'registered modules'):
+                vk_prewarm.recipe_list(profile, path)
+            path.write_text(build + '\nstate\t1\tsamples=1\ndraw\t1\t1122334455667788\t1122334455667788\n')
+            with self.assertRaisesRegex(ValueError, 'stage mismatch'):
+                vk_prewarm.recipe_list(profile, path)
+
+    def test_compiled_recipes(self):
+        import game
+        # Digests cover the ordered, accepted capture records before factoring out repeated state.
+        expected = {
+            '040077201BE50000': (3805, '719ec323d9fee31fbe42c8b55d07d53bf8920c2a142cb8b8edb04afc3855bf57'),
+            '0400486024DEC000': (2060, '07636c0c7e8370b66342569cd68cb8c25b927aac0e127eab707c6bbaa4c04aac'),
+        }
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for title, (count, digest) in expected.items():
+                profile = game.load(title)
+                text = game.seed_header(profile)
+                body = text.split('dm_vk_recipes[]', 1)[1].split('= {', 1)[1].split('};', 1)[0]
+                data = bytes(map(int, re.findall(r'\d+', body)))
+                self.assertEqual(hashlib.sha256(data[vk_prewarm.HDR2.size:]).hexdigest(), digest)
+                self.assertEqual(len(vk_prewarm.parse(data)[2]), count)
+                original = profile.dir / game.SEED
+                if original.exists():
+                    old = original.read_bytes()
+                    merged = vk_prewarm.merge([('original', old), ('recipes', data)])
+                    self.assertEqual(len(vk_prewarm.parse(merged)[2]), count + len(vk_prewarm.parse(old)[2]))
+                (root / title).mkdir()
+                (root / title / game.SEED).write_bytes(data)
+            if shutil.which('clang'):
+                checker = root / 'check'
+                subprocess.run(['clang', '-O1', f'-DGAMES_DIR="{root}"', str(REPO / 'dm/host/tests/t_android_pwlist.c'),
+                                '-o', str(checker)], check=True)
+                subprocess.run([str(checker)], check=True)
+
+
 class SeedHeader(unittest.TestCase):
     def test_header_bytes(self):
         """game.py seed: the profile's vk_prewarm.bin byte for byte, or an empty seed for a profile without one"""
@@ -122,8 +176,22 @@ class SeedHeader(unittest.TestCase):
             else:
                 self.assertEqual(n, 0, g.id)
             compute = g.dir / game.COMPUTE_SEED
-            expected = [line for line in compute.read_text().splitlines() if line and not line.startswith('#')] if compute.is_file() else []
+            lines = compute.read_text().splitlines() if compute.is_file() else []
+            keys = [line for line in lines if line and not line.startswith('#')]
+            starter = g.table('shader_first.tsv')
+            order = starter.read_text().splitlines() if starter.exists() else []
+            first = [row.split()[0] for row in order if row.endswith('\tcs') and row.split()[0] in keys]
+            expected = list(dict.fromkeys(first + keys))
+            self.assertEqual(len(expected), len(keys), g.id)
             self.assertEqual(re.findall(r'UINT64_C\(0x([0-9a-f]{16})\)', text), expected, g.id)
+            self.assertIn(f'dm_vk_compute_first = {len(first)};', text)
+            if keys:
+                matches = vk_prewarm.recipe_keys(g.table('shader_map.tsv'))
+                self.assertTrue(all(matches.get(k) == 'compute' for k in keys), g.id)
+                builds = [m for line in lines if line.startswith('# main ') for m in line.split()[2:]]
+                self.assertTrue(builds, g.id)
+                for build in builds:
+                    self.assertIn(f'"{build}"', text)
 
 
 if __name__ == '__main__':

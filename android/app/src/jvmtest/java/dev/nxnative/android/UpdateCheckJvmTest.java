@@ -22,7 +22,7 @@ public final class UpdateCheckJvmTest {
     static final String HEX = "ad232b1c519e8f14d1f6dbeaa2569847002714306bc93f18924dd3a7e8abe23e";
 
     static UpdateCheck.Asset apk(String tag) {
-        return new UpdateCheck.Asset("banana-native-" + tag + ".apk", "https://github.com/moceure/BananaNative/releases/download/" + tag + "/banana-native-" + tag + ".apk", 123456789, "sha256:" + HEX);
+        return new UpdateCheck.Asset("banana-native-" + tag + ".apk", "https://git.eden-emu.dev/Wick3dPhant0m/BananaNative/releases/download/" + tag + "/banana-native-" + tag + ".apk", 123456789, "sha256:" + HEX);
     }
     static UpdateCheck.Release rel(String tag, boolean draft, boolean pre, UpdateCheck.Asset... as) { return new UpdateCheck.Release(tag, draft, pre, "notes of " + tag, Arrays.asList(as)); }
     static String pick(int[] cur, UpdateCheck.Release... rs) { UpdateCheck.Update u = UpdateCheck.pick(Arrays.asList(rs), cur); return u == null ? null : u.tag(); }
@@ -88,24 +88,24 @@ public final class UpdateCheckJvmTest {
         eq("[x](", md("[x]("), "a broken link stays");
     }
 
-    static final UpdateCheck.Source GH = UpdateCheck.SOURCES.get(0), FJ = UpdateCheck.SOURCES.get(1);
+    static final UpdateCheck.Source GH = UpdateCheck.github("moceure/BananaNative"), FJ = UpdateCheck.SOURCES.get(0);
 
     static UpdateCheck.Asset fjApk(String tag) {
         return new UpdateCheck.Asset("banana-native-" + tag + ".apk", "https://git.eden-emu.dev/moceure/BananaNative/releases/download/" + tag + "/banana-native-" + tag + ".apk", 44791088, null);
     }
-    static UpdateCheck.Release ghRel(String tag) { return new UpdateCheck.Release(tag, false, true, "", Arrays.asList(apk(tag)), GH); }
+    static UpdateCheck.Release ghRel(String tag) { return new UpdateCheck.Release(tag, false, true, "", Arrays.asList(new UpdateCheck.Asset("test.apk", "https://github.com/test.apk", 1, null)), GH); }
     static UpdateCheck.Release fjRel(String tag) { return new UpdateCheck.Release(tag, false, false, "", Arrays.asList(fjApk(tag)), FJ); }
     static UpdateCheck.Update all(int[] cur, List<UpdateCheck.Release> gh, List<UpdateCheck.Release> fj) { return UpdateCheck.pickAll(Arrays.asList(gh, fj), cur); }
     static String where(UpdateCheck.Update u) { return u == null ? null : u.tag() + "@" + u.release.source.name; }
 
     /** The release sources: their fixed APIs, parsing both APIs' JSON (fixture: a recorded, trimmed Forgejo answer), the newest across sources, the asset hosts */
     static void sources(String fixture) throws java.io.IOException {
-        eq(2, UpdateCheck.SOURCES.size(), "two sources");
-        eq("GitHub", GH.name, "GitHub first");
+        eq(1, UpdateCheck.SOURCES.size(), "Forgejo only");
+        eq("GitHub", GH.name, "optional GitHub test source");
         eq("https://api.github.com/repos/moceure/BananaNative/releases?per_page=10", GH.api, "GitHub's API");
-        eq("git.eden-emu.dev", FJ.name, "then the Forgejo mirror");
-        eq("https://git.eden-emu.dev/api/v1/repos/moceure/BananaNative/releases?limit=10", FJ.api, "Forgejo's API");
-        eq("https://git.eden-emu.dev/moceure/BananaNative/releases", FJ.page, "Forgejo's release page");
+        eq("git.eden-emu.dev", FJ.name, "production source");
+        eq("https://git.eden-emu.dev/api/v1/repos/Wick3dPhant0m/BananaNative/releases?limit=10", FJ.api, "Forgejo's API");
+        eq("https://git.eden-emu.dev/Wick3dPhant0m/BananaNative/releases", FJ.page, "Forgejo's release page");
 
         // Forgejo's real answer (v0.2.0)
         String json = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(fixture)), java.nio.charset.StandardCharsets.UTF_8);
@@ -123,22 +123,25 @@ public final class UpdateCheckJvmTest {
         eq(44791088L, r.assets.get(0).size, "size");
         eq(null, r.assets.get(0).digest, "Forgejo gives no digest");
         UpdateCheck.Update u = UpdateCheck.pickAll(Arrays.asList(null, fj), UpdateCheck.appVersion("0.1.5"));
-        eq("v0.2.0@git.eden-emu.dev", where(u), "GitHub down: the Forgejo release");
+        eq(null, u, "ignore the old signing key's release");
+        fj = UpdateCheck.parse(json.replace("v0.2.0", "r0.2.0"), FJ);
+        u = UpdateCheck.pickAll(Arrays.asList(null, fj), UpdateCheck.appVersion("0.1.5"));
+        eq("r0.2.0@git.eden-emu.dev", where(u), "new Forgejo release");
         eq(null, u == null ? "x" : u.sha256, "no SHA-256 to compare: the size is checked");
-        eq(null, where(UpdateCheck.pickAll(Arrays.asList(null, fj), UpdateCheck.appVersion("0.2.0"))), "v0.2.0 is up to date");
+        eq(null, where(UpdateCheck.pickAll(Arrays.asList(null, fj), UpdateCheck.appVersion("0.2.0"))), "r0.2.0 is up to date");
         eq(true, UpdateCheck.allowedAsset(u == null ? null : u.apk.url, FJ), "its asset is on git.eden-emu.dev");
 
         // GitHub's shape (the fields the updater reads, digest included; escapes, nulls, numbers and unknown fields)
-        String gh = "[{\"tag_name\":\"v0.2.1\",\"draft\":false,\"prerelease\":true,\"body\":\"a\\nb \\u00e9 \\\"q\\\"\",\"author\":{\"login\":\"x\",\"id\":1},\"reactions\":null,"
-                + "\"assets\":[{\"name\":\"banana-native-v0.2.1.apk\",\"size\":45000000,\"digest\":\"sha256:" + HEX + "\",\"browser_download_url\":\"https://github.com/moceure/BananaNative/releases/download/v0.2.1/banana-native-v0.2.1.apk\",\"x\":1.5e3}]},"
-                + "{\"tag_name\":\"v0.2.2\",\"draft\":true,\"body\":null,\"assets\":[]}]";
+        String gh = "[{\"tag_name\":\"r0.2.1\",\"draft\":false,\"prerelease\":true,\"body\":\"a\\nb \\u00e9 \\\"q\\\"\",\"author\":{\"login\":\"x\",\"id\":1},\"reactions\":null,"
+                + "\"assets\":[{\"name\":\"banana-native-r0.2.1.apk\",\"size\":45000000,\"digest\":\"sha256:" + HEX + "\",\"browser_download_url\":\"https://github.com/moceure/BananaNative/releases/download/r0.2.1/banana-native-r0.2.1.apk\",\"x\":1.5e3}]},"
+                + "{\"tag_name\":\"r0.2.2\",\"draft\":true,\"body\":null,\"assets\":[]}]";
         List<UpdateCheck.Release> g = UpdateCheck.parse(gh, GH);
         eq(2, g.size(), "two GitHub releases");
         eq("a\nb é \"q\"", g.get(0).body, "escapes");
         eq("", g.get(1).body, "a null body");
         eq(true, g.get(1).draft, "a draft");
         eq(HEX, g.get(0).assets.get(0).digest.substring(7), "digest");
-        eq("v0.2.1@GitHub", where(UpdateCheck.pickAll(Arrays.asList(g, fj), UpdateCheck.appVersion("0.2.0"))), "the newer one wins, draft v0.2.2 skipped");
+        eq("r0.2.1@GitHub", where(UpdateCheck.pickAll(Arrays.asList(g, fj), UpdateCheck.appVersion("0.2.0"))), "the newer one wins, draft r0.2.2 skipped");
         boolean threw = false;
         try { UpdateCheck.parse("{\"message\":\"Not Found\"}", GH); } catch (IllegalArgumentException e) { threw = true; }
         eq(true, threw, "an object (an error answer) is no list");
@@ -151,18 +154,18 @@ public final class UpdateCheckJvmTest {
 
         // the newest across sources
         int[] cur = UpdateCheck.appVersion("0.2.0");
-        eq("v0.2.2@git.eden-emu.dev", where(all(cur, Arrays.asList(ghRel("v0.2.1")), Arrays.asList(fjRel("v0.2.2"), fjRel("v0.2.1")))), "Forgejo ahead");
-        eq("v0.2.2@GitHub", where(all(cur, Arrays.asList(ghRel("v0.2.2")), Arrays.asList(fjRel("v0.2.1")))), "GitHub ahead");
-        eq("v0.2.1@GitHub", where(all(cur, Arrays.asList(ghRel("v0.2.1")), Arrays.asList(fjRel("v0.2.1")))), "a tie: the earlier source");
-        eq("v0.2.1@git.eden-emu.dev", where(all(cur, null, Arrays.asList(fjRel("v0.2.1")))), "GitHub failed");
-        eq("v0.2.1@GitHub", where(all(cur, Arrays.asList(ghRel("v0.2.1")), null)), "Forgejo failed");
-        eq("v0.2.1@git.eden-emu.dev", where(all(cur, Collections.emptyList(), Arrays.asList(fjRel("v0.2.1")))), "GitHub lists nothing");
+        eq("r0.2.2@git.eden-emu.dev", where(all(cur, Arrays.asList(ghRel("r0.2.1")), Arrays.asList(fjRel("r0.2.2"), fjRel("r0.2.1")))), "Forgejo ahead");
+        eq("r0.2.2@GitHub", where(all(cur, Arrays.asList(ghRel("r0.2.2")), Arrays.asList(fjRel("r0.2.1")))), "GitHub ahead");
+        eq("r0.2.1@GitHub", where(all(cur, Arrays.asList(ghRel("r0.2.1")), Arrays.asList(fjRel("r0.2.1")))), "a tie: the earlier source");
+        eq("r0.2.1@git.eden-emu.dev", where(all(cur, null, Arrays.asList(fjRel("r0.2.1")))), "GitHub failed");
+        eq("r0.2.1@GitHub", where(all(cur, Arrays.asList(ghRel("r0.2.1")), null)), "Forgejo failed");
+        eq("r0.2.1@git.eden-emu.dev", where(all(cur, Collections.emptyList(), Arrays.asList(fjRel("r0.2.1")))), "GitHub lists nothing");
         eq(null, where(all(cur, null, null)), "both failed");
         eq(null, where(UpdateCheck.pickAll(null, cur)), "no lists");
-        eq("v0.10.0@git.eden-emu.dev", where(all(cur, Arrays.asList(ghRel("v0.9.0")), Arrays.asList(fjRel("v0.10.0")))), "numeric across sources");
+        eq("r0.10.0@git.eden-emu.dev", where(all(cur, Arrays.asList(ghRel("r0.9.0")), Arrays.asList(fjRel("r0.10.0")))), "numeric across sources");
 
         // asset hosts: only the source's own, https, port 443
-        String fjUrl = "https://git.eden-emu.dev/moceure/BananaNative/releases/download/v0.2.1/x.apk", ghUrl = "https://github.com/moceure/BananaNative/releases/download/v0.2.1/x.apk";
+        String fjUrl = "https://git.eden-emu.dev/moceure/BananaNative/releases/download/r0.2.1/x.apk", ghUrl = "https://github.com/moceure/BananaNative/releases/download/r0.2.1/x.apk";
         eq(true, UpdateCheck.allowedAsset(ghUrl, GH), "github.com");
         eq(true, UpdateCheck.allowedAsset("https://objects.githubusercontent.com/x/y.apk", GH), "GitHub's object storage");
         eq(true, UpdateCheck.allowedAsset("https://GitHub.com/a/b.apk", GH), "host case");
@@ -178,9 +181,9 @@ public final class UpdateCheckJvmTest {
         eq(false, UpdateCheck.allowedAsset("https://sub.github.com/b.apk", GH), "a subdomain");
         eq(false, UpdateCheck.allowedAsset("not a url", FJ), "no URL");
         eq(false, UpdateCheck.allowedAsset(fjUrl, null), "no source");
-        UpdateCheck.Release foreign = new UpdateCheck.Release("v0.2.3", false, false, "", Arrays.asList(
-                new UpdateCheck.Asset("banana-native-v0.2.3.apk", "https://evil.example/banana-native-v0.2.3.apk", 10, null)), FJ);
-        eq("v0.2.2@git.eden-emu.dev", where(all(cur, null, Arrays.asList(foreign, fjRel("v0.2.2")))), "a release whose APK is on another host is skipped");
+        UpdateCheck.Release foreign = new UpdateCheck.Release("r0.2.3", false, false, "", Arrays.asList(
+                new UpdateCheck.Asset("banana-native-r0.2.3.apk", "https://evil.example/banana-native-r0.2.3.apk", 10, null)), FJ);
+        eq("r0.2.2@git.eden-emu.dev", where(all(cur, null, Arrays.asList(foreign, fjRel("r0.2.2")))), "a release whose APK is on another host is skipped");
     }
 
     public static void main(String[] args) throws java.io.IOException {
@@ -198,40 +201,41 @@ public final class UpdateCheckJvmTest {
             return;
         }
         // versions
-        eq("0.1.4", v(UpdateCheck.tagVersion("v0.1.4")), "v tag");
-        eq("0.1.4", v(UpdateCheck.tagVersion("0.1.4")), "bare tag");
-        eq("1.20.300", v(UpdateCheck.tagVersion("V1.20.300")), "upper-case V, several digits");
-        eq(null, v(UpdateCheck.tagVersion("v0.1.4-rc1")), "rc tag");
+        eq("0.1.4", v(UpdateCheck.tagVersion("r0.1.4")), "r tag");
+        eq(false, UpdateCheck.previewTag("v9.9.9-preview"), "legacy preview");
+        eq(null, v(UpdateCheck.tagVersion("0.1.4")), "bare tag");
+        eq(null, v(UpdateCheck.tagVersion("V1.20.300")), "upper-case V, several digits");
+        eq(null, v(UpdateCheck.tagVersion("r0.1.4-rc1")), "rc tag");
         eq(null, v(UpdateCheck.tagVersion("v0.1")), "two parts");
         eq(null, v(UpdateCheck.tagVersion("nightly")), "name");
-        eq(null, v(UpdateCheck.tagVersion("v0.1.4.1")), "four parts");
+        eq(null, v(UpdateCheck.tagVersion("r0.1.4.1")), "four parts");
         eq(null, v(UpdateCheck.tagVersion("")), "empty");
         eq(null, v(UpdateCheck.tagVersion(null)), "null");
         eq("0.1.3", v(UpdateCheck.appVersion("0.1.3")), "app version");
         eq("0.1.1", v(UpdateCheck.appVersion("0.1.1-test")), "app version with a suffix");
         eq(null, v(UpdateCheck.appVersion("0.1-bringup")), "the test app's default");
         eq(null, v(UpdateCheck.appVersion("0.1.1234567")), "a part of more than six digits");
-        eq(1, Integer.signum(UpdateCheck.compare(UpdateCheck.tagVersion("v0.1.10"), UpdateCheck.tagVersion("v0.1.9"))), "numeric, not text");
-        eq(1, Integer.signum(UpdateCheck.compare(UpdateCheck.tagVersion("v1.0.0"), UpdateCheck.tagVersion("v0.99.99"))), "major first");
-        eq(-1, Integer.signum(UpdateCheck.compare(UpdateCheck.tagVersion("v0.2.0"), UpdateCheck.tagVersion("v0.10.0"))), "minor numeric");
-        eq(0, UpdateCheck.compare(UpdateCheck.tagVersion("v0.1.3"), UpdateCheck.appVersion("0.1.3")), "equal");
+        eq(1, Integer.signum(UpdateCheck.compare(UpdateCheck.tagVersion("r0.1.10"), UpdateCheck.tagVersion("r0.1.9"))), "numeric, not text");
+        eq(1, Integer.signum(UpdateCheck.compare(UpdateCheck.tagVersion("r1.0.0"), UpdateCheck.tagVersion("r0.99.99"))), "major first");
+        eq(-1, Integer.signum(UpdateCheck.compare(UpdateCheck.tagVersion("r0.2.0"), UpdateCheck.tagVersion("r0.10.0"))), "minor numeric");
+        eq(0, UpdateCheck.compare(UpdateCheck.tagVersion("r0.1.3"), UpdateCheck.appVersion("0.1.3")), "equal");
 
         // picking
         int[] cur = UpdateCheck.appVersion("0.1.3");
-        eq("v0.1.4", pick(cur, rel("v0.1.4", false, true, apk("v0.1.4")), rel("v0.1.3", false, true, apk("v0.1.3"))), "a newer pre-release counts");
-        eq("v0.1.4", pick(cur, rel("v0.1.4", false, false, apk("v0.1.4"))), "a full release too");
+        eq("r0.1.4", pick(cur, rel("r0.1.4", false, true, apk("r0.1.4")), rel("r0.1.3", false, true, apk("r0.1.3"))), "a newer pre-release counts");
+        eq("r0.1.4", pick(cur, rel("r0.1.4", false, false, apk("r0.1.4"))), "a full release too");
         // update kinds (Settings > small fix updates): "Update type: hotfix" in the notes is passed over when the player turned small fixes off
-        UpdateCheck.Release major = new UpdateCheck.Release("v0.4.0", false, false, "Big update\n", Arrays.asList(apk("v0.4.0")));
-        UpdateCheck.Release fix = new UpdateCheck.Release("v0.4.1", false, false, "**Headline: a small fix.**\n\nUpdate type: hotfix (optional)\n", Arrays.asList(apk("v0.4.1")));
-        UpdateCheck.Release crit = new UpdateCheck.Release("v0.4.2", false, false, "- Update type: critical\n", Arrays.asList(apk("v0.4.2")));
+        UpdateCheck.Release major = new UpdateCheck.Release("r0.4.0", false, false, "Big update\n", Arrays.asList(apk("r0.4.0")));
+        UpdateCheck.Release fix = new UpdateCheck.Release("r0.4.1", false, false, "**Headline: a small fix.**\n\nUpdate type: hotfix (optional)\n", Arrays.asList(apk("r0.4.1")));
+        UpdateCheck.Release crit = new UpdateCheck.Release("r0.4.2", false, false, "- Update type: critical\n", Arrays.asList(apk("r0.4.2")));
         eq("major", UpdateCheck.kind(major), "no line: major");
         eq("hotfix", UpdateCheck.kind(fix), "hotfix line");
         eq("critical", UpdateCheck.kind(crit), "critical line, in a list item");
-        eq("v0.4.1", UpdateCheck.pick(Arrays.asList(fix, major), cur, false).tag(), "small fixes on: the newest, a hotfix");
-        eq("v0.4.0", UpdateCheck.pick(Arrays.asList(fix, major), cur, true).tag(), "small fixes off: the newest major instead");
+        eq("r0.4.1", UpdateCheck.pick(Arrays.asList(fix, major), cur, false).tag(), "small fixes on: the newest, a hotfix");
+        eq("r0.4.0", UpdateCheck.pick(Arrays.asList(fix, major), cur, true).tag(), "small fixes off: the newest major instead");
         eq(null, UpdateCheck.pick(Arrays.asList(fix), cur, true), "small fixes off: a hotfix alone is not offered");
-        eq("v0.4.2", UpdateCheck.pick(Arrays.asList(crit, fix, major), cur, true).tag(), "small fixes off: a critical one still is");
-        eq("v0.4.1", UpdateCheck.pickAll(Arrays.asList(Arrays.asList(fix), null), cur, false).tag(), "pickAll with small fixes on");
+        eq("r0.4.2", UpdateCheck.pick(Arrays.asList(crit, fix, major), cur, true).tag(), "small fixes off: a critical one still is");
+        eq("r0.4.1", UpdateCheck.pickAll(Arrays.asList(Arrays.asList(fix), null), cur, false).tag(), "pickAll with small fixes on");
         // update channels (Settings > Updates > Update channel): the older switch's choice carries over; Stable skips hotfixes, Hotfix takes every release
         eq("stable", UpdateCheck.channel("stable", null), "a stored channel");
         eq("hotfix", UpdateCheck.channel("hotfix", false), "a stored channel wins over the older switch");
@@ -242,27 +246,27 @@ public final class UpdateCheckJvmTest {
         eq(UpdateCheck.DEFAULT_CHANNEL, UpdateCheck.channel("nightly", null), "an unknown stored value: the default");
         eq(true, UpdateCheck.skipsHotfix("stable"), "Stable skips hotfixes");
         // the Preview channel: previews are vX.Y.Z-preview tags (apps up to 0.3.45 read only vX.Y.Z, so they never see one); only Preview offers them
-        UpdateCheck.Release pre = new UpdateCheck.Release("v0.4.3-preview", false, false, "Update type: major\n", Arrays.asList(apk("v0.4.3-preview")));
-        UpdateCheck.Release rel3 = new UpdateCheck.Release("v0.4.3", false, false, "", Arrays.asList(apk("v0.4.3")));
+        UpdateCheck.Release pre = new UpdateCheck.Release("r0.4.3-preview", false, false, "Update type: major\n", Arrays.asList(apk("r0.4.3-preview")));
+        UpdateCheck.Release rel3 = new UpdateCheck.Release("r0.4.3", false, false, "", Arrays.asList(apk("r0.4.3")));
         eq("preview", UpdateCheck.kind(pre), "the tag decides, whatever the notes say");
-        eq(null, UpdateCheck.tagVersion("v0.4.3-preview"), "an older app's tag reader skips a preview");
+        eq(null, UpdateCheck.tagVersion("r0.4.3-preview"), "an older app's tag reader skips a preview");
         eq("preview", UpdateCheck.channel("preview", null), "a stored Preview channel");
-        eq("v0.4.2", UpdateCheck.pick(Arrays.asList(pre, crit, fix, major), cur, false, "stable").tag(), "Stable: no preview");
-        eq("v0.4.2", UpdateCheck.pick(Arrays.asList(pre, crit, fix, major), cur, false, "hotfix").tag(), "Hotfix: no preview");
-        eq("v0.4.3-preview", UpdateCheck.pick(Arrays.asList(pre, crit, fix, major), cur, false, "preview").tag(), "Preview: the preview");
+        eq("r0.4.2", UpdateCheck.pick(Arrays.asList(pre, crit, fix, major), cur, false, "stable").tag(), "Stable: no preview");
+        eq("r0.4.2", UpdateCheck.pick(Arrays.asList(pre, crit, fix, major), cur, false, "hotfix").tag(), "Hotfix: no preview");
+        eq("r0.4.3-preview", UpdateCheck.pick(Arrays.asList(pre, crit, fix, major), cur, false, "preview").tag(), "Preview: the preview");
         eq("0.4.3-preview", UpdateCheck.pick(Arrays.asList(pre), cur, false, "preview").label(), "its label keeps the suffix");
-        eq("v0.4.3", UpdateCheck.pick(Arrays.asList(pre, rel3), cur, false, "preview").tag(), "a tie: the release wins over its preview");
+        eq("r0.4.3", UpdateCheck.pick(Arrays.asList(pre, rel3), cur, false, "preview").tag(), "a tie: the release wins over its preview");
         int[] p3 = UpdateCheck.appVersion("0.4.3-preview");
         eq(true, UpdateCheck.previewApp("0.4.3-preview"), "a preview build");
         eq(false, UpdateCheck.previewApp("0.4.3"), "a release build");
-        eq("v0.4.3", UpdateCheck.pick(Arrays.asList(pre, rel3), p3, true, "stable").tag(), "the preview app is offered the release of its version");
+        eq("r0.4.3", UpdateCheck.pick(Arrays.asList(pre, rel3), p3, true, "stable").tag(), "the preview app is offered the release of its version");
         eq(null, UpdateCheck.pick(Arrays.asList(pre), p3, true, "preview"), "the preview app is not offered itself");
         eq(null, UpdateCheck.pick(Arrays.asList(rel3), UpdateCheck.appVersion("0.4.3"), false, "preview"), "the release app is not offered its own version");
         eq(true, UpdateCheck.offers("preview", "hotfix") && UpdateCheck.offers("preview", "critical"), "Preview takes every kind");
         // Settings' rows and Home's dot: what another channel offers beyond the player's own pick, and when the dot shows
         List<List<UpdateCheck.Release>> ws = Arrays.asList(Arrays.asList(pre, crit, fix, major));
         UpdateCheck.Update ownS = UpdateCheck.pickAll(ws, cur, false, "stable");
-        eq("v0.4.3-preview", UpdateCheck.elsewhere(ws, cur, false, "stable", ownS).tag(), "Stable: the preview lies beyond");
+        eq("r0.4.3-preview", UpdateCheck.elsewhere(ws, cur, false, "stable", ownS).tag(), "Stable: the preview lies beyond");
         eq("preview", UpdateCheck.channelFor(UpdateCheck.elsewhere(ws, cur, false, "stable", ownS).release), "named as the Preview channel's");
         eq(null, UpdateCheck.elsewhere(ws, cur, false, "preview", UpdateCheck.pickAll(ws, cur, false, "preview")), "Preview: nothing beyond");
         List<List<UpdateCheck.Release>> np = Arrays.asList(Arrays.asList(crit, fix, major));
@@ -276,39 +280,39 @@ public final class UpdateCheckJvmTest {
         UpdateCheck.Update pc = UpdateCheck.pick(Arrays.asList(crit), cur, false, "stable");
         eq(true, UpdateCheck.dot(pc, pc.tag()), "a critical update keeps its dot until installed");
         eq(false, UpdateCheck.skipsHotfix("hotfix"), "Hotfix takes them");
-        eq("v0.4.2", UpdateCheck.pick(Arrays.asList(crit, fix, major), cur, UpdateCheck.skipsHotfix("stable")).tag(), "Stable: a critical fix");
-        eq("v0.4.0", UpdateCheck.pick(Arrays.asList(fix, major), cur, UpdateCheck.skipsHotfix("stable")).tag(), "Stable: the weekly release, not the hotfix after it");
-        eq("v0.4.1", UpdateCheck.pick(Arrays.asList(fix, major), cur, UpdateCheck.skipsHotfix("hotfix")).tag(), "Hotfix: the hotfix");
+        eq("r0.4.2", UpdateCheck.pick(Arrays.asList(crit, fix, major), cur, UpdateCheck.skipsHotfix("stable")).tag(), "Stable: a critical fix");
+        eq("r0.4.0", UpdateCheck.pick(Arrays.asList(fix, major), cur, UpdateCheck.skipsHotfix("stable")).tag(), "Stable: the weekly release, not the hotfix after it");
+        eq("r0.4.1", UpdateCheck.pick(Arrays.asList(fix, major), cur, UpdateCheck.skipsHotfix("hotfix")).tag(), "Hotfix: the hotfix");
         eq(null, UpdateCheck.pick(Arrays.asList(fix), UpdateCheck.appVersion("0.4.0"), UpdateCheck.skipsHotfix("stable")), "Stable on the weekly release: a hotfix after it is not offered");
         // the experimental Android 12 build's asset (..-android12.apk) is taken only by that build, and the other apps never take it, whatever the order
-        UpdateCheck.Asset a12 = new UpdateCheck.Asset("banana-native-v0.1.4-android12.apk", "https://github.com/moceure/BananaNative/releases/download/v0.1.4/banana-native-v0.1.4-android12.apk", 123456789, "sha256:" + HEX);
-        eq("banana-native-v0.1.4.apk", UpdateCheck.apk(rel("v0.1.4", false, false, a12, apk("v0.1.4"))).name, "a normal app skips the android12 asset even when it is listed first");
-        eq(null, UpdateCheck.apk(rel("v0.1.4", false, false, a12)), "a release with only the android12 asset is no update for a normal app");
+        UpdateCheck.Asset a12 = new UpdateCheck.Asset("banana-native-r0.1.4-android12.apk", "https://git.eden-emu.dev/Wick3dPhant0m/BananaNative/releases/download/r0.1.4/banana-native-r0.1.4-android12.apk", 123456789, "sha256:" + HEX);
+        eq("banana-native-r0.1.4.apk", UpdateCheck.apk(rel("r0.1.4", false, false, a12, apk("r0.1.4"))).name, "a normal app skips the android12 asset even when it is listed first");
+        eq(null, UpdateCheck.apk(rel("r0.1.4", false, false, a12)), "a release with only the android12 asset is no update for a normal app");
         UpdateCheck.android12 = true;
-        eq("banana-native-v0.1.4-android12.apk", UpdateCheck.apk(rel("v0.1.4", false, false, apk("v0.1.4"), a12)).name, "the android12 build takes its asset");
-        eq(null, pick(cur, rel("v0.1.4", false, false, apk("v0.1.4"))), "the android12 build is offered no normal APK (it could not install it)");
+        eq("banana-native-r0.1.4-android12.apk", UpdateCheck.apk(rel("r0.1.4", false, false, apk("r0.1.4"), a12)).name, "the android12 build takes its asset");
+        eq(null, pick(cur, rel("r0.1.4", false, false, apk("r0.1.4"))), "the android12 build is offered no normal APK (it could not install it)");
         UpdateCheck.android12 = false;
-        eq(null, pick(cur, rel("v0.1.3", false, true, apk("v0.1.3")), rel("v0.1.2", false, true, apk("v0.1.2"))), "nothing newer");
-        eq(null, pick(cur, rel("v0.1.5", true, true, apk("v0.1.5"))), "a draft is skipped");
-        eq("v0.1.4", pick(cur, rel("v0.1.5", true, true, apk("v0.1.5")), rel("v0.1.4", false, true, apk("v0.1.4"))), "the newest that is no draft");
-        eq("v0.1.4", pick(cur, rel("v0.2.0-rc1", false, true, apk("v0.2.0-rc1")), rel("nightly", false, true, apk("nightly")), rel("v0.1.4", false, true, apk("v0.1.4"))), "non-semver tags skipped");
-        eq("v0.1.10", pick(cur, rel("v0.1.9", false, true, apk("v0.1.9")), rel("v0.1.10", false, true, apk("v0.1.10")), rel("v0.1.4", false, true, apk("v0.1.4"))), "the highest whatever the order");
-        UpdateCheck.Asset zip = new UpdateCheck.Asset("source.zip", "https://github.com/x/y/releases/download/v0.1.6/source.zip", 10, null);
-        eq("v0.1.4", pick(cur, rel("v0.1.6", false, true, zip), rel("v0.1.5", false, true), rel("v0.1.4", false, true, apk("v0.1.4"))), "a release without an APK is skipped");
+        eq(null, pick(cur, rel("r0.1.3", false, true, apk("r0.1.3")), rel("r0.1.2", false, true, apk("r0.1.2"))), "nothing newer");
+        eq(null, pick(cur, rel("r0.1.5", true, true, apk("r0.1.5"))), "a draft is skipped");
+        eq("r0.1.4", pick(cur, rel("r0.1.5", true, true, apk("r0.1.5")), rel("r0.1.4", false, true, apk("r0.1.4"))), "the newest that is no draft");
+        eq("r0.1.4", pick(cur, rel("r0.2.0-rc1", false, true, apk("r0.2.0-rc1")), rel("nightly", false, true, apk("nightly")), rel("r0.1.4", false, true, apk("r0.1.4"))), "non-semver tags skipped");
+        eq("r0.1.10", pick(cur, rel("r0.1.9", false, true, apk("r0.1.9")), rel("r0.1.10", false, true, apk("r0.1.10")), rel("r0.1.4", false, true, apk("r0.1.4"))), "the highest whatever the order");
+        UpdateCheck.Asset zip = new UpdateCheck.Asset("source.zip", "https://git.eden-emu.dev/x/y/releases/download/r0.1.6/source.zip", 10, null);
+        eq("r0.1.4", pick(cur, rel("r0.1.6", false, true, zip), rel("r0.1.5", false, true), rel("r0.1.4", false, true, apk("r0.1.4"))), "a release without an APK is skipped");
         UpdateCheck.Asset http = new UpdateCheck.Asset("x.apk", "http://example.com/x.apk", 10, null);
-        eq(null, pick(cur, rel("v0.1.6", false, true, http)), "an APK without an https link is skipped");
-        UpdateCheck.Asset bad = new UpdateCheck.Asset("x.apk", "https://github.com/x/y/releases/download/v0.1.6/x.apk", 10, "sha256:1234");
-        eq(null, pick(cur, rel("v0.1.6", false, true, bad)), "an APK whose SHA-256 is malformed is skipped");
-        UpdateCheck.Asset upper = new UpdateCheck.Asset("Banana-Native.APK", "https://github.com/x/y/releases/download/v0.1.6/Banana-Native.APK", 10, null);
-        UpdateCheck.Update u = UpdateCheck.pick(Collections.singletonList(rel("v0.1.6", false, true, zip, upper)), cur);
+        eq(null, pick(cur, rel("r0.1.6", false, true, http)), "an APK without an https link is skipped");
+        UpdateCheck.Asset bad = new UpdateCheck.Asset("x.apk", "https://git.eden-emu.dev/x/y/releases/download/r0.1.6/x.apk", 10, "sha256:1234");
+        eq(null, pick(cur, rel("r0.1.6", false, true, bad)), "an APK whose SHA-256 is malformed is skipped");
+        UpdateCheck.Asset upper = new UpdateCheck.Asset("Banana-Native.APK", "https://git.eden-emu.dev/x/y/releases/download/r0.1.6/Banana-Native.APK", 10, null);
+        UpdateCheck.Update u = UpdateCheck.pick(Collections.singletonList(rel("r0.1.6", false, true, zip, upper)), cur);
         eq("Banana-Native.APK", u == null ? null : u.apk.name, "the .apk asset, any case, beside other assets");
         eq(null, u == null ? "x" : u.sha256, "no digest: nothing to compare");
-        u = UpdateCheck.pick(Collections.singletonList(rel("v0.1.4", false, true, apk("v0.1.4"))), cur);
+        u = UpdateCheck.pick(Collections.singletonList(rel("r0.1.4", false, true, apk("r0.1.4"))), cur);
         eq(HEX, u == null ? null : u.sha256, "the digest's hex");
         eq(123456789L, u == null ? null : u.apk.size, "size");
-        eq(null, UpdateCheck.pick(Collections.singletonList(rel("v0.1.4", false, true, apk("v0.1.4"))), null), "no app version: no update");
+        eq(null, UpdateCheck.pick(Collections.singletonList(rel("r0.1.4", false, true, apk("r0.1.4"))), null), "no app version: no update");
         eq(null, UpdateCheck.pick(null, cur), "no list");
-        List<UpdateCheck.Release> withNull = Arrays.asList(null, new UpdateCheck.Release("v0.1.4", false, true, null, null));
+        List<UpdateCheck.Release> withNull = Arrays.asList(null, new UpdateCheck.Release("r0.1.4", false, true, null, null));
         eq(null, UpdateCheck.pick(withNull, cur), "null entries and null assets");
 
         // digests
@@ -324,7 +328,7 @@ public final class UpdateCheckJvmTest {
         eq(UpdateCheck.BAD_DIGEST, UpdateCheck.sha256("sha256:"), "no value");
 
         // cache-busting of the releases list's URL (Updater.releases asks UpdateCheck.busted(source.api, <now>))
-        String fj = "https://git.eden-emu.dev/api/v1/repos/moceure/BananaNative/releases?limit=10", gh = "https://api.github.com/repos/moceure/BananaNative/releases?per_page=10";
+        String fj = "https://git.eden-emu.dev/api/v1/repos/Wick3dPhant0m/BananaNative/releases?limit=10", gh = "https://api.github.com/repos/moceure/BananaNative/releases?per_page=10";
         eq(fj + "&_=1762600000000", UpdateCheck.busted(fj, "1762600000000"), "a URL with a query: & and the token");
         eq(gh + "&_=t", UpdateCheck.busted(gh, "t"), "GitHub's too");
         eq("https://example.test/releases?_=t", UpdateCheck.busted("https://example.test/releases", "t"), "a URL without a query: ?");
@@ -333,7 +337,7 @@ public final class UpdateCheckJvmTest {
         eq("https://example.test/r?a=1&_=t#x", UpdateCheck.busted("https://example.test/r?a=1#x", "t"), "before a fragment");
         eq(true, UpdateCheck.busted(FJ.api, "1").startsWith(FJ.api), "the source's URL is a prefix");
         eq(true, UpdateCheck.busted(GH.api, "1").startsWith(GH.api), "GitHub's as well");
-        eq(FJ.api, UpdateCheck.SOURCES.get(1).api, "the source's own URL is unchanged");
+        eq(FJ.api, UpdateCheck.SOURCES.get(0).api, "the source's own URL is unchanged");
         eq(null, UpdateCheck.busted(null, "t"), "null");
 
         // release notes (ReleaseNotes)

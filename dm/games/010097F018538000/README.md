@@ -37,3 +37,7 @@ The Peanuts Android profile targets update 1.0.6.1267 (`v3080192`). Its main bui
 **Untested.** Game settings › Display offers **Fill the screen** on 1.0.6.1267 through 14 `aspect_plan` rows that nobody has seen on a device (`aspect_plan_untested 1`, and the Fill choice says so). They are every place this build's main has the width,height pairs in data, from a scan of the code on 2026-11-21 with each expected word read on the pack; no community patch stands behind them. With Fill the 3D view may follow the screen, the HUD and menus may not, or the game may draw wrongly or not start. Fit and Stretch are unchanged. Open: every screen, at any shape.
 
 <!-- PEANUTS end -->
+
+## Fast Prepare
+
+For 1.0.6.1267, [shader_files.tsv](shader_files.tsv) adds 36 files beyond the first sources in the shader map. These files can contribute new pairs of known shaders. The [upstream PC scan](https://github.com/igawa6/peanuts-native/commit/4d972983542929c6289bcb29f9ca9f0c3af0160d) reproduced the full tables using 88 of 4,004 files in 4.2 s. The full scan took 8.4 s. Android timing remains unverified.

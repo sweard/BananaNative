@@ -13,6 +13,7 @@
 #include "nvn_count.h"
 #include "nvn_tex.h"
 #include "nvn_dpool.h"
+#include "../vk_android/vka_spanix.h"
 #include "nvn_cmdarena.h"
 #include "../tex/nvn_deswizzle.h"
 #include "nvn_mtl.h"
@@ -798,6 +799,37 @@ NVN(nvnTextureBuilderGetSparseTileLayout, void, const NVNtextureBuilder *b, NVNt
 // when its pages change). Off by default: in another game a flushed range could cover an image a shader writes, whose GPU content the upload would replace
 typedef struct { const uint8_t *mem; uint64_t size; tex_t t; uint64_t stamp; const void *span; } flush_tex;   // stamp: dirty-page generation at registration (tex_dirty_upload); span: its tracked range (nvn_dirty_span), so a check needs no search over every pool
 static flush_tex *g_ft; static size_t g_nft, g_cft; static pthread_mutex_t g_ft_mu = PTHREAD_MUTEX_INITIALIZER;
+// Keep positions in sync under g_ft_mu. Small registries use the linear
+// walk until the first large flush, so unused registrations cost no index work.
+static vksx g_ftix = {.shift = 16, .max_cells = 256};
+static uint64_t *g_ftbits;
+static size_t g_ftcap;
+static void ft_index(size_t i, int add) {
+    uint64_t a = (uintptr_t)g_ft[i].mem;
+    if (add) vksx_insert(&g_ftix, (uint32_t)i, a, a + g_ft[i].size);
+    else vksx_remove(&g_ftix, (uint32_t)i, a, a + g_ft[i].size);
+}
+static void ft_remove(size_t i) {
+    size_t last = --g_nft;
+    if (g_ftbits) {
+        ft_index(i, 0);
+        if (last != i) ft_index(last, 0);
+    }
+    if (last != i) {
+        g_ft[i] = g_ft[last];
+        if (g_ftbits) ft_index(i, 1);
+    }
+}
+static int ft_candidates(uint64_t a, uint64_t n) {
+    if (g_nft < 128 || g_nft > INT32_MAX) return 0;
+    if (g_nft > g_ftcap) {
+        uint64_t *bits = realloc(g_ftbits, (g_cft + 63) / 64 * sizeof *bits);
+        if (!bits) return 0;
+        if (!g_ftcap) for (size_t i = 0; i < g_nft; i++) ft_index(i, 1);
+        g_ftbits = bits; g_ftcap = g_cft;
+    }
+    return vksx_query(&g_ftix, a, a + n, (uint32_t)g_nft, g_ftbits);
+}
 static void ft_add(const tex_t *t) {
     // Buffer textures are views onto the pool buffer the GPU reads directly (tex_mtl in nvn_mtl.m); an upload would push Age of Calamity's 1,048,576-texel R32F one through tex_desc, past Metal's 2D limit
     // A sparse pool's addresses are no memory the CPU writes or flushes, and no range nvn_dirty tracks, so they read as dirty at once: every texture in one, a render target too, came out CPU-written at its first
@@ -811,12 +843,13 @@ static void ft_add(const tex_t *t) {
     if (DM_GAME_TEX_DIRTY_UPLOAD) nvn_dirty_protect(t->mem, t->L.size);   // see nvn_ft_written
 #endif
     g_ft[g_nft++] = (flush_tex){t->mem, t->L.size, *t, st, nvn_dirty_span(t->mem, t->L.size)};
+    if (g_ftbits) ft_index(g_nft - 1, 1);
     pthread_mutex_unlock(&g_ft_mu);
 }
 static void ft_del(uint64_t serial) {
     if (!DM_GAME_TEX_FLUSH_UPLOAD || !serial) return;
     pthread_mutex_lock(&g_ft_mu);
-    for (size_t i = 0; i < g_nft; i++) if (g_ft[i].t.serial == serial) { g_ft[i] = g_ft[--g_nft]; break; }
+    for (size_t i = 0; i < g_nft; i++) if (g_ft[i].t.serial == serial) { ft_remove(i); break; }
     pthread_mutex_unlock(&g_ft_mu);
 }
 // Profile tex_dirty_upload: Tears of the Kingdom fills some textures from the CPU after creating them and publishes them with no NVN flush at all (os::FlushDataCache runs
@@ -826,7 +859,7 @@ int nvn_ft_written(const tex_t *t) {
     if (!DM_GAME_TEX_DIRTY_UPLOAD || !t->serial) return 0;
     int r = 0; pthread_mutex_lock(&g_ft_mu);
     for (size_t i = 0; i < g_nft; i++) if (g_ft[i].t.serial == t->serial) {
-        if (nvn_dirty_since_span(g_ft[i].span, g_ft[i].mem, g_ft[i].size, g_ft[i].stamp)) { r = 1; g_ft[i] = g_ft[--g_nft]; }
+        if (nvn_dirty_since_span(g_ft[i].span, g_ft[i].mem, g_ft[i].size, g_ft[i].stamp)) { r = 1; ft_remove(i); }
         break; }
     pthread_mutex_unlock(&g_ft_mu);
     if (r) mtl_tex_cpu_written(t);
@@ -862,7 +895,7 @@ void nvn_ft_poll(void) {
         scanned += g_ft[cur].size; left--;
         if (nvn_dirty_since_span(g_ft[cur].span, g_ft[cur].mem, g_ft[cur].size, g_ft[cur].stamp)) {
             if (nhit == chit && !(hit = realloc(hit, (chit = chit ? 2 * chit : 64) * sizeof *hit))) die("nvn_ft_poll allocation failed");
-            hit[nhit++] = g_ft[cur].t; g_ft[cur] = g_ft[--g_nft];
+            hit[nhit++] = g_ft[cur].t; ft_remove(cur);
         } else cur++;
     }
     pthread_mutex_unlock(&g_ft_mu);
@@ -872,8 +905,20 @@ void nvn_ft_poll(void) {
 static void ft_flush(const uint8_t *a, uint64_t n) {
     if (!DM_GAME_TEX_FLUSH_UPLOAD || !a || !n) return;
     pthread_mutex_lock(&g_ft_mu);
-    for (size_t i = 0; i < g_nft;)
-        if (g_ft[i].mem < a + n && a < g_ft[i].mem + g_ft[i].size) { mtl_tex_cpu_written(&g_ft[i].t); g_ft[i] = g_ft[--g_nft]; } else i++;
+    if (!g_ftbits && g_nft < 128) {
+        for (size_t i = 0; i < g_nft;)
+            if (g_ft[i].mem < a + n && a < g_ft[i].mem + g_ft[i].size) { mtl_tex_cpu_written(&g_ft[i].t); g_ft[i] = g_ft[--g_nft]; } else i++;
+    } else if (ft_candidates((uintptr_t)a, n)) {
+        // Descending positions ensure the entry moved by ft_remove was already tested.
+        for (int i = vksx_prev(g_ftbits, (int)g_nft - 1); i >= 0; i = vksx_prev(g_ftbits, i - 1))
+            if (g_ft[i].mem < a + n && a < g_ft[i].mem + g_ft[i].size) {
+                mtl_tex_cpu_written(&g_ft[i].t);
+                ft_remove((size_t)i);
+            }
+    } else {
+        for (size_t i = 0; i < g_nft;)
+            if (g_ft[i].mem < a + n && a < g_ft[i].mem + g_ft[i].size) { mtl_tex_cpu_written(&g_ft[i].t); ft_remove(i); } else i++;
+    }
     pthread_mutex_unlock(&g_ft_mu);
 }
 // Flushed ranges (every game): what the CPU published with nvnMemoryPoolFlushMappedRange, as disjoint [lo, hi) spans sorted by start (touching spans merge), dropped with their pool.
@@ -1739,19 +1784,19 @@ NVN(nvnCommandBufferCopyCommands, void, NVNcommandBuffer *c, int n, const NVNcom
 }
 static size_t rec_expand(const uint8_t *rec_, uint8_t *out);
 // A block of canonical records the host builds from control lists (rec_linear): grows by doubling
-typedef struct { uint8_t *buf; size_t n, cap; } rec_blk;
-__attribute__((noinline)) static void rec_grow(rec_blk *b, size_t m) {
+typedef struct { uint8_t *buf; size_t n, cap; } linear_rec_block;
+__attribute__((noinline)) static void rec_grow(linear_rec_block *b, size_t m) {
     size_t cap = b->cap ? b->cap : 4096; while (cap < b->n + m) cap *= 2;
     uint8_t *nb = realloc(b->buf, cap); if (!nb) die("NVN command list: out of memory for a linear copy");
     b->buf = nb; b->cap = cap;
 }
 // Room for m more bytes at the block's end: rec_room takes them, rec_free_room leaves them free
-static inline __attribute__((always_inline)) uint8_t *rec_free_room(rec_blk *b, size_t m) { if (b->n + m > b->cap) rec_grow(b, m); return b->buf + b->n; }
-static inline __attribute__((always_inline)) uint8_t *rec_room(rec_blk *b, size_t m) { uint8_t *p = rec_free_room(b, m); b->n += m; return p; }
+static inline __attribute__((always_inline)) uint8_t *rec_free_room(linear_rec_block *b, size_t m) { if (b->n + m > b->cap) rec_grow(b, m); return b->buf + b->n; }
+static inline __attribute__((always_inline)) uint8_t *rec_room(linear_rec_block *b, size_t m) { uint8_t *p = rec_free_room(b, m); b->n += m; return p; }
 #include "nvn_accel.h"
 // The Vulkan replay does not yet execute ray queries. Preserve the descriptor data in guest storage
 // and report its packed size in GPU order. Never enqueue the application's short-lived CPU pointers.
-static void as_write(rec_blk *b, uint64_t dst, const void *data, uint64_t bytes) {
+static void as_write(linear_rec_block *b, uint64_t dst, const void *data, uint64_t bytes) {
     const uint8_t *src = data;
     while (bytes) {
         uint64_t n = bytes > 16384 ? 16384 : bytes;
@@ -1761,7 +1806,7 @@ static void as_write(rec_blk *b, uint64_t dst, const void *data, uint64_t bytes)
         dst += n; src += n; bytes -= n;
     }
 }
-static void as_submit(rec_blk *b, const void *record) {
+static void as_submit(linear_rec_block *b, const void *record) {
     p_as_build op; memcpy(&op, record, sizeof op);
     for (uint64_t i = 0; i < op.count; i++) {
         const nvn_as_build *a = &op.builds[i];
@@ -1787,7 +1832,7 @@ static void as_submit(rec_blk *b, const void *record) {
 // The game's submitting thread runs this for every record it submits (Xenoblade Chronicles X: about 21,000 records, 12,700 of them compact, 500 KB of command memory, a frame),
 // so a record costs few steps: a run of records that stay as they are is copied with one memcpy, and a compact record expands straight into the block (0.52 ms of CPU a frame
 // there instead of 0.68 when each record went through a buffer; docs/reference/frame-rate.md, "Compact records expanded record by record on the game's thread at submit")
-static void rec_linear(rec_blk *b, uint64_t handle) {
+static void rec_linear(linear_rec_block *b, uint64_t handle) {
     ctl_iter it = { (const uint8_t *)(uintptr_t)handle, 0 }; uint64_t v; op_hdr h;
     while (ctl_next(&it, &v)) {
         const uint8_t *p = ctl_addr(v), *pe = p + ctl_chunk_bytes(v), *run = p;   // [run, p): records not copied yet
@@ -1805,7 +1850,7 @@ static void rec_linear(rec_blk *b, uint64_t handle) {
 }
 // Its records in order, ending in OP_END
 uint8_t *nvn_rec_linear(uint64_t handle, size_t *len) {
-    rec_blk b = {0}; rec_linear(&b, handle);
+    linear_rec_block b = {0}; rec_linear(&b, handle);
     if (len) *len = b.n;
     return b.buf;
 }
@@ -1920,7 +1965,10 @@ static size_t rec_expand(const uint8_t *rec_, uint8_t *out) {
         else { d.count = (int32_t)get32(&q); d.base_vertex = (int32_t)get32(&q); if ((h.op & 0xff) == OPC_DRAW_IDX_INST) { d.base_instance = (int32_t)get32(&q); d.instances = (int32_t)get32(&q); } d.ibuf = get64(&q); }
         size_t k = d.ind ? sizeof d : offsetof(p_draw_idx, ind); memcpy(xrec(out, &n, OP_DRAW_IDX, k), &d, k); break; }
     case OPC_VIEWPORTS: {
-        p_viewports *r = (p_viewports *)xrec(out, &n, OP_VIEWPORTS, sizeof *r); r->first = (int32_t)(a & 0xff); r->n = (int32_t)(a >> 8 & 0xff);
+        int first = (int)(a & 0xff), count = (int)(a >> 8 & 0xff);
+        if (!count || !nvn_vp_range_ok(first, count) || h.size < 8u + 16u * (unsigned)count) return 0;
+        p_viewports *r = (p_viewports *)xrec(out, &n, OP_VIEWPORTS, sizeof *r);
+        r->first = first; r->n = count;
         for (int i = 0; i < r->n; i++) { memcpy(r->v[i], q, 16); q += 16; }
         r->origin = (int32_t)(a >> 16 & 3);   // after the rectangles: origin shares viewport 0's unused near slot (nvn_obj.h p_viewports)
         break; }
@@ -2015,8 +2063,9 @@ NVN(nvnCommandBufferClearDepthStencil, void, NVNcommandBuffer *c, float depth, u
     p_clear_ds *r = REC(c, OP_CLEAR_DS, p_clear_ds); *r = (p_clear_ds){depth, (int)B(dmask), stencil, smask};
 }
 NVN(nvnCommandBufferSetViewports, void, NVNcommandBuffer *c, int first, int n, const float *v) {
-    if (n < 0 || first + n > 16) { LOG("[RED] SetViewports first=%d n=%d", first, n); return; }
-    if (g_rec_compact && first >= 0) {   // the recording's window origin rides in the header (OPC_VIEWPORTS), as in the canonical record
+    if (!nvn_vp_range_ok(first, n)) { LOG("[RED] SetViewports first=%d n=%d", first, n); return; }
+    if (!n) return;
+    if (g_rec_compact) {   // the recording's window origin rides in the header (OPC_VIEWPORTS), as in the canonical record
         uint8_t *q = crec(c, OPC_VIEWPORTS, (uint32_t)first | (uint32_t)n << 8 | (uint32_t)(((dev_t_ *)CB(c)->dev)->origin + 1) << 16, 16 * (size_t)n); memcpy(q, v, 16 * (size_t)n); return;
     }
     p_viewports *r = REC(c, OP_VIEWPORTS, p_viewports); r->first = first; r->n = n;
@@ -2418,7 +2467,7 @@ NVN(nvnQueueSubmitCommands, void, NVNqueue *q, int n, const NVNcommandHandle *h)
     dm_host_work++; mtl_prepare(); dm_host_work--;
     gfx_enter();
     uint64_t t0 = now_ns(), c0 = plat_clock_ns(CLOCK_THREAD_CPUTIME_ID), i0, y0, s0 = thr_sys_ns(); thr_counts(&i0, &y0);
-    rec_blk blk = {0}; uint64_t lh_[16], *lh = n <= 16 ? lh_ : malloc(sizeof *lh * (size_t)n);
+    linear_rec_block blk = {0}; uint64_t lh_[16], *lh = n <= 16 ? lh_ : malloc(sizeof *lh * (size_t)n);
     if (!lh) die("NVN submit: out of memory for %d handles", n);
     if (g_rec_hint && (blk.buf = malloc(g_rec_hint))) blk.cap = g_rec_hint;
     for (int i = 0; i < n; i++) {   // offsets first: the block moves while it grows
@@ -3624,7 +3673,7 @@ typedef struct { const uint8_t *phys; uint64_t gen; } vpte;
 struct vpool { const pool_t *pool; uint8_t *base; uint64_t len, size, top; int nrun; struct { uint64_t lo, hi; } run[NVRUN]; vpte **pt; };   // len: reserved; size: the pool's; top: highest mapped end so far (logged per 128 MB)
 static struct vpool **g_vp; static int g_nvp, g_cvp;   // the pools with a range of their own, under g_vp_mu
 static pthread_mutex_t g_vp_mu = PTHREAD_MUTEX_INITIALIZER;
-static _Atomic uint64_t g_vp_gen;   // bumped per mapping request
+static _Atomic uint64_t g_vp_gen;   // bumped per mapping request and pool removal
 static struct vpool *vpool_of(const pool_t *o) { return o->vp; }
 static uint8_t *vpool_reserve(pool_t *o) {   // → the reserved range, or NULL
     if (!(o->flags & 0x200)) return NULL;
@@ -3654,6 +3703,7 @@ static void vpool_drop(pool_t *o) {   // caller holds g_vp_mu
     munmap(v->base, v->len);
     for (uint64_t l = 0; l < (v->size + (2u << 20) - 1) >> 21; l++) free(v->pt[l]);
     for (int i = 0; i < g_nvp; i++) if (g_vp[i] == v) { memmove(&g_vp[i], &g_vp[i + 1], (size_t)(g_nvp - 1 - i) * sizeof *g_vp); g_nvp--; break; }
+    atomic_fetch_add(&g_vp_gen, 1);   // cached translations must not outlive a removed pool
     free(v->pt); free(v); o->vp = NULL;
 }
 static void vpool_release(pool_t *o) { pthread_mutex_lock(&g_vp_mu); vpool_drop(o); pthread_mutex_unlock(&g_vp_mu); }
@@ -4364,7 +4414,8 @@ NVN(nvnCommandBufferSetDepthBounds, void, NVNcommandBuffer *c, uint32_t en, floa
 // Absolum (FNA3D's NVN driver) keeps the lower-left window origin and sets viewport 0's swizzle every frame (NEGATIVE_Y: clip y negated, how a GL-heritage renderer flips its picture).
 // Ignored, its whole picture came out upside down. The replay applies it to the viewport (draw in nvn_mtl.m)
 NVN(nvnCommandBufferSetViewportSwizzles, void, NVNcommandBuffer *c, int first, int n, const NVNviewportSwizzle *s) {
-    if (n < 0 || first < 0 || first + n > 16) { LOG("[RED] SetViewportSwizzles first=%d n=%d", first, n); return; }
+    if (!nvn_vp_range_ok(first, n)) { LOG("[RED] SetViewportSwizzles first=%d n=%d", first, n); return; }
+    if (!n) return;
     p_vp_swizzle *r = REC(c, OP_VP_SWIZZLE, p_vp_swizzle); r->first = first; r->n = n;
     for (int i = 0; i < n; i++) for (int k = 0; k < 4; k++) r->sw[i][k] = (uint8_t)((s[4 * i + k] ^ 2 * k) & 7);
 }

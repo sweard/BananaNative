@@ -18,6 +18,7 @@ static const void *test_section(const char *sect, unsigned long *size) {
 #define plat_table test_section
 #include "../hle.c"
 #include "../loader.c"
+int dm_opmode(void) { return 0; }   // synthetic loader runs in handheld mode
 #undef plat_table
 
 struct dm_flags g_flag;

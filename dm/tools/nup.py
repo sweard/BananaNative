@@ -258,18 +258,17 @@ class Nup:
             if off < end: raise Error(f'{self.path}: overlapping extents at {off:#x}')
             end = off + stored
 
-    def _check_tree(self):   # no directory is its own descendant (a walk ends)
-        state = bytearray(self.nd)   # 0 unseen, 1 on the path, 2 done
+    def _check_tree(self):   # each package's directories form a tree (a walk ends and yields each path once); packages may share a directory
         for p in self.packages:
-            for r in (p.root, p.exefs, p.romfs):
-                if r == NONE or state[r]: continue
-                stack = [(r, iter(self._dir_kids(r)))]; state[r] = 1
+            seen = bytearray(self.nd)
+            for r in (p.root, p.exefs, p.romfs):   # exefs and romfs are the root's own children: walked from the root, skipped here
+                if r == NONE or seen[r]: continue
+                seen[r] = 1; stack = [r]
                 while stack:
-                    d, it = stack[-1]
-                    k = next((k for k in it if k < self.nd), None)
-                    if k is None: state[d] = 2; stack.pop(); continue
-                    if state[k] == 1: raise Error(f'{self.path}: directory {k} contains itself')
-                    if not state[k]: state[k] = 1; stack.append((k, iter(self._dir_kids(k))))
+                    for k in self._dir_kids(stack.pop()):
+                        if k < self.nd:
+                            if seen[k]: raise Error(f'{self.path}: directory {k} is reached twice in package {p.index} (a cycle or a shared directory)')
+                            seen[k] = 1; stack.append(k)
 
     # ---- records ----
     def _dir_kids(self, d):
@@ -338,7 +337,7 @@ class Nup:
             for n, d in own.items():
                 if d == NONE: kids.pop(n, None)
                 else: kids[n] = d
-            return sorted(kids.items(), key=lambda c: c[0].encode())
+            return sorted(kids.items(), key=lambda c: os.fsencode(c[0]))   # the name's own bytes: a name that is not UTF-8 sorts too
         if k >= self.nd: raise NotADirectoryError(errno.ENOTDIR, 'not a directory', self.path)
         return [(os.fsdecode(self.name(c)), c) for c in self._dir_kids(k)]
 
@@ -565,9 +564,16 @@ class _Zstd(io.RawIOBase):
                      'copy it again from the computer that made it (check it there with `nup verify`), or make it again')
     def _load(self):
         with _Raw(self.path, self.start, self.stored) as r: comp = r.readall()
-        try: self.data = zstd().decompress(comp)
+        out = bytearray()   # every frame of the extent, as zstd's decompress and the host's reader (nup_image.h) take them, to one byte past the record's size in all:
+        try:                # a frame that inflates further is refused unread
+            while True:
+                d = zstd().ZstdDecompressor(); out += d.decompress(comp, max_length=self.length + 1 - len(out))
+                if len(out) > self.length or not d.eof: break
+                comp = d.unused_data
+                if not comp: break
         except Exception as e: raise self._refused(e) from None
-        if len(self.data) != self.length: raise self._bad(len(self.data))
+        if len(out) != self.length or not d.eof: raise self._bad(len(out))
+        self.data = bytes(out)
         self.head = None
     def _prefix(self, n):
         """The file's first n bytes (n below its length), decompressed from as much of the extent as they need"""

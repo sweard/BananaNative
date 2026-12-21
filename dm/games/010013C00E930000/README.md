@@ -56,3 +56,7 @@ General host changes first needed here; each applies to every game:
 - The pad layout disagrees: the profile has no `pad_layout` (the default `simple`, 2D) and the notes say 2D, but README.md's touch-controls paragraph does not list this game among those that start in 2D.
 - Whether it reads touch in handheld mode has not been tried.
 - The one geometry shader does not build.
+
+### Targeted shader sources for v655360
+
+The [source list](shader_files.tsv) covers 20 RomFS files for v655360, including 5 paths missing from first appearances in the shader map. The paths come from the [Peanuts Native split](https://github.com/igawa6/peanuts-native/commit/c3b1393ec1f66b32474c2979b767c322c85d57b8). Banana keeps its own shader tables and falls back to a full scan on a mismatch. Preparation time on a phone remains unmeasured here.

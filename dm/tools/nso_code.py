@@ -6,6 +6,7 @@ A data block is a stretch of at least DATA_MIN bytes between FDE ranges in which
 (.NET NativeAOT on SDK 18) starts its text with 1.7 MB of data that no code references (no adrp, no relocation): 62% of its words do not decode, and 6,858 of the
 rest read as instructions that use x18, which a linear sweep would rewrite. Code without unwind information (zlib, libunwind's register restore) stays code: it decodes."""
 import struct
+import sys
 
 DATA_MIN = 0x1000
 
@@ -291,10 +292,19 @@ def sead_param(regs):
     return n | m << 5 | c << 10
 
 
+def _sead_words(img, text_end):
+    # A tuple keeps a Python integer per instruction alive throughout the scan.
+    # On a 192 MiB text segment that alone costs close to 2 GiB on Android.
+    size = text_end // 4 * 4
+    if sys.byteorder == 'little' and 0 <= size <= len(img) and struct.calcsize('I') == 4:
+        return memoryview(img)[:size].cast('I')
+    return struct.unpack_from(f'<{text_end // 4}I', img, 0)
+
+
 def sead_check(img, text_end, off):
     """sead_site()'s registers for a given offset (a profile row), or a reason it is not the controller's sdiv"""
     if off % 4 or not 0 <= off < text_end: return None, f'{off:#x} is not in the text'
-    w = struct.unpack_from(f'<{text_end // 4}I', img, 0)
+    w = _sead_words(img, text_end)
     r = sead_site(w, off // 4)
     return (r, None) if r else (None, f'{off:#x} ({w[off // 4]:08x}) is not the controller\'s sdiv of 60 by its interval')
 
@@ -302,7 +312,7 @@ def sead_check(img, text_end, off):
 def sead_find(img, text_end):
     """(offset, (N, M, C), why): the controller's sdiv, or None and why not (a why starting [RED] when the search found a controller it could not take; '' for a main without one)"""
     import bisect
-    w = struct.unpack_from(f'<{text_end // 4}I', img, 0)
+    w = _sead_words(img, text_end)
     try: fns = fde_ranges(img)
     except (AssertionError, ValueError, struct.error, IndexError): return None, None, ''   # no unwind table: no function bounds to check a controller by
     starts = [s for s, _ in fns]

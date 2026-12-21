@@ -21,7 +21,7 @@ JAVA_DIR = REPO / 'android/app/src/main/java/dev/nxnative/android'
 SRC = [JAVA_DIR / 'LogDigest.java', JAVA_DIR / 'ExitNotice.java', REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/LogDigestJvmTest.java']
 RULES, NOISE = REPO / 'dm/tools/log_rules.tsv', REPO / 'dm/tools/log_noise.tsv'
 GRADLE = REPO / 'android/app/build.gradle'
-DOCS = 'https://git.eden-emu.dev/moceure/BananaNative/src/branch/android/'
+DOCS = 'https://git.eden-emu.dev/Wick3dPhant0m/BananaNative/src/branch/android/'
 
 NONE, SIGNALED, LOW_MEMORY, CRASH_NATIVE = -1, 2, 3, 5
 RUN = f'v=1\ntitle={TID}\nname=Test Game\npid=1234\nstart=1700000000000\nstate=running\nlog={TID}-20261109-101010.log\n'
@@ -213,7 +213,7 @@ class Packaging(unittest.TestCase):
     def test_docs_base_is_the_updaters_forgejo(self):
         u = (JAVA_DIR / 'UpdateCheck.java').read_text()
         self.assertIn('FORGEJO_HOST = "git.eden-emu.dev"', u)
-        self.assertIn('REPO = "moceure/BananaNative"', u)
+        self.assertIn('REPO = "Wick3dPhant0m/BananaNative"', u)
         self.assertIn(f'DOCS_BASE = "{DOCS}"', (JAVA_DIR / 'LogDigest.java').read_text())
 
 

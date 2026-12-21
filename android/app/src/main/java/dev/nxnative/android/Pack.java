@@ -184,22 +184,15 @@ final class Pack {
         return ShaderLibs.playable(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT);
     }
 
-    /**
-     * An optional shader update: this APK's shader library is missing, an older one plays (ShaderLibs.playable) and no small delta update starts by itself
-     * ({@link #deltaAutomatic}: no manifest row for it, or one that translates more than a quarter of the set), so the card says an update is available and the game's page
-     * offers it. The game plays as before until the player asks
-     */
+    /** The game page offers a shader update whenever an older version still plays. */
     static boolean shaderUpdateAvailable(File dir, String titleId) {
         return !ShaderLibs.noShaderStep(titleId) && libraryProblem(dir, titleId) != null && playableLibrary(dir, titleId) != null && !deltaAutomatic(dir, titleId);
     }
 
-    /**
-     * Whether the delta update of this pack starts by itself (ShaderLibs.autoDelta): the profile's manifest knows its older library, and either nothing plays meanwhile or the
-     * update is small. Otherwise the game's page offers it (shaderUpdateAvailable) and nothing starts
-     */
+    /** Only required updates with a known delta can start automatically. */
     static boolean deltaAutomatic(File dir, String titleId) {
         Profile p = Profile.of(titleId);
-        return p != null && !p.noShaderStep && ShaderLibs.autoDelta(deltaShaders(dir, titleId), p.shaderTotal, playableLibrary(dir, titleId) != null || legacyLibrary(dir, titleId) != null);
+        return p != null && !p.noShaderStep && ShaderLibs.autoDelta(deltaShaders(dir, titleId), playableLibrary(dir, titleId) != null || legacyLibrary(dir, titleId) != null);
     }
 
     /**

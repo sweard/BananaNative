@@ -36,7 +36,7 @@ From the title: `L+R`, then four separate `A` presses select Championship, the f
 
 Played with the Android app on the AYN Odin 3 (Adreno 830, 24 GB), on the phone's own driver and on Turnip v32 (2026-11-19): title, menus and races, about 60 fps. A race in Docked (1080p) takes about 14.5 ms of GPU time (DLSS 960x540 to 1920x1080 on the stand-in, GSR 2); in Handheld about 12.3 ms (640x360 to 1920x1080). Memory: the host's footprint up to about 1 GB on the phone's driver and 3 GB on Turnip, GPU memory up to about 4.6 GB ([readiness.tsv](readiness.tsv)).
 
-- **Pack.** `pack_android.py` builds 2,914 of its 2,976 shaders; the 62 that fail are its 31 task and 31 mesh programs, which the game does not use on the tested route (no mesh draw is made). Since 2026-11-22 the profile's [`vk_delta.tsv`](vk_delta.tsv) lists those 62 as not built (`-`) for Vulkan chain `6eaa66f9f1e4` and inputs `48fb7f0c192e`, so the phone's Prepare passes without them: in 0.3.50 it stopped with `62 of 2976 shaders did not build: no library written (DMSH_VK_REQUIRE_ALL)` (Forgejo #566; [the shaders step fails on a shader that does not build on the Mac either](../../../docs/reference/packing.md#the-phones-shaders-step-fails-on-a-shader-that-does-not-build-on-the-mac-either)). The cause, task and mesh programs without a mesh layout in the Vulkan chain, is open.
+- **Pack (resolved, #566).** The Vulkan build for v262144 now translates all 2,976 shaders, including the 31 task and 31 mesh programs previously excluded by [the delta manifest](vk_delta.tsv). The tested gameplay route made no mesh draws, so rendering on that path remains unverified.
 - **Choices.** Docked (1080p) and Handheld from the `graphics_scale` rows, and the Upscaler row (`dlss_standin`): see [Graphics on Android](#graphics-on-android).
 - **Starter set.** [shader_first.tsv](shader_first.tsv): the 391 shaders a first start with no library asked for, from one run on the phone's driver. Without a library the picture is black for the whole first route while they build.
 - **Not in the profile.** A prewarm seed: the key lists of runs on both drivers (254 pipelines) were made and play their keys back in 0.1 s; the seed is a binary file built from them.
@@ -78,8 +78,13 @@ The broader native graphics suite completes its other targets but fails the cloc
 
 Regression level: moderate, because shared shader extraction and translation changed, with the new paths gated by resource signatures or NVN2 instruction/layout semantics. The Binding of Isaac Rebirth is the light original-NVN smoke test: its 19 translated shaders are unchanged, it reaches the same route with no new red log messages, and `regress.py check --quick` passes. The Mac was busy during that run, so its timing differences are not treated as performance evidence. Fast Fusion itself covers the new paths through the title, menus and first race described above.
 
+The v262144 targeted scan now reads 445 of 3,355 files. Its tables and shader package match the full scan, including the 31 mesh-to-pixel pairs in the shader facts.
+
 ## Found on this game
 
+- [Targeted scan fell back on legacy mesh pairs](../../../docs/reference/packing.md#legacy-mesh-pairs-trigger-a-full-shader-scan-android).
+
+- [NVN2 task and mesh shaders fail on primitive IDs and narrow payloads](../../../docs/reference/shaders.md#nvn2-task-and-mesh-shaders-fail-on-primitive-ids-and-narrow-payloads).
 - [A key's copy moved from the place the profile's map names](../../../docs/reference/packing.md#a-keys-copy-moved-from-the-place-the-profiles-map-names): `_clock.w3d` also holds two keys the map names under `blocker_full.w3d` (upstream nxnative #3130); the split keeps the map's place.
 - SHN resources and embedded shader objects.
 - Subword task and mesh payload accesses.

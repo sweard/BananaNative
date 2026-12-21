@@ -57,6 +57,19 @@ def image(body, at=3, head=HEAD, second=None):
 
 
 class SeadRate(unittest.TestCase):
+    def test_instruction_view(self):
+        image = struct.pack('<III', 0xffffffff, NOP, RET) + b'xyz'
+        words = nso_code._sead_words(image, len(image) - 1)
+        self.assertEqual(list(words), [0xffffffff, NOP, RET])
+        self.assertEqual(list(words[1:]), [NOP, RET])
+        if sys.byteorder == 'little':
+            if not isinstance(words, memoryview):
+                self.fail("expected a zero-copy instruction view")
+            self.assertIs(words.obj, image)
+        with self.assertRaises(struct.error):
+            nso_code._sead_words(image, len(image) + 1)
+
+
     def test_forms(self):
         for body, at, regs in ((DKB, 3, (8, 21, 20)), (OOT, 2, (8, 21, 20)), (SPLAT, 3, (8, 20, 0))):
             img, site = image(body, at, head=[0x29402c08] + HEAD[1:] if regs[2] == 0 else HEAD)   # ldp w8, w11, [x0] where the controller is in x0

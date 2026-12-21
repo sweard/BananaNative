@@ -146,9 +146,20 @@ static void ue_set_apply(const ue_set_row *r0, const ue_set_row *on, ue_set_st *
 }
 void dm_ue_set_tick(void) {
 #ifdef DM_GAME_UE_SET
+#ifdef DM_GAME_CATALOG
+    static const ue_set_row rows_all[][DM_WIDTH_UE_SET] = DM_GAME_UE_SET;
+    __auto_type rows = rows_all[DM_INDEX_UE_SET];
+#else
     static const ue_set_row rows[] = DM_GAME_UE_SET;
+#endif
+
+#ifdef DM_GAME_CATALOG
+    size_t N = DM_GAME_NUE_SET;
+    static ue_set_st st[DM_WIDTH_UE_SET];
+#else
     enum { N = sizeof rows / sizeof rows[0] };
     static ue_set_st st[N];
+#endif
     for (size_t i = 0; i < N; i++) {
         size_t k = 0; while (strcmp(rows[k].name, rows[i].name)) k++;
         if (k != i) continue;   // a variable's rows are handled at its first

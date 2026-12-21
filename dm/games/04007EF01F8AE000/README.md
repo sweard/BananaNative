@@ -77,6 +77,9 @@ Keyboard in a window: J K U I are A B X Y, WASD the left stick, Shift + arrows t
 - [Adaptive NPU scheduling for FG2](../../../docs/reference/frame-rate.md#adaptive-npu-scheduling-for-fg2-android) under [offline evaluation](#vela-0280-phase-6a-5-adaptive-scheduling).
 - [FG2 original and prediction order](../../../docs/reference/frame-rate.md#fg2-original-and-prediction-order-android) in the [5D comparison](#vela-0280-phase-5d-response-modes).
 - [FG2 low-motion detection](../../../docs/reference/frame-rate.md#fg2-low-motion-detection-android) in the [6B device comparison](#vela-0280-phase-6b-low-motion).
+
+- [Prepare retains Python tool globals between steps](../../../docs/reference/packing.md#prepare-retains-python-tool-globals-between-steps-android). After the full shader build on a Thor, Android reported about 2.3 GiB of swap for the idle packer. How much belonged to Python cycles remains open.
+
 - [The Switch 2's order inside a GOB](../../../docs/reference/nvn-objects.md#the-switch-2s-order-inside-a-gob): its native SDK 22.2.0 driver confirms the owning-device layout flag; its main initializes device flags `0x400` (offline evidence, not a gameplay retest).
 - [Scaled shared memory addresses](../../../docs/reference/shaders.md#scaled-shared-memory-addresses) and IMAD.HI adds a register pair, and IMAD.X its carry: the dark map.
 - Pending clears land before a compute dispatch: battles and scene changes blown white.

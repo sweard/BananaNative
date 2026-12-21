@@ -559,6 +559,7 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 - **Symptom:** (Android) none seen on its own: found by reading. With frame generation on, a GPU hang leaves the present thread in `vka_fg_frame` for good; a frame generation submission that fails leaves the same wait three game frames later.
 - **Cause:** the wait for a slot's last submission was `vkWaitForFences` without a time limit, and the submission did not ask `vka_hung()`, where `present_one` bounds both. A fence that was reset and then not submitted is never signalled.
 - **Fix:** `vka_fg_frame` returns at once after a hang, waits for the slot's fence in 100 ms steps until the hang is known (as `present_one`), submits nothing after it, and gives a slot whose submission failed a signalled fence again.
+- **Android replay:** A wait can also return an error before a hang is declared. Native FG and LSFG now keep the previous slot and its pins until a successful wait. They drop the incoming image on failure and report device loss immediately.
 - **Found on:** [Mario Kart 8 Deluxe](../../dm/games/0100152000022000/README.md) on the AYN Thor, 2026-11-20, with `DM_VK_TEST_HANG=2,900`: the hang is found after 6.1 s and the host exits with and without the change; the exit ran into its 1.5 s limit (`graceful exit not done in 1.5 seconds`) in one run of two before the change and in one run after it, so that overrun has another cause (open).
 ### A present copy that waited for its frame's timeline value came after the next frame's work (Android)
 
@@ -821,6 +822,14 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 - **Open:** GPU times in logs from before the fix on such a driver are low by the factor (T30 on an Adreno 740: multiply by 1.57), and so are the notes written from them. Why T30 reports 33.11 ns was not looked at (the driver's).
 - **Found on:** [Mario Kart World](../../dm/games/0400C3F00006E000/README.md) on an AYN Thor (Adreno 740, Android 13).
 
+### GPU timing exceeds the host time available (Android)
+
+- **Symptom:** after calibration the reported GPU busy time exceeds the frame interval for sustained periods. A live part can also appear to start trillions of seconds after the first.
+- **Cause:** the host accepted a median tick without checking whether the corresponding GPU work could fit in the elapsed host time. Separately, a queued query reset can leave the preceding submission's results readable. Unsigned subtraction of a preceding timestamp wraps.
+- **Fix:** during calibration, divide each submission's time from recording to completion by its GPU tick span. Keep the driver's period if the measured tick exceeds the tightest bound beyond the calibration tolerance. For live logging, wait for a fresh ordered pair before computing offsets. Fence completion still provides the final timings.
+- **Check:** `t_android_tstick` covers the upper bound, stale pairs and reversed timestamps.
+- **Found on:** [Ocarina of Time](../../dm/games/0400486024DEC000/README.md#found-on-this-game).
+
 ### A desired present time chosen before the present's waits (Android)
 
 - **Symptom:** with display timing (`VK_GOOGLE_display_timing`) a frame meant to be held for its period went out late or untimed after a slow present: the desired time handed to `vkQueuePresentKHR` was already past.
@@ -876,3 +885,9 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 - **Check:** `t_fpslock` (`vmode_check`: a row and gates of its own, through `dm_fps_lock_tick`): a frame limit of 30 at start writes the 30 fps form (the half-speed case), with `dm_fps_limit_step`, `nxhost_fps_limit_get` and `dm_fps_cap_get` at 30; live limits of 0, 45, 60 and 20 give the game's pair, the 30 fps form, the game's pair, and the 30 fps form with the limiter waiting; the game picking its own 30 fps form while the limit or the cap holds keeps that form when they go; the lower of the cap and the limit counts; a cap the row cannot hold (45) leaves the game's own; the game setting the interval alone keeps its mode; a pack with no gates, only the interval's or only the mode's leaves the row unused, and the game's own pair stays as it sets it. Phone (REDMAGIC Astra, Adreno 830, Turnip Gen8 V39; the game's row and gates from its profile, its main prepared again): the gates report the game's own sets (interval 2 at boot, then 1 and on in play); with `DM_FPS_LIMIT=30` and no cap the host writes the 30 fps form (`… (the frame limit)`) and the game holds 30.1 fps, and the same 3 s walk from the save takes the marker from 1317 m to 1290 m, against 1293 m at the game's own 60 (54-57 fps there, with the GPU clock floor off), the game's clock 5 minutes on in 5 s in both; a cap of 30 lifted live gives back the pair the game set, 1 and 1. The game's main menu and map keep its 60 fps form (no setter call), and a state where it picks its own 30 fps form was not reached from the save: that case rests on `t_fpslock`. Before the review the walk under the limit covered 12 m against 24.
 - **Found on:** [Xenoblade Chronicles X: Definitive Edition - Nintendo Switch 2 Edition](../../dm/games/0400453019AA8001/README.md#frame-rate-and-resolution); the pair's meaning follows the notes of [xcx-recomp](https://github.com/jmars125/xcx-recomp) (`recomp/patches-upd.txt`, MIT) on the Switch game's 2.0.0 main, located again in this build by its code.
 
+### Read the live frame limit without enabling engine frame steps
+
+- **Symptom:** A menu advances one tick per present while battles use elapsed time.
+- **Cause:** A frame step state page also changes engine pacing and rounds the selected cap to whole vsyncs.
+- **Fix:** A build-specific stub can set `ctx.limit_only`. The loader validates `FPS_LIMIT_STATE_OFF` immediately after the key page. The host writes the integer cap at startup and on live changes. Zero means uncapped.
+- **Found on:** [Hyrule Warriors](../../dm/games/0100AE00096EA000/README.md#android-menu-timing)

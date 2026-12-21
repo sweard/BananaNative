@@ -65,8 +65,9 @@ def clone(src, dst):   # an APFS clone on the same volume, else a copy (Windows 
 def same(f, d): return d.is_file() and (f.read_bytes() == d.read_bytes() if in_nup(f) else filecmp.cmp(f, d, shallow=False))
 
 
-def exefs(src, dst):
+def exefs(src, dst, npdm=None):
     files = sorted(f for f in src.iterdir() if f.is_file() and not f.name.startswith('.'))
+    if npdm is not None and npdm != src / 'main.npdm': files.append(npdm)
     if dst.is_dir() and {f.name for f in files} == {f.name for f in dst.iterdir()} and all(same(f, dst / f.name) for f in files): return
     tmp = dst.with_name(dst.name + '.partial')
     shutil.rmtree(tmp, ignore_errors=True); tmp.mkdir(parents=True)
@@ -189,12 +190,29 @@ def version_part(dump, vers, ver, part):   # a version's exefs or romfs: its own
     except (OSError, nup.Error): return own
 
 
+def program_npdm(exe):
+    """An update can omit unchanged metadata. Never substitute code or cross package/title boundaries."""
+    own = exe / 'main.npdm'
+    ref = nup.split(exe)
+    if not ref or not ref[0].endswith('.nup') or not re.fullmatch(r'update/\d+/exefs', ref[1]): return own
+    n = nup.open_nup(ref[0])
+    update = n.select(ref[1].removesuffix('/exefs'))
+    if update.exefs == nup.NONE or n.lookup(update.exefs, 'main.npdm') is not None or not (exe / 'main').is_file(): return own
+    base = next((p for p in n.packages if p.kind == nup.BASE), None)
+    if base is None or not base.title_id or base.title_id != update.title_id: return own
+    candidate = romfs.Path(f'{n.path}:base/exefs/main.npdm')
+    if candidate.is_file() and program_id(candidate) == base.title_id: return candidate
+    return own
+
+
 def selected_program(dump, app, vers, ver):
     """Resolve the selected version before loading a profile, preserving DLC ownership."""
     src = version_dir(dump, vers, ver)
     exe = version_part(dump, vers, ver, 'exefs')
     rom = version_part(dump, vers, ver, 'romfs')
-    pid = program_id(exe / 'main.npdm')
+    npdm = program_npdm(exe)
+    if not npdm.is_file(): raise Error(f'{src}: no exefs/main.npdm for this program')
+    pid = program_id(npdm)
     if pid != app:
         own_rom = src / 'romfs'
         if app >> 56 != 1 or pid != app + (3 << 56) or exe != src / 'exefs' or rom != own_rom or not own_rom.is_dir() or not any(own_rom.iterdir()):
@@ -295,9 +313,10 @@ def dlc_required_version(rom):
 
 
 def pack_version(src, app, out, say=print):   # one version's folder (base/ or updates/<version>/) → out/ExeFS and out/RomFS.img
-    if not (src / 'exefs/main').is_file() or not (src / 'exefs/main.npdm').is_file() or not (src / 'romfs').is_dir(): raise Error(f'{src}: no exefs/main, exefs/main.npdm and romfs')
-    if (pid := program_id(src / 'exefs/main.npdm')) != app: raise Error(f'{src}: program ID {pid:016X}, the base is {app:016X}')
-    exefs(src / 'exefs', out / 'ExeFS')
+    npdm = program_npdm(src / 'exefs')
+    if not (src / 'exefs/main').is_file() or not npdm.is_file() or not (src / 'romfs').is_dir(): raise Error(f'{src}: no exefs/main, exefs/main.npdm and romfs')
+    if (pid := program_id(npdm)) != app: raise Error(f'{src}: program ID {pid:016X}, the base is {app:016X}')
+    exefs(src / 'exefs', out / 'ExeFS', npdm)
     pack(src / 'romfs', out / 'RomFS.img', say)
 
 

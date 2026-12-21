@@ -45,7 +45,7 @@ public final class ShaderStateJvmTest {
                 System.out.println("need " + ShaderState.need(a[1].equals("1"), a[2].equals("1"), a[3].equals("1"), a[4].equals("1")));
                 break;
             case "autodelta":
-                System.out.println("autodelta " + ShaderLibs.autoDelta(Integer.parseInt(a[1]), Integer.parseInt(a[2]), a[3].equals("1")));
+                System.out.println("autodelta " + ShaderLibs.autoDelta(Integer.parseInt(a[1]), a[2].equals("1")));
                 break;
             case "skip":
                 System.out.println("skip " + ShaderState.canSkipShaders(a[1].equals("1"), a[2].equals("1"), a[3].equals("1"), a[4].equals("1")));

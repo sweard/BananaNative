@@ -7,6 +7,7 @@ void dm_thread_service_connect(void) {}   // threads started so far have nothing
 #include <stddef.h>
 
 struct dm_flags g_flag;
+int dm_opmode(void) { return 0; }   // synthetic loader runs in handheld mode
 uint64_t now_ns(void) { return 0; }
 void gate_register(uint64_t a, const char *k, int n, uint64_t o) { (void)a; (void)k; (void)n; (void)o; }
 void hlecount_seal(void) {}

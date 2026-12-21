@@ -44,8 +44,10 @@ int main(void) {
     assert(pin_of(NVN_MIN_FILTER_LINEAR, 3, 3) == -1 && pin_of(NVN_MIN_FILTER_NEAREST, 0, 0) == -1);   // no mip filter: no level is chosen by the clamp
     assert(pin_of(LML, 2, 3) == -1 && pin_of(LML, 0, 1000) == -1);   // a range (an explicit level in the shader picks within it)
     assert(pin_of(LML, 2.5f, 2.5f) == -1 && pin_of(LML, -1, -1) == -1 && pin_of(LML, 16, 16) == -1);
-    // Pin the same normalized range that sampler_of gives Vulkan.
-    assert(pin_of(LML, NAN, NAN) == 0 && pin_of(LML, 3, 2) == 3 && pin_of(LML, NAN, 3) == -1);
+    // Match the Vulkan sampler's normalized bounds. NaN minimum becomes zero and the upper bound cannot fall below the minimum.
+    assert(pin_of(LML, NAN, NAN) == 0 && pin_of(LML, NAN, 2) == -1);
+    assert(pin_of(LML, 3, 1) == 3 && pin_of(LML, 3, NAN) == 3);
+    assert(pin_of(LML, 3, 2) == 3 && pin_of(LML, NAN, 3) == -1);
 
     // An upsample pass (Breath of the Wild's glow, TOTK's 327ae8bbb37f7e51, DKB's ad1a5991aaad135e): renders level 2 of a 5-level chain, its sampler pins level 3.
     // The view of the levels below (0+2) read level 1, a sharper one; the view of level 3 alone reads level 3, as the uncut view would, without the attached level
@@ -122,7 +124,8 @@ int main(void) {
 
 def production_functions(source):
     """Compile the production mip selection and memo checks without Vulkan."""
-    lod = source[source.index('static void sampler_lod('):source.index('static VkSampler sampler_of(')]
+    start_lod = source.index('static void sampler_lod(')
+    lod = source[start_lod:source.index('\n}', start_lod) + 2]
     start = source.index('static int fb_samp_pin(const samp_par *p)')
     end = source.index('static _Thread_local int t_view_sid;')
     memo = next(line for line in source.splitlines() if line.endswith('} vmemo;'))

@@ -8,7 +8,7 @@ APPIMAGETOOL_VERSION=1.9.1
 APPIMAGETOOL_SHA256=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
 RUNTIME_VERSION=20251108   # (github.com/AppImage/type2-runtime: runtime-aarch64)
 RUNTIME_SHA256=00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444
-FONTTOOLS_VERSION=4.67.0   # (as .github/requirements/lint.txt; a wheel, not hash-checked)
+FONTTOOLS_VERSION=4.69.1   # (as .github/requirements/lint.txt; a wheel, not hash-checked)
 set -e
 ROOT=$(cd "$(dirname "$0")/../.." && pwd); HERE="$ROOT/linux/appimage"; OUT="$ROOT/linux/build/appimage"; APPDIR="$OUT/AppDir"; TOOLS="$OUT/tools"
 IDS="$*"

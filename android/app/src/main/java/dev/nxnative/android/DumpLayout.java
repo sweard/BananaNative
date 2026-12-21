@@ -275,11 +275,27 @@ final class DumpLayout {
      * &lt;file&gt;.nup:&lt;selector&gt;/&lt;sub&gt; (NUP.md "Naming a package"). For a part neither has, the version's own path (whose absence the caller reports)
      */
     static String path(File dump, long v, String sub) {
+        if (Nup.isNup(dump)) { String sel = fileSelector(dump, v, sub); return Nup.spec(Nup.holder(dump, sel), sel, sub); }
         boolean romfs = sub.equals("romfs") || sub.startsWith("romfs/");
-        if (Nup.isNup(dump)) { String sel = selector(dump, v, romfs); return Nup.spec(Nup.holder(dump, sel), sel, sub); }
         File own = dir(dump, v), base = dir(dump, 0);
         if (v != 0 && own.isDirectory() && !has(own, romfs, sub) && has(base, romfs, sub)) return new File(base, sub).getPath();   // a version the dump does not have: its own path (missing)
         return new File(own, sub).getPath();
+    }
+
+    /** Only an omitted NPDM can come from the same NUP's base. Keep the update's code and build checks. */
+    private static String fileSelector(File dump, long v, String sub) {
+        String own = selector(dump, v, sub.equals("romfs") || sub.startsWith("romfs/"));
+        if (!sub.equals("exefs/main.npdm") || !own.startsWith("update/") || !dump.getName().endsWith(Nup.EXT)) return own;
+        try {
+            Nup n = Nup.open(dump);
+            Nup.Pkg update = n.find(own), base = n.base();
+            if (update == null || base == null || base.titleId == 0 || update.titleId != base.titleId
+                    || n.lookup(update, sub) != null || !isFile(n, update, "exefs/main")) return own;
+            if (isFile(n, base, sub) && Long.parseUnsignedLong(n.programId(), 16) == base.titleId) return "base";
+        } catch (IOException e) {
+            // Missing or unreadable metadata cannot establish ownership.
+        }
+        return own;
     }
 
     private static boolean has(File verDir, boolean romfs, String sub) {
@@ -332,7 +348,7 @@ final class DumpLayout {
     static boolean exists(File dump, long v, String sub) {
         if (!Nup.isNup(dump)) return new File(path(dump, v, sub)).isFile();
         try {
-            String sel = selector(dump, v, sub.startsWith("romfs"));
+            String sel = fileSelector(dump, v, sub);
             Nup n = Nup.open(Nup.holder(dump, sel));
             Nup.Pkg p = n.find(sel);
             return p != null && isFile(n, p, sub);
@@ -502,8 +518,8 @@ final class DumpLayout {
     /** The program ID of a version's main.npdm (its own, else the base's) */
     static String npdmTitle(File dump, long v) throws IOException {
         if (!Nup.isNup(dump)) return Pack.programId(new File(path(dump, v, "exefs/main.npdm")));
-        Nup n = Nup.open(dump);
-        String sel = selector(dump, v, false);
+        String sel = fileSelector(dump, v, "exefs/main.npdm");
+        Nup n = Nup.open(Nup.holder(dump, sel));
         Nup.Pkg p = n.find(sel);
         Nup.Node x = p == null ? null : n.lookup(p, "exefs/main.npdm");
         if (x == null || x.dir) throw new IOException("no exefs/main.npdm");

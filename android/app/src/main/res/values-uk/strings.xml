@@ -64,6 +64,7 @@
     <string name="common_open_settings">Відкрити налаштування</string>
     <string name="common_open_the_in_game_panel">Відкриття внутрішньоігрової панелі геймпадом</string>
     <string name="common_play">Грати</string>
+    <string name="game_build_while_playing">Компілювати під час гри</string>
     <string name="common_prepare">Підготувати</string>
     <string name="common_prepare_again">Підготувати знову</string>
     <string name="common_prepare_shaders">Підготувати шейдери</string>
@@ -252,6 +253,8 @@
     <string name="game_background_pipelines">Фонова компіляція конвеєрів</string>
     <string name="game_busy_threads_off_the_small">Навантажені потоки подалі від малих ядер</string>
     <string name="game_centre">По центру</string>
+    <string name="game_gpu_report">Діагностика GPU</string>
+    <string name="game_gpu_report_on">Додаткове журналювання може сповільнити гру</string>
     <string name="game_classic_render_passes">Класичні проходи рендерингу</string>
     <string name="game_clear">Очистити</string>
     <string name="game_controller_panel">Панель геймпада</string>
@@ -535,6 +538,7 @@
     <string name="prepare_cannot_prepare_this_dump">Неможливо підготувати цей дамп</string>
     <string name="prepare_preparing_is_not_finished">Підготовку не завершено</string>
     <string name="prepare_update_the_pack">Оновити пак?</string>
+    <string name="prepare_wait_memory">Очікування вільної пам’яті. Підготовка продовжиться автоматично.</string>
     <string name="prepare_build_all_shaders_now">Зібрати всі шейдери зараз?</string>
     <string name="prepare_prepare_shaders">Підготувати шейдери?</string>
     <string name="prepare_this_pack_was_made_by">Цей пак створено симульованим рушієм: це заглушка, тому гра не запускається. Кнопка «Грати» активна, оскільки пак і його бібліотека повні.</string>
@@ -983,6 +987,8 @@
     <string name="ready_this_phone">Цей телефон</string>
     <string name="ready_gpu_driver_picked">Обраний драйвер GPU</string>
     <string name="ready_gpu_and_driver">GPU та драйвер</string>
+    <string name="prepare_foreign_pack">Цей пак належить іншому застосунку.</string>
+    <string name="prepare_invalid_pack_path">Шлях до пака недійсний.</string>
     <string name="prepare_step_checking_the_dump">Перевірка дампа</string>
     <string name="prepare_step_rewriting_the_game_s_code">Перезапис коду гри</string>
     <string name="prepare_step_finding_the_shaders">Пошук шейдерів</string>
@@ -1336,7 +1342,7 @@
     <string name="settings_the_release_sources">джерела релізів</string>
     <string name="settings_is_not_a_release_version">) не є версією релізу: немає з чим порівняти.</string>
     <string name="settings_this_build_s_version">Версія цієї збірки (</string>
-    <string name="settings_only_the_release_app_dev">Лише релізна версія додатка (dev.bananative.android) перевіряє оновлення. Тестова збірка перевіряє їх, якщо у файлі update.txt у її папці files вказано repo= або url=.</string>
+    <string name="settings_only_the_release_app_dev">Лише релізна версія додатка (dev.bananative.app) перевіряє оновлення. Тестова збірка перевіряє їх, якщо у файлі update.txt у її папці files вказано repo= або url=.</string>
     <string name="settings_no_release_source">немає джерела релізів</string>
     <string name="settings_did_not_answer_in_time">" не відповів вчасно)"</string>
     <string name="settings_s_answer_is_too_large">повернув занадто велику відповідь</string>
@@ -1590,6 +1596,7 @@
     <string name="vela_latency_instant">Instant (найменша затримка)</string>
     <string name="vela_latency_smooth">Max Smooth (найплавніший рух)</string>
     <string name="vela_latency_follow">Глобальне налаштування · %1$s</string>
+    <string name="vela_no_fg">без FG на NPU</string>
     <string name="vela_fg2">MLFI FG2</string>
     <string name="vela_fg">Vela NPU 2× (%1$s)</string>
     <string name="vela_fg_experimental">Vela NPU 2× (%1$s, експериментально)</string>

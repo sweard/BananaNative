@@ -527,7 +527,7 @@ static void ctx_fill(const thr_t *t, hz_ctx_t *o) {   // holding G, t is stopped
     }
 }
 
-// DM_HITCH_DUMP=<ms>[:<s>] (diagnostic): when no frame has been presented for <ms>, from <s> seconds after the start on, log every guest thread once per stall: priority, core and
+// DM_HITCH_DUMP=<ms>[:<s>] (diagnostic): when no frame has been presented for <ms> (or none at all for <ms> since the start), from <s> seconds after the start on, log every guest thread once per stall: priority, core and
 // mask, what it waits on, its last SVC and call site, and where it is (pc, lr and the frame-pointer chain: up to 8 guest frames, the host frames above them; x0-x2 and x19-x25
 // when it runs guest code), read with the thread suspended for a moment. At most 24 stalls per run. It found Breath of the Wild's job queue poll (patch_nso.py "Spin waits")
 _Atomic uint64_t dm_present_ns;   // nvn_mtl.m present_enqueue (every graphics API): when the last present was made (host monotonic ns)
@@ -590,10 +590,13 @@ static void *hitch_main(void *arg) {
     static hitch_t hs[256];
     while (n < 24) {
         { struct timespec ts = {0, 2000000}; nanosleep(&ts, 0); }
-        uint64_t p = atomic_load(&dm_present_ns), now = now_ns();
-        if (!p || p == seen || now - p < lim || now - g_t0_ns < skip) continue;
-        seen = p; n++;
-        LOG("hitch dump %d: no present for %.1f ms", n, (now - p) / 1e6);
+        // Timed from the last present, or from the start while there has been none, so a game that never shows its first frame is dumped too
+        // (Red Dead Redemption on Android, three cores: a black screen with no present, and no dump)
+        uint64_t p = atomic_load(&dm_present_ns), now = now_ns(), since = p ? p : g_t0_ns + 1;
+        if (since == seen || now - since < lim || now - g_t0_ns < skip) continue;
+        seen = since; n++;
+        if (p) LOG("hitch dump %d: no present for %.1f ms", n, (now - p) / 1e6);
+        else LOG("hitch dump %d: no frame presented since the start, %.1f ms", n, (now - g_t0_ns) / 1e6);
         int nt = 0;
         pthread_mutex_lock(&G); for (thr_t *t = g_all; t && nt < 256; t = t->all) if (t->started && !t->exited) hitch_grab(t, &hs[nt++]); pthread_mutex_unlock(&G);
         for (int k = 0; k < nt; k++) hitch_log(&hs[k]);

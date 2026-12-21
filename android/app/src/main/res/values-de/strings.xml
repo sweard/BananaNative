@@ -64,6 +64,7 @@
     <string name="common_open_settings">Einstellungen öffnen</string>
     <string name="common_open_the_in_game_panel">Ingame-Panel mit dem Controller öffnen</string>
     <string name="common_play">Spielen</string>
+    <string name="game_build_while_playing">Beim Spielen erstellen</string>
     <string name="common_prepare">Vorbereiten</string>
     <string name="common_prepare_again">Erneut vorbereiten</string>
     <string name="common_prepare_shaders">Shader vorbereiten</string>
@@ -250,6 +251,8 @@
     <string name="game_background_pipelines">Hintergrund-Pipelines</string>
     <string name="game_busy_threads_off_the_small">Ausgelastete Threads von den kleinen Kernen fernhalten</string>
     <string name="game_centre">Mitte</string>
+    <string name="game_gpu_report">GPU-Diagnose</string>
+    <string name="game_gpu_report_on">Zusätzliche Protokolle können das Spiel verlangsamen</string>
     <string name="game_classic_render_passes">Klassische Render-Passes</string>
     <string name="game_clear">Leeren</string>
     <string name="game_controller_panel">Controller-Panel</string>
@@ -533,6 +536,7 @@
     <string name="prepare_cannot_prepare_this_dump">Dieser Dump kann nicht vorbereitet werden</string>
     <string name="prepare_preparing_is_not_finished">Die Vorbereitung ist nicht abgeschlossen</string>
     <string name="prepare_update_the_pack">Paket aktualisieren?</string>
+    <string name="prepare_wait_memory">Warte auf freien Arbeitsspeicher. Die Vorbereitung wird automatisch fortgesetzt.</string>
     <string name="prepare_build_all_shaders_now">Jetzt alle Shader bauen?</string>
     <string name="prepare_prepare_shaders">Shader vorbereiten?</string>
     <string name="prepare_this_pack_was_made_by">Dieses Paket wurde von der simulierten Engine erstellt: Es ist ein Platzhalter, daher wird das Spiel nicht gestartet. „Spielen“ ist aktiv, weil das Paket und seine Bibliothek vollständig sind.</string>
@@ -973,6 +977,8 @@
     <string name="ready_this_phone">Dieses Handy</string>
     <string name="ready_gpu_driver_picked">GPU-Treiber ausgewählt</string>
     <string name="ready_gpu_and_driver">GPU und Treiber</string>
+    <string name="prepare_foreign_pack">Dieses Paket gehört einer anderen App.</string>
+    <string name="prepare_invalid_pack_path">Der Paketpfad ist ungültig.</string>
     <string name="prepare_step_checking_the_dump">Dump wird geprüft</string>
     <string name="prepare_step_rewriting_the_game_s_code">Code des Spiels wird neu geschrieben</string>
     <string name="prepare_step_finding_the_shaders">Shader werden gesucht</string>
@@ -1320,7 +1326,7 @@
     <string name="settings_the_release_sources">die Release-Quellen</string>
     <string name="settings_is_not_a_release_version">) ist keine Release-Version: nichts zu vergleichen.</string>
     <string name="settings_this_build_s_version">Die Version dieses Builds (</string>
-    <string name="settings_only_the_release_app_dev">Nur die Release-App (dev.bananative.android) sucht nach Updates. Eine Test-App sucht, wenn update.txt in ihrem Dateiordner repo= oder url= nennt.</string>
+    <string name="settings_only_the_release_app_dev">Nur die Release-App (dev.bananative.app) sucht nach Updates. Eine Test-App sucht, wenn update.txt in ihrem Dateiordner repo= oder url= nennt.</string>
     <string name="settings_no_release_source">keine Release-Quelle</string>
     <string name="settings_did_not_answer_in_time">" hat nicht rechtzeitig geantwortet)"</string>
     <string name="settings_s_answer_is_too_large">: Die Antwort ist zu groß</string>
@@ -1568,6 +1574,7 @@
     <string name="vela_latency_instant">Instant (geringste Latenz)</string>
     <string name="vela_latency_smooth">Max Smooth (flüssigste Bewegung)</string>
     <string name="vela_latency_follow">Globale Einstellung · %1$s</string>
+    <string name="vela_no_fg">kein NPU-FG</string>
     <string name="vela_fg2">MLFI FG2</string>
     <string name="vela_fg">Vela NPU 2× (%1$s)</string>
     <string name="vela_fg_experimental">Vela NPU 2× (%1$s, experimentell)</string>

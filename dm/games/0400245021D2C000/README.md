@@ -64,6 +64,8 @@ From `save_ref`: at 72 s `A`, 8 s later `A`, 14 s later the book is open at Chap
 
 ## Found on this game
 
+- [Desktop Oodle decoding](../../../docs/reference/packing.md#an-oodle-game-packed-on-windows-every-pak-is-unreadable-and-the-dump-is-blamed) (#1018, verification open). The Windows report contains only the final empty split error. The Android failure has no decoder log.
+
 - [Atomics at an unaligned address](../../../docs/reference/rewriter.md#atomics-at-an-unaligned-address-on-a-core-without-feat_lse2-android) also exposed a second fault in the host's crash handler during diagnosis of the Android title crash.
 - Unreal Engine 5.4 shaders for the Switch 2: `shaders: 0` from the split.
 - [The SDK's address-region node area](../../../docs/reference/memory.md#the-sdks-address-region-node-area): `nninitStartup` exits. The rule for this `sdk` also matches those of Mario Kart World and Donkey Kong Bananza.

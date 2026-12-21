@@ -4,7 +4,18 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/stat.h>
+#include <unistd.h>
+static int fail_sync;
+static off_t size_at_sync;
+static int test_sync(int fd) {
+    if (!fail_sync) return fsync(fd);
+    struct stat st;
+    size_at_sync = fstat(fd, &st) == 0 ? st.st_size : -1;
+    return -1;
+}
+#define fsync test_sync
 #include "../../gfx/vk_android/vka_psogate.h"
+#undef fsync
 
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -76,6 +87,11 @@ static int qnth(const qjob *j, int n, int pct) {   // the tick by which pct % of
 }
 
 int main(void) {
+    CHECK(vkpg_prepare_seconds(1, 1, 1, 3462) == 5, "repeat Turnip imports release the frame path after five seconds");
+    CHECK(vkpg_prepare_seconds(1, 1, 0, 3462) == 0, "missing, rejected or carried cache keeps the cold hold");
+    CHECK(vkpg_prepare_seconds(1, 1, 1, 0) == 0 && vkpg_prepare_seconds(1, 1, 1, -1) == 0, "borrowed or unreadable history is cold");
+    CHECK(vkpg_prepare_seconds(1, 0, 1, 3462) == 0, "other drivers keep the import hold");
+    CHECK(vkpg_prepare_seconds(0, 1, 1, 3462) == 300 && vkpg_prepare_seconds(0, 0, 0, 0) == 300, "no imports keep the history limit");
     // Speculative compiles hold from half the memory maps' limit (the frame's never: the caller does not ask); unknown counts hold nothing
     CHECK(vkpg_spec_ok(11645, 65530, 50) && vkpg_spec_ok(32764, 65530, 50), "speculative compiles start under half of the limit (a compile adds up to 28,000 maps: 43 %%)");
     CHECK(!vkpg_spec_ok(32765, 65530, 50) && !vkpg_spec_ok(57807, 65530, 50) && !vkpg_spec_ok(66276, 65530, 50) && !vkpg_spec_ok(11645, 65530, 10), "and not from half of it on (#338 ran prewarm on at 57,807 and 64,529)");
@@ -299,6 +315,15 @@ int main(void) {
     char rbuf[32] = {0};
     CHECK(rf && fread(rbuf, 1, sizeof rbuf, rf) == strlen(v1) && strcmp(rbuf, v1) == 0, "v1 contents match");
     if (rf) fclose(rf);
+    fail_sync = 1;
+    CHECK(!vkpg_write_atomic(path, tmp, "v2", 2), "sync failure rejects replacement");
+    fail_sync = 0;
+    CHECK(size_at_sync == 2, "the replacement was flushed before sync");
+    CHECK(access(tmp, F_OK) != 0, "sync failure removes temporary file");
+    rf = fopen(path, "rb");
+    memset(rbuf, 0, sizeof rbuf);
+    CHECK(rf && fread(rbuf, 1, sizeof rbuf, rf) == strlen(v1) && strcmp(rbuf, v1) == 0, "sync failure preserves v1");
+    if (rf) fclose(rf);
     // Failed write (NULL data with len > 0) must preserve v1 and leave no tmp
     CHECK(!vkpg_write_atomic(path, tmp, NULL, 10), "atomic write with NULL data fails");
     CHECK(access(tmp, F_OK) != 0, "tmp absent after failed write");
@@ -348,6 +373,20 @@ int main(void) {
         unlink(lp);
     }
 
+    CHECK(!vkpg_repeat_keys(0, 100, 8192) && !vkpg_repeat_keys(1, 0, 8192), "need matching cache and local history");
+    CHECK(!vkpg_repeat_keys(1, 100, 0) && !vkpg_repeat_keys(1, 100, 4127), "keep the reserve and one allocation");
+    CHECK(vkpg_repeat_keys(1, 100, 4128) == 1 && vkpg_repeat_keys(1, 100, 8192) == 64, "scale and cap speculative work");
+    CHECK(vkpg_repeat_keys(1, 3, 8192) == 3, "stay within the local list");
+    CHECK(vkpg_retire_rank(1, 2, 1, 0, 0) == 1, "cost cannot override the minimum age");
+    CHECK(vkpg_retire_rank(2, 2, 1, 0, 0) > vkpg_retire_rank(2, 2, 0, 0, 0), "retire large idle allocations first");
+    CHECK(vkpg_retire_rank(2, 2, 1, 1, 1) < vkpg_retire_rank(2, 2, 1, 0, 0), "prefer to retain reused and slow pipelines");
+    CHECK(vkpg_gfx_keep_frames(0) == 2 && vkpg_gfx_keep_frames(63) == 2, "steady scenes keep the preceding frame");
+    CHECK(vkpg_gfx_keep_frames(64) == 1, "a burst can retire the preceding frame");
+    CHECK(vkpg_pipeline_age(9, 10, 1) == 0 && vkpg_pipeline_age(10, 10, 1) == 0, "recent use cannot wrap to an old age");
+    CHECK(vkpg_pipeline_age(70, 11, 30) == 1 && vkpg_pipeline_age(70, 10, 30) == 2, "ordinary graphics trim keeps two intervals");
+    CHECK(!vkpg_gfx_pressure(0), "unknown available memory keeps normal trim cadence");
+    CHECK(vkpg_gfx_pressure(2048) && vkpg_gfx_pressure(3071), "trim before the compile reserve is exhausted");
+    CHECK(!vkpg_gfx_pressure(3072), "normal cadence above the pressure threshold");
     unlink(path); rmdir(dir);
 
     if (fails) { printf("t_android_psogate: %d failed\n", fails); return 1; }

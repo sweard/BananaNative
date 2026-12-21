@@ -118,6 +118,17 @@ int main(void) {
     snprintf(save, sizeof save, "%s/save", root); mkdir(save, 0755);
     snprintf(path, sizeof path, "%s/a", save); put(path, "old"); setenv("DM_SAVE", save, 1);
     CHECK(h_fs_MountSave("save", NULL) == RES_OK, "mount transactional output");
+    const char *invalid[] = {NULL, "", "0123456789abcdef0123456789abcdef"};
+    int mounted = g_nmnt;
+    for (size_t k = 0; k < sizeof invalid / sizeof *invalid; k++) {
+        const char *name = invalid[k], *list[] = {"save", name};
+        CHECK(mount(name, root, 1) == 0x2F6202u, "invalid mount name");
+        CHECK(h_fs_MountSave(name, NULL) == 0x2F6202u, "invalid save name");
+        CHECK(h_fs_Commit(name) == 0x2F6202u, "invalid commit name");
+        CHECK(commit(list, 2) != RES_OK, "invalid name in commit list");
+        CHECK(!host_mounted(name) && mounted == g_nmnt, "invalid mount changed table");
+    }
+    CHECK(!h_fs_IsPathMounted(":/a") && !h_fs_IsPathMounted(NULL), "path without a mount");
     // Start the process's first writes together: the save injection settings
     // must be initialized safely even though writes share a read lock.
     first_io first[8] = {0}; pthread_t first_threads[8];

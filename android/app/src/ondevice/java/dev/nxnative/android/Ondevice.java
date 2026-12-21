@@ -55,12 +55,7 @@ final class Ondevice {
     /** Prepare the dump (MainActivity's Add game, a game card's Prepare again): checked off the main thread, then asked before anything is written */
     static void prepare(MainActivity a, File dump, boolean again) { if (panel != null && panel.a == a) panel.picked(dump, false, null, again); }
 
-    /** Prepare asked for the shaders (the game page's Update shaders, Build all): as {@link #prepare}, with "Also build all shaders now" ticked when a code update comes first */
-    static void prepareShaders(MainActivity a, File dump, boolean again) {
-        if (panel == null || panel.a != a) return;
-        panel.wantShaders = true;
-        panel.picked(dump, false, null, again);
-    }
+    static void prepareShaders(MainActivity a, File dump, boolean again) { prepare(a, dump, again); }
 
     /** Shaders a delta update of this pack translates (the profile's manifest rows for the pack's older libraries, ShaderLibs.toTranslate), -1 when the manifest has none of them */
     static int deltaShaders(File packDir, String titleId) { return Pack.deltaShaders(packDir, titleId); }
@@ -78,10 +73,8 @@ final class Ondevice {
     private static final java.util.Set<String> autoTried = new java.util.HashSet<>();
 
     /**
-     * A shader update the user need not ask for: a dump whose pack has an older library the profile's delta manifest knows (deltaShaders) is updated in the background
-     * with no question, once per app process (a failed job, or one paused by anything but the player, is resumed once). The game card then shows it, and Play stays on
-     * when that library is playable (Pack.playableLibrary); otherwise Play waits for it as before. When the game plays meanwhile only a small delta starts by itself
-     * (Pack.deltaAutomatic, ShaderLibs.autoDelta): a larger one is an offer on the game's page, like an update with no manifest. Only the card's own pack is updated (card = true): never the pack Folders.packFor would pick
+     * A required delta can start once per process. A playable older library leaves the choice to the player.
+     * Only the card's own pack is updated (card = true): never the pack Folders.packFor would pick
      * (a game added with another pack, e.g. the play app's beside the dump), never a whole job, never a job for another pack folder. Nothing starts, not even the quick
      * check, when Settings › System › Update shaders automatically is off (Prefs.autoShaderUpdate): the card says "Ready · update", the game's page updates them
      */
@@ -959,7 +952,6 @@ final class Ondevice {
             Pack pack;       // that pack, when it reads as this game's pack
             String build;    // PackCheck.blocking: why its code cannot run with this dump (unfinished, another game build), null when it fits
             Boolean code;    // PackCheck.code: its code is this APK's rewriter's (null: cannot tell)
-            boolean wantShaders;   // the player asked for the shaders (Ondevice.prepareShaders)
         }
 
         /**
@@ -969,6 +961,17 @@ final class Ondevice {
          */
         void picked(File dump, boolean start, File packOverride) { picked(dump, start, packOverride, false); }
 
+        private boolean resumeQueued(File file) throws IOException {
+            if (!PackQueue.contains(a, file)) return false;
+            try {
+                startService(Job.read(file));
+                return true;
+            } catch (Job.ForeignPack ignored) {
+                // A different app replaced the shared job after this path was queued.
+                return false;
+            }
+        }
+
         void picked(File dump, boolean start, File packOverride, boolean again) { picked(dump, start, packOverride, again, false); }
 
         /** card: an automatic update of a game card's pack (autoUpdate): packOverride is that pack, checked as the pack to keep; nothing else is started or asked */
@@ -976,21 +979,19 @@ final class Ondevice {
 
         /** anyBuild: Try anyway for a dump of a build this app does not list (asked first: untested); a job beside the dump that was tried anyway keeps it */
         void picked(File dump, boolean start, File packOverride, boolean again, boolean card, boolean anyBuild) {
-            boolean want = wantShaders && !card;
-            wantShaders = false;
             if (a.needAccess(dump)) return;
             userAsked = !card;
             android.widget.Toast.makeText(a, Tx.s(R.string.home_checking_name, dump.getName()), android.widget.Toast.LENGTH_SHORT).show();
             new Thread(() -> {
                 Found f = new Found();
-                f.wantShaders = want;
                 boolean any = anyBuild;
                 try {
                     String id = Pack.titleIdOf(dump);   // a .nup, a folder's base, or an update-only dump's newest update
                     File jf = Job.fileOf(DumpCheck.workOf(dump, id));
                     if (jf.isFile()) {
+                        Job saved = Job.read(jf);
                         f.existing = jf;
-                        try { any |= Job.read(jf).tryAnyway(); } catch (IOException e) { /* another format: a new job replaces it */ }
+                        any |= saved.tryAnyway();
                     }
                 } catch (IOException e) {
                     // DumpCheck says what is wrong
@@ -1082,7 +1083,7 @@ final class Ondevice {
                 if (need == ShaderState.Need.CODE_SHADERS_OPTIONAL) {
                     // a code update of a pack that plays without new shaders: the code only, keeping the pack's older library; the shaders are recommended, not forced
                     if (start) { adopt(r, pd, true, false); return; }
-                    askCode(r, pd, why, PrepareText.recommendText(minutes, builds), f.wantShaders);
+                    askCode(r, pd, why, PrepareText.recommendText(minutes, builds));
                     return;
                 }
                 Runnable redo = () -> adopt(r, pd, code, shaders);
@@ -1116,7 +1117,7 @@ final class Ondevice {
                 try {
                     Job j = Job.create(r, AppStorage.pack(a, r.titleId), covered && !all);
                     if (packOverride != null) j.pack(packOverride);
-                    if (PackQueue.contains(a, j.file)) { startService(Job.read(j.file)); return; }
+                    if (resumeQueued(j.file)) return;
                     j.save();
                     if (!alive()) { Job.remember(a, j.file); job = j; show(); }
                     startService(j);
@@ -1137,7 +1138,7 @@ final class Ondevice {
             LinearLayout box = new LinearLayout(a);
             box.setOrientation(LinearLayout.VERTICAL);
             Ui.add(box, Ui.body(a, text), 0);
-            Ui.Setting all = alsoShaders(covered && !ShaderLibs.noShaderStep(r.titleId), false);   // no box for a game with no NVN shaders (nothing to build)
+            Ui.Setting all = covered && !ShaderLibs.noShaderStep(r.titleId) ? alsoShaders() : null;   // no box for a game with no NVN shaders (nothing to build)
             if (all != null) Ui.add(box, all.view, 8);
             Ui.add(box, Ui.details(a, where), 8);
             Ui.add(box, Ui.small(a, Tx.s(R.string.prepare_have_a_pack_made_elsewhere)), 16);
@@ -1147,22 +1148,19 @@ final class Ondevice {
             d[0] = Ui.sheet(a, Tx.s(R.string.prepare_prepare_name, prof.name), box).setPositiveButton(Tx.s(R.string.common_prepare), (x, w) -> go.accept(all != null && all.toggle.isChecked())).setNegativeButton(Tx.s(R.string.common_cancel), null).show();
         }
 
-        /** Prepare's "Also build all shaders now" box (PrepareText.ALSO_SHADERS()), ticked when on is; null when the shaders are not optional (that Prepare has them in it) */
-        Ui.Setting alsoShaders(boolean optional, boolean on) {
-            if (!optional) return null;
-            return new Ui.Setting(a, "\uD83D\uDD28", PrepareText.ALSO_SHADERS(), null).toggle(a, on, null);   // the launcher's switch row (ring, pad focus), not a stock check box
+        /** New packs and code updates both offer the full shader build by default. */
+        Ui.Setting alsoShaders() {
+            return new Ui.Setting(a, "\uD83D\uDD28", PrepareText.ALSO_SHADERS(), null).toggle(a, true, null);   // the launcher's switch row (ring, pad focus), not a stock check box
         }
 
         /**
-         * A code update of a pack that plays without new shaders (ShaderState.Need.CODE_SHADERS_OPTIONAL: the layer covers the game, or an older library plays): the code only,
-         * keeping the pack's library, or with the shader build when the box is ticked. recommend: PrepareText.recommendText; tick: the player asked for the shaders (Update
-         * shaders), so the box starts ticked
+         * Clearing the checkbox updates only the code and keeps the existing shader library.
          */
-        void askCode(DumpCheck.Result r, File pd, String why, String recommend, boolean tick) {
+        void askCode(DumpCheck.Result r, File pd, String why, String recommend) {
             LinearLayout box = new LinearLayout(a);
             box.setOrientation(LinearLayout.VERTICAL);
             Ui.add(box, Ui.body(a, Tx.s(R.string.prepare_rewriting_code_few_minutes) + " " + recommend), 0);
-            Ui.Setting all = alsoShaders(true, tick);
+            Ui.Setting all = alsoShaders();
             Ui.add(box, all.view, 8);
             Ui.add(box, Ui.details(a, why + "Pack: " + pd), 8);
             Ui.sheet(a, Tx.s(R.string.prepare_update_the_pack), box)
@@ -1175,7 +1173,7 @@ final class Ondevice {
         void adopt(DumpCheck.Result r, File packDir, boolean code, boolean shaders) {
             try {
                 Job j = Job.adopt(r, packDir, code, shaders);
-                if (PackQueue.contains(a, j.file)) { startService(Job.read(j.file)); return; }
+                if (resumeQueued(j.file)) return;
                 j.save();
                 if (!alive()) { Job.remember(a, j.file); job = j; }
                 if (code || shaders) { show(); startService(j); return; }
@@ -1207,7 +1205,6 @@ final class Ondevice {
             new PadFocus.Builder(a).setTitle(t).setMessage(msg).setPositiveButton(yes, (d, w) -> r.run()).setNegativeButton(Tx.s(R.string.common_cancel), null).show();
         }
 
-        boolean wantShaders;         // the next picked() comes from a button that asks for the shaders (prepareShaders)
         private boolean userAsked;   // the player started this Prepare (Add game, Prepare again): its sheet opens when the job starts, an automatic update never opens it
 
         void startService(Job j) {

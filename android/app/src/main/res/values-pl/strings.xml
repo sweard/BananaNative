@@ -64,6 +64,7 @@
     <string name="common_open_settings">Otwórz ustawienia</string>
     <string name="common_open_the_in_game_panel">Otwórz panel w grze kontrolerem</string>
     <string name="common_play">Graj</string>
+    <string name="game_build_while_playing">Kompiluj podczas gry</string>
     <string name="common_prepare">Przygotuj</string>
     <string name="common_prepare_again">Przygotuj ponownie</string>
     <string name="common_prepare_shaders">Przygotuj shadery</string>
@@ -252,6 +253,8 @@
     <string name="game_background_pipelines">Potoki w tle</string>
     <string name="game_busy_threads_off_the_small">Obciążone wątki poza małymi rdzeniami</string>
     <string name="game_centre">Środek</string>
+    <string name="game_gpu_report">Diagnostyka GPU</string>
+    <string name="game_gpu_report_on">Dodatkowe logi mogą spowolnić grę</string>
     <string name="game_classic_render_passes">Klasyczne przebiegi renderowania</string>
     <string name="game_clear">Wyczyść</string>
     <string name="game_controller_panel">Panel kontrolera</string>
@@ -535,6 +538,7 @@
     <string name="prepare_cannot_prepare_this_dump">Nie można przygotować tego zrzutu</string>
     <string name="prepare_preparing_is_not_finished">Przygotowywanie nie zostało ukończone</string>
     <string name="prepare_update_the_pack">Zaktualizować pakiet?</string>
+    <string name="prepare_wait_memory">Oczekiwanie na wolną pamięć. Przygotowanie zostanie wznowione automatycznie.</string>
     <string name="prepare_build_all_shaders_now">Zbudować teraz wszystkie shadery?</string>
     <string name="prepare_prepare_shaders">Przygotować shadery?</string>
     <string name="prepare_this_pack_was_made_by">Ten pakiet powstał w symulowanym silniku: to atrapa, więc gra nie jest uruchamiana. Graj jest włączone, bo pakiet i jego biblioteka są kompletne.</string>
@@ -983,6 +987,8 @@
     <string name="ready_this_phone">Ten telefon</string>
     <string name="ready_gpu_driver_picked">Wybrany sterownik GPU</string>
     <string name="ready_gpu_and_driver">GPU i sterownik</string>
+    <string name="prepare_foreign_pack">Ten pakiet należy do innej aplikacji.</string>
+    <string name="prepare_invalid_pack_path">Ścieżka pakietu jest nieprawidłowa.</string>
     <string name="prepare_step_checking_the_dump">Sprawdzanie zrzutu</string>
     <string name="prepare_step_rewriting_the_game_s_code">Przepisywanie kodu gry</string>
     <string name="prepare_step_finding_the_shaders">Wyszukiwanie shaderów</string>
@@ -1336,7 +1342,7 @@
     <string name="settings_the_release_sources">źródła wydań</string>
     <string name="settings_is_not_a_release_version">) nie jest wersją wydania: nie ma z czym porównywać.</string>
     <string name="settings_this_build_s_version">Wersja tej kompilacji (</string>
-    <string name="settings_only_the_release_app_dev">Tylko aplikacja wydaniowa (dev.bananative.android) sprawdza aktualizacje. Aplikacja testowa sprawdza, gdy update.txt w jej folderze plików podaje repo= lub url=.</string>
+    <string name="settings_only_the_release_app_dev">Tylko aplikacja wydaniowa (dev.bananative.app) sprawdza aktualizacje. Aplikacja testowa sprawdza, gdy update.txt w jej folderze plików podaje repo= lub url=.</string>
     <string name="settings_no_release_source">brak źródła wydań</string>
     <string name="settings_did_not_answer_in_time">" nie odpowiedział na czas)"</string>
     <string name="settings_s_answer_is_too_large">odpowiedź jest zbyt duża</string>
@@ -1590,6 +1596,7 @@
     <string name="vela_latency_instant">Instant (najmniejsze opóźnienie)</string>
     <string name="vela_latency_smooth">Max Smooth (największa płynność)</string>
     <string name="vela_latency_follow">Użyj ustawienia globalnego · %1$s</string>
+    <string name="vela_no_fg">brak FG na NPU</string>
     <string name="vela_fg2">MLFI FG2</string>
     <string name="vela_fg">Vela NPU 2× (%1$s)</string>
     <string name="vela_fg_experimental">Vela NPU 2× (%1$s, eksperymentalne)</string>

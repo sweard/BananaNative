@@ -64,6 +64,7 @@
     <string name="common_open_settings">설정 열기</string>
     <string name="common_open_the_in_game_panel">컨트롤러로 게임 내 패널 열기</string>
     <string name="common_play">플레이</string>
+    <string name="game_build_while_playing">플레이 중 빌드</string>
     <string name="common_prepare">준비</string>
     <string name="common_prepare_again">다시 준비</string>
     <string name="common_prepare_shaders">셰이더 준비</string>
@@ -249,6 +250,8 @@
     <string name="game_background_pipelines">백그라운드 파이프라인</string>
     <string name="game_busy_threads_off_the_small">바쁜 스레드를 저성능 코어에서 제외</string>
     <string name="game_centre">가운데</string>
+    <string name="game_gpu_report">GPU 진단</string>
+    <string name="game_gpu_report_on">추가 로그 기록으로 게임이 느려질 수 있습니다</string>
     <string name="game_classic_render_passes">클래식 렌더 패스</string>
     <string name="game_clear">지우기</string>
     <string name="game_controller_panel">컨트롤러 패널</string>
@@ -532,6 +535,7 @@
     <string name="prepare_cannot_prepare_this_dump">이 덤프는 준비할 수 없음</string>
     <string name="prepare_preparing_is_not_finished">준비가 끝나지 않음</string>
     <string name="prepare_update_the_pack">팩을 업데이트할까요?</string>
+    <string name="prepare_wait_memory">메모리가 확보되면 준비가 자동으로 계속됩니다.</string>
     <string name="prepare_build_all_shaders_now">지금 모든 셰이더를 빌드할까요?</string>
     <string name="prepare_prepare_shaders">셰이더를 준비할까요?</string>
     <string name="prepare_this_pack_was_made_by">이 팩은 시뮬레이션 엔진으로 만든 임시 팩이라 게임을 시작하지 않아요. 팩과 라이브러리가 모두 갖춰져 있어서 플레이 버튼은 활성화돼요.</string>
@@ -968,6 +972,8 @@
     <string name="ready_this_phone">이 휴대폰</string>
     <string name="ready_gpu_driver_picked">선택한 GPU 드라이버</string>
     <string name="ready_gpu_and_driver">GPU 및 드라이버</string>
+    <string name="prepare_foreign_pack">이 팩은 다른 앱의 팩입니다.</string>
+    <string name="prepare_invalid_pack_path">팩 경로가 올바르지 않습니다.</string>
     <string name="prepare_step_checking_the_dump">덤프 확인 중</string>
     <string name="prepare_step_rewriting_the_game_s_code">게임 코드 다시 작성 중</string>
     <string name="prepare_step_finding_the_shaders">셰이더 찾는 중</string>
@@ -1312,7 +1318,7 @@
     <string name="settings_the_release_sources">릴리스 소스</string>
     <string name="settings_is_not_a_release_version">)이(가) 릴리스 버전이 아니어서 비교할 대상이 없어요.</string>
     <string name="settings_this_build_s_version">이 빌드의 버전(</string>
-    <string name="settings_only_the_release_app_dev">릴리스 앱(dev.bananative.android)만 업데이트를 확인해요. 테스트 앱은 파일 폴더의 update.txt에 repo= 또는 url=이 있을 때 확인해요.</string>
+    <string name="settings_only_the_release_app_dev">릴리스 앱(dev.bananative.app)만 업데이트를 확인해요. 테스트 앱은 파일 폴더의 update.txt에 repo= 또는 url=이 있을 때 확인해요.</string>
     <string name="settings_no_release_source">릴리스 소스 없음</string>
     <string name="settings_did_not_answer_in_time">이(가) 제때 응답하지 않음)</string>
     <string name="settings_s_answer_is_too_large">의 응답이 너무 큼</string>
@@ -1557,6 +1563,7 @@
     <string name="vela_latency_instant">Instant(최소 지연)</string>
     <string name="vela_latency_smooth">Max Smooth(가장 부드럽게)</string>
     <string name="vela_latency_follow">전역 설정 사용 · %1$s</string>
+    <string name="vela_no_fg">NPU 프레임 생성 없음</string>
     <string name="vela_fg2">MLFI FG2</string>
     <string name="vela_fg">Vela NPU 2× (%1$s)</string>
     <string name="vela_fg_experimental">Vela NPU 2× (%1$s, 실험적 기능)</string>
