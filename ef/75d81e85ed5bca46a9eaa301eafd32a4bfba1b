@@ -1,0 +1,74 @@
+android/app/src/main/res/values/strings.xml
+  s_7b55d714930000::t_b7f693d0bc081f 329
+android/host/CMakeLists.txt
+  s_531e2d8972d1a2::t_d401b633b2292d 115-118,122-128,177-179
+  s_531e2d8972d1a2::t_593b140ca1e067 119-121
+android/app/src/main/res/values-zh-rCN/strings.xml
+  s_7b55d714930000::t_b7f693d0bc081f 311
+android/TESTING.md
+  s_531e2d8972d1a2::t_ac035481783c79 161-189
+android/fg_power.pftxt
+  s_531e2d8972d1a2::t_378c041aeac39b 1-13
+android/README.md
+  s_531e2d8972d1a2::t_593b140ca1e067 350-353
+dm/gfx/tests/Makefile
+  s_531e2d8972d1a2::t_8a438975b230e6 437-439
+dm/games/04007EF01F8AE000/README.md
+  s_531e2d8972d1a2::t_ac035481783c79 51-59
+scripts/fg_power.py
+  s_531e2d8972d1a2::t_378c041aeac39b 1-93
+  s_7b55d714930000::t_99cca4a5566e18 94-158
+android/NOTICE.md
+  s_531e2d8972d1a2::t_593b140ca1e067 13-15
+dm/gfx/vk_android/lsfg/lsfg.h
+  s_7b55d714930000::t_8b3e93d5c89f02 15-16,21-22,54
+dm/gfx/vk_android/lsfg/lsfg4.inc
+  s_531e2d8972d1a2::t_4c76106fe6078d 162
+  s_7b55d714930000::t_e0a6eafd21741c 1-161,163-168
+  s_531e2d8972d1a2::t_88786dea7fb51b 169-259
+dm/gfx/tests/t_lsfg4.c
+  s_531e2d8972d1a2::t_edc99bda63ecd8 1-137
+dm/gfx/vk_android/vka_framegen.c
+  s_531e2d8972d1a2::t_3ad49f985866e1 10,63,162,188-190,194-208,210-212,225-227,262,267-268,290,317,353,696,698,898
+dm/tools/tests/test_fg_power.py
+  s_7b55d714930000::t_d89b168128eb53 1-77
+android/app/src/main/res/values-zh-rTW/strings.xml
+  s_7b55d714930000::t_b7f693d0bc081f 311
+dm/gfx/vk_android/lsfg/lsfg_dll.c
+  s_7b55d714930000::t_8b3e93d5c89f02 13,18-20,138-165,182-184,186,208-220,237-238,254-255
+dm/gfx/vk_android/lsfg/LICENSE.md
+  s_531e2d8972d1a2::t_593b140ca1e067 3,8-12
+  s_531e2d8972d1a2::t_e1b3c6c035bd8f 13
+dm/gfx/vk_android/lsfg/lsfg_layout.h
+  s_531e2d8972d1a2::t_1196c0f613a105 1-22
+dm/gfx/vk_android/lsfg/lsfg_chain.c
+  s_531e2d8972d1a2::t_1196c0f613a105 17
+  s_531e2d8972d1a2::t_4c76106fe6078d 40,285,287,289,418-459,476,485,502,509-515,527,575
+  s_531e2d8972d1a2::t_3ad49f985866e1 264
+dm/gfx/vk_android/lsfg/lsfg_dxbc.cpp
+  s_7b55d714930000::t_d82ba397a58dfe 1-21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ef75d81e85ed5bca46a9eaa301eafd32a4bfba1b",
+  "prompts": {},
+  "sessions": {
+    "s_531e2d8972d1a2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29799-4ccf-7d71-88e1-a23f8c7b9fb8",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_7b55d714930000": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a29799-4ccf-7d71-88e1-a23f8c7b9fb8",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
