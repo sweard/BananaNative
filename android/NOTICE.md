@@ -10,6 +10,9 @@ whole under the GNU General Public License, version 3 or later ([COPYING](../dm/
 complete source (this repository at the commit in the build tag). The MIT files keep their MIT license on their own; the rest of nxnative (the Mac and iPhone
 builds) stays MIT. `./gradlew apk -PnxLsfg=false` builds an APK without LSFG; it is still GPL-3.0-or-later as a whole when it carries the on-device packer, whose translator is GPL too (below).
 
+The LSFG 4.0 Vulkan graph adapts [LSFG4-Android](https://github.com/snoozeGG/LSFG4-Android/tree/96e093c4d303dbb9634bbaca802ef9d0e1792471/LSFG-Android-Application/app/src/main/cpp/lsfg4) and [MAKO](https://github.com/eugeniosegala/MAKO) under GPL-3.0-or-later.
+LSFG builds also link the [standalone DXVK DXBC translator](https://github.com/snoozeGG/LSFG4-Android/tree/96e093c4d303dbb9634bbaca802ef9d0e1792471/lsfg-vk-android/thirdparty/dxbc) under the [zlib/libpng license](https://github.com/snoozeGG/LSFG4-Android/blob/96e093c4d303dbb9634bbaca802ef9d0e1792471/lsfg-vk-android/thirdparty/dxbc/LICENSE.md). Include that pinned source with the corresponding source for LSFG builds.
+
 The in-host online services link [Mbed TLS 4.3.0 and its bundled TF-PSA-Crypto](https://github.com/Mbed-TLS/mbedtls/releases/tag/mbedtls-4.3.0) under the Apache-2.0 option and [nghttp2 1.71.0](https://github.com/nghttp2/nghttp2/releases/tag/v1.71.0) under MIT. The release archives verified by `scripts/fetch_online_deps.py` carry their license and copyright notices.
 
 **nxnative compute keys.** The `vk_prewarm_compute.tsv` tables adapt [nxnative](https://github.com/seedds/nxnative) manifests under the [MIT license](../LICENSE). Copyright (c) 2026 seedds. Each table identifies the original manifest by commit and SHA-256. Banana Native normalizes and deduplicates compute keys, filters them against the local shader map and restricts them to matching main builds.

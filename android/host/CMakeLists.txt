@@ -112,6 +112,20 @@ file(GLOB GFX_C CONFIGURE_DEPENDS ${GFX}/*.c ${GFX}/nvn/*.c ${GFX}/tex/*.c ${GFX
 # (android/README.md, android/NOTICE.md). -DNX_LSFG=OFF (Gradle -PnxLsfg=false) leaves it out: the rest of nxnative is MIT, and vka_framegen.c then still has Native FG (its own MIT pacer, vka_fgnpace.h) and reports LSFG as "not in this build"
 option(NX_LSFG "Lossless Scaling frame generation (GPL-3.0-or-later)" ON)
 if(NX_LSFG)
+  # LSFG 4 ships DXBC only. Use the standalone DXVK translator, without
+  # building the reference application or downloading its submodules.
+  enable_language(CXX)
+  include(FetchContent)
+  if(POLICY CMP0135)
+    cmake_policy(SET CMP0135 NEW)
+  endif()
+  FetchContent_Declare(nx_lsfg4
+    URL https://codeload.github.com/snoozeGG/LSFG4-Android/tar.gz/96e093c4d303dbb9634bbaca802ef9d0e1792471
+    URL_HASH SHA256=58d9094ea9ccd27bcc446f3617eccdedf4824df4fd00cefe5ed3d116463ea836
+    SOURCE_SUBDIR lsfg-vk-android/thirdparty/dxbc)
+  FetchContent_MakeAvailable(nx_lsfg4)
+  target_sources(dxbc PRIVATE ${GFX}/vk_android/lsfg/lsfg_dxbc.cpp)
+  target_compile_options(dxbc PRIVATE -fvisibility=hidden -fexceptions)
   file(GLOB LSFG_C CONFIGURE_DEPENDS ${GFX}/vk_android/lsfg/*.c)
   list(APPEND GFX_C ${LSFG_C})
 endif()
@@ -160,6 +174,9 @@ function(nxhost_add tgt game)
     add_custom_target(${tgt}_seed COMMAND ${Python3_EXECUTABLE} ${ROOT}/dm/games/game.py seed ${game} ${SEED_H} BYPRODUCTS ${SEED_H} COMMENT "prewarm seed ${game}")
   endif()
   add_library(${tgt} SHARED ${HOST_C} ${GFX_C} ${ASM_OUT} ${GAME_H} ${SEED_H})
+  if(NX_LSFG)
+    target_link_libraries(${tgt} PRIVATE dxbc)
+  endif()
   add_dependencies(${tgt} ${tgt}_seed nx_gsr2_convert nx_fg_shaders nx_depth_copy)
   target_include_directories(${tgt} PRIVATE ${GEN} ${GEN}/${game} ${GFX}/nvn/include ${TP}/vulkan-headers/include ${TP}/libvpx ${TP}/libvpx/config ${TP}/dav1d/include ${TP}/stb_vorbis ${HOST} ${NX_COOP_VENDOR_DIR})
   # DM_NUP_ZSTD: compressed files of a NUP container are decompressed with zstddec (dm/host/nup_image.h)

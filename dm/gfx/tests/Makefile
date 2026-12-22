@@ -434,6 +434,9 @@ check_t_image_usage: RUN_ENV = MTL_DEBUG_LAYER=1
 t_stencil_view: t_stencil_view.m $(MTL_T_DEP)
 	clang $(CFLAGS) -fobjc-arc -o $@ t_stencil_view.m $(MTL_T_SRC) $(FW)
 check_t_stencil_view: RUN_ENV = MTL_DEBUG_LAYER=1
+# LSFG 4 dispatch and resource dependencies, without a device or DLL
+t_lsfg4: t_lsfg4.c ../vk_android/lsfg/lsfg4.inc ../vk_android/lsfg/lsfg_layout.h ../vk_android/lsfg/lsfg.h
+	clang $(CFLAGS) -I../../third_party/vulkan-headers/include -fsanitize=address,undefined -o $@ $<
 # The Vulkan layer (#included) over the whole NVN layer, whose device and present path it uses
 t_vk_desc: t_vk_desc.m ../vk/hle_vk.m $(MTL_T_DEP)
 	clang $(CFLAGS) -I../../third_party/vulkan-headers/include -fobjc-arc -o $@ t_vk_desc.m $(MTL_T_SRC) ../nvn/nvn_mtl.m $(FW)

@@ -48,6 +48,15 @@ All 16,888 translate (current). One shader has 10 texture handles the translator
   - Frame rate: on the map, headless, 107-119 fps with 96-100% of frames at 120 per 1,800 frames (frame time p50 8.3 ms, GPU 5.5 ms, about 840 draws). In the window on the prototype, without the fallback, most of the user's session held 106-117 fps at 600-990 draws, and 65-72 fps where the GPU took 12-13 ms; that stretch would now run at 60. Added lag of 12 ms a frame holds a steady 60 with the target at 60. In a window the host picks the 120 Hz display link by itself (open: the frame rate of this build in a window; the one short run had two other games running on the Mac and measured nothing).
   - Known: `game::telop::ListResultMenuItemBase` (`main+0x17885f8`) adds max(int(step), 1) to a timer each update, 8 times that while an input flag is set, so its In / Out timer runs at double speed at 120. It is a results list's menu item, a matter of looks, and is left as it is (a cut would tie this to the build). Systems that ignore the step altogether would also run fast; none has been seen so far.
 
+- **Current, Android 1.1.1 battle map:** On Adreno 840 with Turnip Gen8 V41,
+  FSR 4 HTP (1132×638 to 1920×1080) and a 120 Hz virtual display, four 20 s
+  cursor pans from the same corner in A/B/B/A order gave 28.22 game / 56.44
+  displayed fps with LSFG 4.0 (2×, 50% flow) and 27.69 / 55.40 with MLFI FG2
+  (2×, midpoint B). Median original frame entry to display was 91.2 / 104.6 ms.
+  In a matched transition the selection corners faded with LSFG and broke
+  into streaks with MLFI. Both [energy sources](../../../android/TESTING.md#soc-power-during-frame-generation)
+  returned constant zero for both CPU clusters, GPU and NSP, leaving SoC power unknown.
+
 ## Driving it on the Mac
 
 Keyboard in a window: J K U I are A B X Y, WASD the left stick, Shift + arrows the right stick, Z and C are ZL (threat range) and ZR (settings). The work folder has `win.sh` (a window with Metal's HUD, `run/ctl.txt` as `DM_CTL`), `mash.sh <secs> [dir]` (A every 0.8 s, with shots), `rebuild.sh` (a host copy, `build/fewhost`), `shaders.sh`, and `scripts/shdump.py <key> [ops]` for a shader's raw instructions. Pressing A from boot goes through the movie and the dialogue to the first battle map in about 80 s. Serials shift between runs, so read them from a pass dump; `DM_NVN_PASSDUMP_ALL=1` lists every dispatch's bindings.

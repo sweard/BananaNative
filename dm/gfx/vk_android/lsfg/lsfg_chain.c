@@ -14,13 +14,12 @@
 // generations one after another), and the passes run as a wavefront: every pass whose inputs are written goes behind the same barrier (wave_*)
 #if defined(__ANDROID__)
 #include "../vka.h"
-#include "lsfg.h"
+#include "lsfg_layout.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
-#define LSFG_FORMAT VK_FORMAT_R8G8B8A8_UNORM
 #define LSFG_FLOW_FORMAT VK_FORMAT_R8_UNORM
 #define LSFG_MOTION_FORMAT VK_FORMAT_R16G16B16A16_SFLOAT
 enum { HIST = 3, MIPS = 7, ALPHA_STAGES = 4, BETA_STAGES = 5, BETA_OUTPUTS = 6, GAMMA_STAGES = 5, DELTA_STAGES = 10, DELTA_N = 3, FIRST_DELTA_LEVEL = 4,
@@ -28,7 +27,6 @@ enum { HIST = 3, MIPS = 7, ALPHA_STAGES = 4, BETA_STAGES = 5, BETA_OUTPUTS = 6, 
 // The quality set (lsfg-vk's v3.1, IDs 257..279) against the performance set (v3.1p, 280..302; mipmaps 255 and generate 256 are shared): the same passes and pass order
 // with more channels. Alpha and delta's last four stages carry W images where performance carries 1, alpha's quarter-size images 2W, beta's first pass reads 3 x 2W, and
 // gamma's and delta's middle stages NT where performance has 2 (each pass's set layout checked against the modules' own bindings in the DLL)
-enum { PROBE_MIP = 2 };   // lsfg_chain_probe: the flow input at a quarter of its size (240x135 for 1080p at 50 %)
 #define W(c) ((c)->q ? 2 : 1)
 #define NT(c) ((c)->q ? 4 : 2)
 #define NT1(c) ((c)->q ? 4 : 3)   // gamma's and delta's t1 images (the first stage writes 3)
@@ -39,6 +37,7 @@ typedef struct { VkDescriptorSetLayout dsl; VkPipelineLayout pl; VkPipeline pipe
 typedef struct { struct { float ts; int fi, fis; } key; VkDeviceSize off; } lubo;
 
 struct lsfg_chain {
+    struct lsfg4 *v4;
     int bad, q; size_t gens;   // q: the quality shader set; gens: the generated frames a game frame can have (1..LSFG_MAX_GENERATIONS), each with its own gamma and delta images
     VkDescriptorPool pool; VkCommandPool cpool;
     VkSampler samp, samp_border, samp_edge;
@@ -77,11 +76,6 @@ static int lk_load(void) {
     return state > 0;
 }
 
-// A slot is one (generations, generation) pair: generation gen of count generated frames between two game frames
-static size_t gen_slot(size_t count, size_t gen) { return (count - 1) * count / 2 + gen; }
-static size_t slot_count(size_t slot) { size_t count = 1; while (gen_slot(count + 1, 0) <= slot) count++; return count; }
-static size_t slot_gen(size_t slot) { return slot - gen_slot(slot_count(slot), 0); }
-static float slot_timestamp(size_t slot) { return (float)(slot_gen(slot) + 1) / (float)(slot_count(slot) + 1); }
 static uint32_t groups(uint32_t size, uint32_t shift) { return (size + (1u << shift) - 1) >> shift; }
 
 // ---------- Resources ----------
@@ -267,7 +261,7 @@ static void w_stores(lwriter *w, limg *const *ims, int n) { for (int i = 0; i < 
 static void w_view(lwriter *w, VkImageView v) { w_image(w, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, v); }
 static void w_ubo(lwriter *w, VkDeviceSize off) {
     if (w->n >= 32) return;
-    w->bi[w->n] = (VkDescriptorBufferInfo){w->c->ubuf, off, sizeof(lconst)};
+    w->bi[w->n] = (VkDescriptorBufferInfo){w->c->ubuf, off, w->c->v4 ? sizeof(l4_constants) : sizeof(lconst)};
     w->w[w->n] = (VkWriteDescriptorSet){VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = w->set, .dstBinding = w->n, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .pBufferInfo = &w->bi[w->n]};
     w->n++;
 }
@@ -288,48 +282,15 @@ static void run(VkCommandBuffer cb, const lpass *p, VkDescriptorSet s, uint32_t 
 }
 
 
-static VkExtent2D halve(VkExtent2D e) { return (VkExtent2D){(e.width + 1) >> 1, (e.height + 1) >> 1}; }
+#include "lsfg4.inc"
 
-// ---------- The chain ----------
-lsfg_chain *lsfg_chain_new(const lsfg_modules *mods, VkExtent2D ext, float flow_scale, size_t gens, int quality, VkImage outs[LSFG_MAX_GENERATIONS], VkImageView out_views[LSFG_MAX_GENERATIONS]) {
-    if (!lk_load()) return NULL;
-    if (quality && !mods->quality) { VRED("lsfg: the quality shader set is not in this Lossless.dll"); return NULL; }
-    lsfg_chain *c = calloc(1, sizeof *c);
-    if (!c) return NULL;
-    c->gens = gens < 1 ? 1 : gens > LSFG_MAX_GENERATIONS ? LSFG_MAX_GENERATIONS : gens;
-    c->q = quality != 0;
+static void lsfg31_make(lsfg_chain *c, const lsfg_modules *mods, float flow_scale, VkImageView *out_views) {
     const lpasses *P = passes_get(mods, c->q);   // the run's pipelines of the set (handles copied: lsfg_chain_free leaves them)
-    if (!P) { free(c); return NULL; }
+    if (!P) { c->bad = 1; return; }
     c->mip_pass = P->mip; c->gen_pass = P->gen;
     memcpy(c->alpha_pass, P->alpha, sizeof c->alpha_pass); memcpy(c->beta_pass, P->beta, sizeof c->beta_pass);
     memcpy(c->gamma_pass, P->gamma, sizeof c->gamma_pass); memcpy(c->delta_pass, P->delta, sizeof c->delta_pass);
     lwriter w;
-    // Descriptor pool, samplers, uniform buffer
-    VkDescriptorPoolSize ps[4] = {{S_UBO, DESCRIPTORS_PER_TYPE}, {S_SMP, DESCRIPTORS_PER_TYPE}, {S_TEX, DESCRIPTORS_PER_TYPE}, {S_STO, DESCRIPTORS_PER_TYPE}};
-    VkDescriptorPoolCreateInfo pi = {VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = FIXED_SETS + SETS_PER_SLOT * LSFG_GENERATION_SLOTS, .poolSizeCount = 4, .pPoolSizes = ps};
-    if (vk.vkCreateDescriptorPool(V.dev, &pi, NULL, &c->pool)) { VRED("lsfg: descriptor pool"); c->bad = 1; }
-    c->samp = sampler_new(c, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER, VK_COMPARE_OP_NEVER, 0);
-    c->samp_border = sampler_new(c, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER, VK_COMPARE_OP_NEVER, 1);
-    c->samp_edge = sampler_new(c, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_COMPARE_OP_ALWAYS, 0);
-    VkDeviceSize al = V.ub_align ? V.ub_align : 256; c->ustride = (sizeof(lconst) + al - 1) / al * al;
-    VkBufferCreateInfo bi = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = c->ustride * MAX_UBO, .usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT};
-    VkResult r = vk.vkCreateBuffer(V.dev, &bi, NULL, &c->ubuf);
-    VkMemoryRequirements mr = {0}; if (!r) vk.vkGetBufferMemoryRequirements(V.dev, c->ubuf, &mr);
-    VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = mr.size,
-        .memoryTypeIndex = vka_mem_type(mr.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, 0)};
-    if (!r && ai.memoryTypeIndex == UINT32_MAX) r = VK_ERROR_OUT_OF_DEVICE_MEMORY;
-    if (!r) r = vk.vkAllocateMemory(V.dev, &ai, NULL, &c->umem);
-    if (!r) r = vk.vkBindBufferMemory(V.dev, c->ubuf, c->umem, 0);
-    void *map = NULL; if (!r) r = vk.vkMapMemory(V.dev, c->umem, 0, VK_WHOLE_SIZE, 0, &map);
-    if (r) { VRED("lsfg: uniform buffer: %d", r); c->bad = 1; } else c->umap = map;
-
-    // Inputs
-    for (int i = 0; i < 2; i++) c->frames[i] = img_new(c, ext, LSFG_FORMAT);
-
-    // Mipmaps (LsfgMipmaps)
-    c->flow_ext = (VkExtent2D){(uint32_t)(ext.width * flow_scale), (uint32_t)(ext.height * flow_scale)};
-    if (!c->flow_ext.width) c->flow_ext.width = 1;
-    if (!c->flow_ext.height) c->flow_ext.height = 1;
     for (int i = 0; i < MIPS; i++) c->mip[i] = img_new(c, (VkExtent2D){c->flow_ext.width >> i, c->flow_ext.height >> i}, LSFG_FLOW_FORMAT);
     for (int i = 0; i < 2; i++) {
         c->mip_sets[i] = set_new(c, &c->mip_pass);
@@ -442,7 +403,6 @@ lsfg_chain *lsfg_chain_new(const lsfg_modules *mods, VkExtent2D ext, float flow_
     }
 
     // Generate (LsfgGenerate): for each slot, two sets (which input is the previous frame), writing the output of the slot's generation
-    c->out_ext = ext;
     for (int s = 0; s < LSFG_GENERATION_SLOTS && !c->bad; s++) {
         if (slot_count((size_t)s) > c->gens) continue;
         size_t q = slot_gen((size_t)s);
@@ -454,6 +414,48 @@ lsfg_chain *lsfg_chain_new(const lsfg_modules *mods, VkExtent2D ext, float flow_
             w_tex(&w, c->frames[1 - k]); w_tex(&w, c->frames[k]); w_tex(&w, c->gamma[MIPS - 1].c[q].out); w_tex(&w, c->delta[DELTA_N - 1].c[q].out1); w_tex(&w, c->delta[DELTA_N - 1].c[q].out2);
             w_view(&w, out_views[q]); w_end(&w);
         }
+    }
+}
+
+// ---------- The chain ----------
+lsfg_chain *lsfg_chain_new(const lsfg_modules *mods, VkExtent2D ext, float flow_scale, size_t gens, int quality, VkImage outs[LSFG_MAX_GENERATIONS], VkImageView out_views[LSFG_MAX_GENERATIONS]) {
+    if (!lk_load()) return NULL;
+    if (mods->lsfg4) quality = 0;
+    if (quality && !mods->quality) { VRED("lsfg: the quality shader set is not in this Lossless.dll"); return NULL; }
+    lsfg_chain *c = calloc(1, sizeof *c);
+    if (!c) return NULL;
+    c->gens = gens < 1 ? 1 : gens > LSFG_MAX_GENERATIONS ? LSFG_MAX_GENERATIONS : gens;
+    c->q = quality != 0;
+    // Descriptor pool, samplers, uniform buffer
+    VkDescriptorPoolSize ps[4] = {{S_UBO, DESCRIPTORS_PER_TYPE}, {S_SMP, DESCRIPTORS_PER_TYPE}, {S_TEX, DESCRIPTORS_PER_TYPE}, {S_STO, DESCRIPTORS_PER_TYPE}};
+    VkDescriptorPoolCreateInfo pi = {VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = mods->lsfg4 ? L4_SETS : FIXED_SETS + SETS_PER_SLOT * LSFG_GENERATION_SLOTS, .poolSizeCount = 4, .pPoolSizes = ps};
+    if (vk.vkCreateDescriptorPool(V.dev, &pi, NULL, &c->pool)) { VRED("lsfg: descriptor pool"); c->bad = 1; }
+    c->samp = sampler_new(c, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER, VK_COMPARE_OP_NEVER, 0);
+    c->samp_border = sampler_new(c, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER, VK_COMPARE_OP_NEVER, 1);
+    c->samp_edge = sampler_new(c, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_COMPARE_OP_ALWAYS, 0);
+    VkDeviceSize al = V.ub_align ? V.ub_align : 256; c->ustride = (sizeof(lconst) + al - 1) / al * al;
+    VkBufferCreateInfo bi = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = c->ustride * MAX_UBO, .usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT};
+    VkResult r = vk.vkCreateBuffer(V.dev, &bi, NULL, &c->ubuf);
+    VkMemoryRequirements mr = {0}; if (!r) vk.vkGetBufferMemoryRequirements(V.dev, c->ubuf, &mr);
+    VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = mr.size,
+        .memoryTypeIndex = vka_mem_type(mr.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, 0)};
+    if (!r && ai.memoryTypeIndex == UINT32_MAX) r = VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    if (!r) r = vk.vkAllocateMemory(V.dev, &ai, NULL, &c->umem);
+    if (!r) r = vk.vkBindBufferMemory(V.dev, c->ubuf, c->umem, 0);
+    void *map = NULL; if (!r) r = vk.vkMapMemory(V.dev, c->umem, 0, VK_WHOLE_SIZE, 0, &map);
+    if (r) { VRED("lsfg: uniform buffer: %d", r); c->bad = 1; } else c->umap = map;
+
+    // Inputs
+    for (int i = 0; i < 2; i++) c->frames[i] = img_new(c, ext, LSFG_FORMAT);
+
+    // Mipmaps (LsfgMipmaps)
+    c->flow_ext = (VkExtent2D){(uint32_t)(ext.width * flow_scale), (uint32_t)(ext.height * flow_scale)};
+    if (!c->flow_ext.width) c->flow_ext.width = 1;
+    if (!c->flow_ext.height) c->flow_ext.height = 1;
+    c->out_ext = ext;
+    if (!c->bad) {
+        if (mods->lsfg4) l4_make(c, mods, flow_scale, out_views);
+        else lsfg31_make(c, mods, flow_scale, out_views);
     }
 
     // Every image in GENERAL layout, once (the outputs the chain writes too). Not waited for: the frame generation's submissions go to the same queue after it, which runs
@@ -471,6 +473,7 @@ lsfg_chain *lsfg_chain_new(const lsfg_modules *mods, VkExtent2D ext, float flow_
         if (!r) {
             for (int i = 0; i < c->nimg; i++) vka_img_barrier(cb, c->imgs[i].img, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
             for (size_t t = 0; t < c->gens; t++) if (outs[t]) vka_img_barrier(cb, outs[t], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
+            if (c->v4) l4_clear(c->v4, cb);
             r = vk.vkEndCommandBuffer(cb);
         }
         VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &cb};
@@ -479,7 +482,7 @@ lsfg_chain *lsfg_chain_new(const lsfg_modules *mods, VkExtent2D ext, float flow_
     }
     if (c->bad) { if (c->cpool) vka_queue_idle(); lsfg_chain_free(c); return NULL; }   // (a submitted setup done before its command buffer goes)
     VLOG("lsfg: chain %ux%u, flow %ux%u (scale %.2f), %s shaders, up to %zu generated frames: %d images (%.1f MiB), %d constant blocks", ext.width, ext.height,
-         c->flow_ext.width, c->flow_ext.height, flow_scale, c->q ? "quality" : "performance", c->gens, c->nimg, c->bytes / 1048576.0, c->nubo);
+         c->flow_ext.width, c->flow_ext.height, flow_scale, c->v4 ? "LSFG 4.0" : c->q ? "quality" : "performance", c->gens, c->nimg, c->bytes / 1048576.0, c->nubo);
     return c;
 }
 
@@ -496,12 +499,20 @@ void lsfg_chain_free(lsfg_chain *c) {   // the pipelines stay (passes_get)
     if (c->samp_edge) vk.vkDestroySampler(V.dev, c->samp_edge, NULL);
     if (c->ubuf) vk.vkDestroyBuffer(V.dev, c->ubuf, NULL);
     if (c->umem) vk.vkFreeMemory(V.dev, c->umem, NULL);
+    free(c->v4);
     free(c);
 }
 
 VkImage lsfg_chain_input(lsfg_chain *c, uint64_t count) { return c->frames[count % 2]->img; }
 VkImage lsfg_chain_probe(lsfg_chain *c, VkExtent2D *ext) { const limg *m = c->mip[PROBE_MIP]; *ext = m->ext; return m->img; }
 int lsfg_chain_debug_images(lsfg_chain *c, lsfg_dbg_img *out, int max) {
+    if (c->v4) {
+        const limg *im[] = {c->frames[0], c->frames[1], c->mip[0], c->v4->mask};
+        const char *names[] = {"in0", "in1", "flow_mip0", "ui_mask"};
+        int n = 0;
+        for (; n < 4 && n < max; n++) out[n] = (lsfg_dbg_img){im[n]->img, im[n]->ext, im[n]->fmt, names[n]};
+        return n;
+    }
     const limg *l[7] = {c->frames[0], c->frames[1], c->mip[0], c->gamma[0].c[0].out, c->gamma[MIPS - 1].c[0].out, c->delta[DELTA_N - 1].c[0].out1, c->delta[DELTA_N - 1].c[0].out2};
     static const char *nm[7] = {"in0", "in1", "flow_mip0", "gamma_coarse", "gamma_fine", "delta_out1", "delta_out2"};
     int n = 0;
@@ -513,6 +524,7 @@ int lsfg_chain_debug_images(lsfg_chain *c, lsfg_dbg_img *out, int max) {
 void lsfg_chain_shared(lsfg_chain *c, VkCommandBuffer cb, uint64_t count) {
     barrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT,
             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
+    if (c->v4) { l4_shared(c->v4, cb, count); return; }
     run(cb, &c->mip_pass, c->mip_sets[count % 2], groups(c->flow_ext.width, 6), groups(c->flow_ext.height, 6));
     for (int s = 0; s < ALPHA_STAGES; s++) {
         cbar(cb);
@@ -560,6 +572,7 @@ static int wave_gen_step(void) {
 // LsfgChain::DispatchGeneration for generations 0..ngen-1 between game frames count - 1 and count, into outs[0..ngen-1]
 void lsfg_chain_generate(lsfg_chain *c, VkCommandBuffer cb, uint64_t count, size_t ngen, int serial) {
     if (ngen > c->gens) ngen = c->gens;
+    if (c->v4) { if (ngen) l4_generate(c->v4, cb, count, ngen, serial); return; }
     int h = (int)(count % HIST);
     if (serial) {   // Eden's order: one generation after another, a barrier before every pass
         for (size_t gen = 0; gen < ngen; gen++) {

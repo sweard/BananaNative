@@ -12,13 +12,14 @@
 #include <stdint.h>
 
 // ---------- The DLL (lsfg_dll.c) ----------
-enum { LSFG_OK, LSFG_NOT_INSTALLED, LSFG_UNREADABLE, LSFG_NOT_PE, LSFG_MISSING_SHADERS, LSFG_TRANSLATION_FAILED };
+enum { LSFG_OK, LSFG_NOT_INSTALLED, LSFG_UNREADABLE, LSFG_NOT_PE, LSFG_MISSING_SHADERS, LSFG_TRANSLATION_FAILED, LSFG_UNKNOWN_REVISION };
+enum { LSFG4_FIRST = 401, LSFG4_LAST = 432, LSFG4_COUNT = LSFG4_LAST - LSFG4_FIRST + 1 };
 enum { LSFG_SH_MIPMAPS = 255, LSFG_SH_GENERATE = 256, LSFG_NATIVE_FP16_OFFSET = 49, LSFG_NMODULES = 25, LSFG_QUALITY_DELTA = 23, LSFG_NMODULES_ALL = 48 };
 // The performance shader set (the only one Eden uses): alpha 290..293, beta 298..302, gamma 280, 282..285, delta 280, 286..289, 281, 294..297. The quality set (lsfg-vk's
 // v3.1): the same passes at the performance IDs - LSFG_QUALITY_DELTA (257..279); mipmaps and generate are shared
 typedef struct { uint32_t id, nwords; uint32_t *words; } lsfg_module;
-typedef struct { int n, quality; lsfg_module m[LSFG_NMODULES_ALL]; } lsfg_modules;   // quality: the quality set's 23 modules are there too
-int lsfg_dll_load(const char *path, lsfg_modules *out);   // LSFG_OK: out holds the performance set's 25 modules (and the quality set's where the DLL has it), bindings renumbered (lsfg_modules_free)
+typedef struct { int n, quality, lsfg4; lsfg_module m[LSFG_NMODULES_ALL]; } lsfg_modules;   // quality: the quality set's 23 modules are there too
+int lsfg_dll_load(const char *path, lsfg_modules *out);   // One complete graph: 4.0 or 3.1 (performance and optional quality). Free with lsfg_modules_free.
 int lsfg_dll_validate(const char *path);
 void lsfg_modules_free(lsfg_modules *m);
 const lsfg_module *lsfg_module_get(const lsfg_modules *m, uint32_t id);
@@ -50,7 +51,7 @@ typedef struct lsfg_chain lsfg_chain;
 lsfg_chain *lsfg_chain_new(const lsfg_modules *mods, VkExtent2D ext, float flow_scale, size_t gens, int quality, VkImage outs[LSFG_MAX_GENERATIONS], VkImageView out_views[LSFG_MAX_GENERATIONS]);
 void lsfg_chain_free(lsfg_chain *c);   // the GPU must be done with it
 VkImage lsfg_chain_input(lsfg_chain *c, uint64_t count);   // the image game frame count is copied into (GENERAL layout)
-VkImage lsfg_chain_probe(lsfg_chain *c, VkExtent2D *ext);   // a small R8 image of the flow input lsfg_chain_shared writes (GENERAL layout): the still-picture check (vka_framegen.c)
+VkImage lsfg_chain_probe(lsfg_chain *c, VkExtent2D *ext);   // a small image (R8 for 3.1, RGBA8 for 4.0) of the flow input lsfg_chain_shared writes (GENERAL layout): the still-picture check (vka_framegen.c)
 void lsfg_chain_shared(lsfg_chain *c, VkCommandBuffer cb, uint64_t count);                            // after the copy: mipmaps, alpha, beta of frame count
 // After lsfg_chain_shared: generations 0..ngen-1 (ngen up to the chain's gens) between frames count - 1 and count, into outs[0..ngen-1]; serial: Eden's order (one
 // generation after another, a barrier before each pass) instead of the wavefront (DM_LSFG_SCHED, vka_framegen.c)

@@ -158,6 +158,35 @@ A game's page (tap its tile) has **Back up saves**, **Restore saves** and **Impo
 
 Press Home with the game running, wait, open it again: the log has `[lifecycle] background: … since the last pause or resume …` and, coming back, `[lifecycle] foreground: … in <s>` with the threads' CPU over the whole background stay (it should be a few tens of milliseconds a minute; any thread named there with real time is a busy loop to look at), then `[lifecycle] foreground, paused: the game waits for a tap`. The screen shows "Paused"; a tap logs `[lifecycle] continued: …`. The in-game panel's **Pause the game** does the same without leaving. With `DM_WATCH_STALL` set, a long pause must not end in `[RED] watchdog`, and neither must a controller join screen left open ([A test's stall watchdog ends the run at the join screen](../docs/reference/services.md#a-tests-stall-watchdog-ends-the-run-at-the-join-screen)).
 
+## SoC power during frame generation
+
+Check `adb shell dumpsys powerstats` for the device's channel names. Use the
+[Perfetto recorder and trace processor](https://perfetto.dev/docs/quickstart/android-tracing)
+on the host. Select one phone with `ANDROID_SERIAL`. While the game is warm,
+start the recording below and capture a single [frame trace](README.md#frame-presentation-diagnostics)
+in a second terminal. Start the 20 s frame trace about 3 s into the 27.3 s
+recording so energy samples bracket both ends. Keep the same driver, display,
+scene and inputs for comparisons.
+
+```sh
+adb shell dumpsys batterystats --power-profile > profile.txt
+record_android_trace --serial "$ANDROID_SERIAL" -n -c android/fg_power.pftxt -o run.pftrace
+python3 scripts/fg_trace.py game.log --csv frames.csv
+python3 scripts/fg_power.py run.pftrace frames.csv --channels cpu-m cpu-l gpu nsp --profile profile.txt
+```
+
+Replace the example channels with distinct, non-overlapping rails. The tool
+interpolates cumulative energy at the first and last display timestamps and
+reports watts separately for meters and Android EnergyConsumers. They can
+cover the same components. A sum covers only the selected channels. Missing,
+flat or decreasing counters and gaps over one second make that sum unavailable.
+USB charging does not require a correction to individual rail readings.
+
+The optional `--profile` estimates active CPU cores across **all processes**
+from time at each non-idle frequency, the phone's per-core current table and
+mean battery voltage. It excludes idle power, GPU, NPU and other SoC blocks.
+No battery current or whole-device power enters the comparison.
+
 ## Diagnostic switches
 
 A file `env.txt` in the app's folder adds `KEY=VALUE` lines to the host's environment for the next run, as `Documents/env.txt` does on the iPhone. For example:

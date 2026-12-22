@@ -10,9 +10,13 @@
 // v3.1) where the DLL has all of them (it is optional: the performance set alone loads). Unlike Eden there is no translated-module cache: reading and renumbering the image
 // takes a few milliseconds. Nothing of the DLL is ever part of this repository or the APK
 #include "lsfg.h"
+#include "plat/plat.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+// 3.3.0.0 has DXBC resources for LSFG 4.0, with no precompiled SPIR-V.
+uint32_t *lsfg_dxbc_compile(const uint8_t *bytes, size_t size, uint32_t *nwords);
 
 #define DOS_MAGIC 0x5A4Du
 #define PE_SIGNATURE 0x00004550u
@@ -131,7 +135,34 @@ static int read_file(const char *path, uint8_t **out, size_t *n) {
     fclose(f); *out = b; *n = (size_t)sz; return LSFG_OK;
 }
 
-static int parse(const img_t *im, res_t *res, int *nres) {
+// The graph depends on the register layout, dispatch geometry and constants
+// of this specific shader set. Identify the resources, not the enclosing PE
+// (timestamps, signatures and unrelated resources can differ). Never feed an
+// unknown program from an imported DLL to the DXBC compiler.
+static int lsfg4_find(const res_t *res, int n, const res_t **shaders) {
+    static const uint8_t known[32] = {
+        0x35,0x14,0xa3,0xdb,0x9a,0xf6,0xe1,0x82,0x75,0x76,0x0f,0xe1,0x50,0x42,0x3f,0x19,
+        0x09,0x13,0x78,0x24,0x45,0xcc,0x13,0xe6,0xcb,0xba,0x94,0x98,0xde,0x35,0x98,0x05
+    };
+    for (int i = 0; i < n; i++) {
+        if (res[i].id < LSFG4_FIRST || res[i].id > LSFG4_LAST) continue;
+        unsigned k = res[i].id - LSFG4_FIRST;
+        if (shaders[k] || res[i].n < 32 || res[i].n > (1u << 20) || memcmp(res[i].p, "DXBC", 4)) return LSFG_UNKNOWN_REVISION;
+        shaders[k] = &res[i];
+    }
+    for (int i = 0; i < LSFG4_COUNT; i++) if (!shaders[i]) return LSFG_MISSING_SHADERS;
+    plat_sha256_t ctx; uint8_t digest[32];
+    plat_sha256_init(&ctx);
+    for (int i = 0; i < LSFG4_COUNT; i++) {
+        uint32_t size = (uint32_t)shaders[i]->n;   // LE32 length followed by bytecode, ascending ID
+        plat_sha256_update(&ctx, &size, sizeof size);
+        plat_sha256_update(&ctx, shaders[i]->p, size);
+    }
+    plat_sha256_final(digest, &ctx);
+    return memcmp(digest, known, sizeof known) ? LSFG_UNKNOWN_REVISION : LSFG_OK;
+}
+
+static int parse(const img_t *im, res_t *res, int *nres, const res_t **shaders) {
     uint16_t dos; uint32_t pe, sig;
     if (!rd16(im, 0, &dos) || dos != DOS_MAGIC || !rd32(im, DOS_LFANEW_OFFSET, &pe) || !rd32(im, pe, &sig) || sig != PE_SIGNATURE) return LSFG_NOT_PE;
     size_t opt = (size_t)pe + 4 + COFF_HEADER_SIZE; uint16_t om, nsec, osz;
@@ -148,8 +179,11 @@ static int parse(const img_t *im, res_t *res, int *nres) {
     int ok; size_t base = rva_to_off(sec, ns, rrva, &ok); if (!ok) return LSFG_NOT_PE;
     *nres = collect_rcdata(im, sec, ns, base, res, 4096);
     if (*nres < 0) return LSFG_MISSING_SHADERS;
+    int v4 = lsfg4_find(res, *nres, shaders);
+    if (v4 == LSFG_OK) return LSFG_OK;
+    shaders[0] = NULL;
     int nid; const uint32_t *ids = ids_all(&nid);
-    for (int i = 0; i < nid; i++) if (!res_find(res, *nres, ids[i])) return LSFG_MISSING_SHADERS;
+    for (int i = 0; i < nid; i++) if (!res_find(res, *nres, ids[i])) return v4;
     return LSFG_OK;
 }
 static int has_quality(const res_t *res, int nres) {
@@ -171,8 +205,19 @@ int lsfg_dll_load(const char *path, lsfg_modules *out) {
     if (r) return r;
     img_t im = {b, n};
     static res_t res[4096]; int nres = 0;
-    r = parse(&im, res, &nres);
-    if (!r) {
+    const res_t *shaders[LSFG4_COUNT] = {0};
+    r = parse(&im, res, &nres, shaders);
+    if (!r && shaders[0]) {
+        out->lsfg4 = 1;
+        for (int i = 0; i < LSFG4_COUNT; i++) {
+            uint32_t nw = 0;
+            uint32_t *w = lsfg_dxbc_compile(shaders[i]->p, shaders[i]->n, &nw);
+            if (!w || nw < 5 || w[0] != SPIRV_MAGIC) { free(w); r = LSFG_TRANSLATION_FAILED; break; }
+            // DXVK's compute slots sort in cbuffer, sampler, SRV, UAV order.
+            renumber(w, nw);
+            out->m[out->n++] = (lsfg_module){LSFG4_FIRST + i, nw, w};
+        }
+    } else if (!r) {
         int nid; const uint32_t *ids = ids_all(&nid);
         for (int i = 0; i < nid && !r; i++) r = take(out, res_find(res, nres, ids[i]), ids[i]);
         if (!r && has_quality(res, nres)) {
@@ -189,7 +234,8 @@ int lsfg_dll_validate(const char *path) {
     uint8_t *b; size_t n; int r = read_file(path, &b, &n);
     if (r) return r;
     img_t im = {b, n}; static res_t res[4096]; int nres;
-    r = parse(&im, res, &nres);
+    const res_t *shaders[LSFG4_COUNT] = {0};
+    r = parse(&im, res, &nres, shaders);
     free(b);
     return r;
 }
@@ -205,7 +251,8 @@ const char *lsfg_status_name(int s) {
     case LSFG_UNREADABLE: return "Lossless.dll cannot be read";
     case LSFG_NOT_PE: return "not a Windows DLL (PE image)";
     case LSFG_MISSING_SHADERS: return "the DLL lacks the frame generation shaders (another Lossless Scaling version?)";
-    case LSFG_TRANSLATION_FAILED: return "a shader could not be taken over";
+    case LSFG_TRANSLATION_FAILED: return "shader translation failed";
+    case LSFG_UNKNOWN_REVISION: return "unrecognized LSFG 4 shader revision (expected Lossless Scaling 3.3.0.0)";
     default: return "unknown";
     }
 }
