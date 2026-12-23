@@ -15,7 +15,8 @@ PREFIX = "vka_fgmv_"
 # (array name, source, defines); this order keeps the header as it was
 SHADERS = [("op", "op.comp", []), ("splat", "splat.comp", []), ("resolve", "resolve.comp", []), ("atom", "atom.comp", []), ("fill2", "fill2.comp", []),
            ("uq4", "uq4.comp", []), ("utile", "utile.comp", []), ("ugrp", "ugrp.comp", []), ("uref", "uref.comp", []), ("resolve2", "resolve2.comp", []),
-           ("stws16", "stws.comp", ["-DTS=16"]), ("ucls", "utile.comp", ["-DUCLS"]), ("opt", "op.comp", ["-DOPTAB"]), ("usplit", "usplit.comp", [])]
+           ("stws16", "stws.comp", ["-DTS=16"]), ("ucls", "utile.comp", ["-DUCLS"]), ("opt", "op.comp", ["-DOPTAB"]), ("usplit", "usplit.comp", []),
+           ("zflip", "zflip.comp", [])]
 WHAT = "the motion-vector frame generator's compute shaders (vka_fgmv.c)"
 
 def tool(env, name):

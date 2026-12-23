@@ -11,7 +11,7 @@ All switches below are live: put them in `env.txt` or send an `env` line with `c
 | Does it present at 30 fps or less on a 60 Hz panel? | A generated frame needs a free panel refresh; at 60 fps on 60 Hz the refresh cap leaves no room | Only a 120 Hz panel helps |
 | Is its UI drawn into a layer that one full-screen draw composites over the 3D picture? | yes (section 3) | There is no mode without a layer yet: not possible |
 | Is about one game frame of added latency acceptable? | yes | Fighting games and the like: do not |
-| Are the DLSS flags depth inverted + low-resolution vectors + not jittered, and is the render size at most 2^23 texels? | yes (section 1) | Refused with a reason in the log: the engine needs work first |
+| Are the DLSS flags low-resolution vectors + not jittered (either depth convention), and is the render size at most 2^23 texels? | yes (section 1) | Refused with a reason in the log: the engine needs work first |
 
 ## 1. Read the DLSS op
 Start the game once with `DM_FG_ENGINE=mv` and look in the log for:
@@ -20,7 +20,7 @@ Start the game once with `DM_FG_ENGINE=mv` and look in the log for:
 - `fg mv: first op pass: render WxH, depth VkFormat ..., motion scale ..., flags ..., jitter ..., reset ...`: the engine's own read of the op. If you see `fg mv: <reason>: no motion data` instead, the op was refused and the text says why.
 
 Check, in order:
-1. **Flags.** NGX bits: 1 HDR, 2 MVLowRes, 4 MVJittered, 8 DepthInverted, 0x20 DoSharpening, 0x40 AutoExposure. The engine needs `(flags & 0xE) == 0xA`. Fire Emblem: Fortune's Weave has `0x2000000a`.
+1. **Flags.** NGX bits: 1 HDR, 2 MVLowRes, 4 MVJittered, 8 DepthInverted, 0x20 DoSharpening, 0x40 AutoExposure. The engine needs `(flags & 6) == 2`. With 8 set the depth is reversed Z and read as it is (Fire Emblem: Fortune's Weave has `0x2000000a`); with 8 clear it is forward Z and flipped before the op pass (Xenoblade Chronicles 3 has `0x3`), and `fg mv: depth check (forward, flipped)` lines follow. No row is needed for either.
 2. **Formats.** Motion vectors R16G16_SFLOAT; depth a sampled depth image (D32 here). Depth and motion with offset 0 (no atlas).
 3. **Render size.** `render WxH` at most 2^23 texels (1132x638 = 0.72 M here). With dynamic resolution, note the range: every size change repeats one pair.
 4. **Motion scale.** `raw x scale = render pixels`; here the scale is (1132, 638), the render size. An odd scale means another convention.
@@ -48,12 +48,14 @@ Put the keys in the profile when they work:
 fg_ui_pre	<fragment key of the pass before the composite>
 fg_ui_layer	<fragment key of the composite draw>
 ```
+
+**A game that draws its UI straight into the window picture** has no composite draw to name. If its picture is written by an NDSR upscaler that the replay replaces (`DM_VK_NDSR` 1 to 4: SGSR, FSR 1 or the blit), use `fg_ui_src ndsr` instead of the two keys. The window rectangle the stand-in has just written is then the picture without UI, and the UI layer is the presented picture's difference from it, pixel by pixel: equal RGB shows the generated picture, any other pixel is opaque UI. Test with `DM_FG_UI_SRC=ndsr`. The log must show `fg ui: first NDSR pre-UI snapshot` and `fg ui: first UI layer by difference`, and every 10 s `fg ui diff: ... UI mask mean N %`. The rectangle must start at 0,0. This needs NDSR headers of interface 2 or later, which the Android build generates from `fsr/ndsr_out.h`; with older headers the log says `[RED] fg ui: fg_ui_src ndsr is off: the NDSR headers are of interface 1`, and every pair shows the game frame again. It also needs frame generation's UI shaders (`fgui/spv.py`); without them the route is off. A translucent HUD (a glow, a fade) is opaque in this layer. `fg_ui_alpha 1` takes its coverage from the window's alpha instead, with SGSR (`DM_VK_NDSR=4`) and NDSR headers of interface 3; test with `DM_FG_UI_ALPHA=1`.
 They go together: `game.py` refuses one without the other.
 
 ## 4. Check vectors and depth with the debug views
 With the keys set and `DM_FG_ENGINE=mv`, the panel status reads `generating (Native FG)`, and the log shows `fg mv: atomic self-test passed` and `fg mv: present side ready at WxH`. Then, in motion (a camera orbit, a character running, a pan):
 - `DM_FG_MV_DEBUG=2` shows the vector at each pixel as colour: red = horizontal, green = vertical, 0.5 (grey with blue 0.5) = no vector, 1/64 of a unit per display pixel. Vectors point from the current frame to the previous one, to where the content was. Pan the camera to the right: the content moves left on screen, each point was further right before, its vector points right and red goes **above** grey, with one tint on the ground and the same direction on every object. If the tint is the opposite, the sign convention differs from the engine's and the game is **not** compatible; no vector-sign row exists. A moving character should add another tint on its body.
-- `DM_FG_MV_DEBUG=3` shows the distance to the nearest depth edge (white = 5 px or more): outlines of near objects must be dark, flat areas white. Whole areas dark, or an inverted picture, means the depth is not reversed-Z; the flags check of section 1 should have caught it.
+- `DM_FG_MV_DEBUG=3` shows the distance to the nearest depth edge (white = 5 px or more): outlines of near objects must be dark, flat areas white. Whole areas dark, or an inverted picture, means the depth convention is wrong: the game's flag 8 does not match its depth. Check the `depth check` line and try `DM_FG_MV_DEPTH=forward` or `reversed`.
 - `DM_FG_MV_DEBUG=1` shows the state: red = only A usable, green = only C, blue = blended, dim blue = A and C disagree. Large red or green bands that follow moving objects are the occlusions. Screen-edge strips on forward motion are normal.
 - `DM_FG_MV_DEBUG=4` shows the generated frame without the UI layer; `=5` shows the UI layer the composite uses.
 
@@ -132,7 +134,7 @@ Record the numbers in the game's note.
 | Symptom | Likely cause | Check |
 |---|---|---|
 | Status `no motion data: no DLSS op ...` all the time | `dlss_standin` is off, or the game calls DLSS only in some modes | the `DLSS stand-in:` lines |
-| `no motion data: the DLSS op's flags ...` | other DLSS conventions | section 1: the engine needs the convention (forward Z, jitter) before this game works |
+| `no motion data: the DLSS op's flags ...` | jittered or full-resolution vectors | section 1: the engine needs that convention before this game works |
 | `no motion data: render size ... over ...` | the render is over 2^23 texels | section 1 |
 | `no picture without UI: ... never matched` | a wrong key, or the pass is not drawn in this mode | `DM_VK_RT_LOG`, the key from a frame where the HUD is visible |
 | `... is VkFormat ..., not RGBA8` | the pre-UI target is RGB10A2, RGBA16F or another format | the engine needs a format path |
@@ -146,7 +148,7 @@ Record the numbers in the game's note.
 ## 10. Worked example: a second game, Xenoblade Chronicles 3
 Xenoblade Chronicles 3 (XC3, `040074F013262001`) is the second game that ran Native FG, on a OnePlus Pad 3 (Adreno 830, Turnip). It shows what a game can need beyond profile rows.
 
-**XC3 does not run with this version alone.** The engine here refuses it: the DLSS flags are `0x3` (forward depth, not reversed Z), the motion vectors are RGBA16F, and the game draws its UI into the window picture, so no pass keys exist. XC3 ran in a build with engine changes that are not yet in this PR; a later PR brings them. They are: forward depth (a depth flip before the op pass, chosen by a row `fg_depth`), RGBA16F motion vectors, a UI layer found by difference from the upscaler's output (a row `fg_ui_src` with the value `ndsr`), and a fractional UI alpha that removes a glow halo around the HUD (a row `fg_ui_alpha`). These rows are not yet in this PR; `game.py` here refuses them as unknown keys, so do not add them to a `game.tsv` before that later PR. Xenoblade Chronicles 2 needs the same four changes.
+The game draws its UI into the window picture, so no pass keys exist. Its DLSS flags are `0x3` (forward depth) and its motion vectors RGBA16F: the engine takes both, with no row (section 1). Its UI layer comes from the difference with the SGSR stand-in's output (`fg_ui_src ndsr`, section 3), with the HUD's coverage from the window's alpha (`fg_ui_alpha 1`), which removes a glow halo around the HUD. Both need NDSR headers of interface 3, which the Android build generates. Xenoblade Chronicles 2 needs the same rows once it is measured.
 
 Apart from those, XC3 uses `fg_mv on` and the core defaults: no `fg_feature` and no `fg_tune` row ([the defaults table](../reference/frame-generation.md#defaults-a-second-game-starts-from)).
 
@@ -163,7 +165,7 @@ Steps, in order:
 
 Pitfalls:
 - `DM_VK_FG_GPUTIME=10`: a GPU hang was seen on XC3; cause open. It hung in 2 of 2 runs (`GPU hang: vkWaitSemaphores -4`). So the GPU time of the generation itself is not measured on XC3; the table gives the game frame's GPU time instead.
-- Depth: XC3 uses forward Z (compare ops LESS and LEQUAL). The op pass wants reversed Z, so the depth is flipped first.
+- Depth: XC3 uses forward Z (compare ops LESS and LEQUAL; DLSS flag 8 clear). The op pass wants reversed Z, so the depth is flipped first, chosen by the call's flags.
 - Motion vectors: RGBA16F, not RG16F.
 - UI: no pre-UI pass and no layer draw exist. The difference layer first showed a glow halo around the HUD.
 - The fractional UI alpha needs the upscaler's replacement rectangle to write alpha 0.

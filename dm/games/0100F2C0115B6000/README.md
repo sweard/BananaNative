@@ -32,6 +32,10 @@ The frame-step matcher locates all six functions from the caller of `nn::oe::Try
 - The NPDM declares 24 MB of system resource, so `IsVirtualAddressMemoryEnabled` is true and the game's memory lives in the alias region. `nninitStartup` also calls `SetHeapSize(0x86000000)` (2.1 GB of the pool as its heap; a 2 GB heap region aborts there with 0xd401). What it can map is bounded by the pool less the heap (1.1 GB).
 - **Resolved (issue #70):** the resource heaps are address regions in the alias region (2.375 GB here, 64 GB on the Switch). With the SDK's ~1 GB node area at its start, the alias region was used up to +2.25 GB at the first descent from the Great Sky Island with 1.00 GB mapped. The game then took a memory shortage: its frame check (`main+0x1fd32ec`) logs `MSF`, then `R` and `Rf` (reason bits of one resource heap's object), and plays the memory-shortage Blood Moon, which puts Link back at the start. With the node area cut to 62 MB (as Fire Emblem Engage's, Hollow Knight: Silksong's and other builds have it) the high-water mark is +1.75 GB, and no shortage came in 3.7 minutes on the island (it came within a minute in 7 of 8 runs without it).
 
+## Screen picking in Ultrahand and Recall
+
+**Open on Android.** The Switch 1 1.4.3 rule checks all five functions on main `277178b7dba1b6d4949a84778d4abc58` before rewriting. A pick from frame F can still be consumed on F+3, after model teardown. The fix keeps the three model paths alive through consumption, clears each readback slot on read and retires matching callbacks under the picker mutex. See [the upstream analysis and revision](https://github.com/seedds/nxnative/commit/33ba9ee64ed02b3e0b05b0c33d8b15f50c37b127). The synthetic tests cover changed registers and rejected layouts. A long Android session with both abilities remains to be checked.
+
 ## Rendering
 
 Game-specific findings. The general host changes they led to are listed under [Found on this game](#found-on-this-game).

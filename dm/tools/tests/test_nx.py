@@ -498,6 +498,12 @@ class NcaSnapshots(unittest.TestCase):
             r = subprocess.run([sys.executable, str(REPO / 'dm/tools/nx.py'), str(path), 'verify'], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
+    def test_archive_reader_on_virtual_file(self):
+        path = f'{self.comp}:base/romfs/zeros.bin'
+        self.assertFalse(romfs.sequential_archive(path))
+        with romfs.archive_reader(path) as archive:
+            self.assertEqual(archive.read(65530, 12), bytes(12))
+
     def test_patched_romfs(self):
         import nca
         n = nx.Nx(self.nx)

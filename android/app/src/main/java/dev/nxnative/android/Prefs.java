@@ -138,6 +138,7 @@ final class Prefs {
     static String[] windows(String titleId) { Profile p = Profile.of(titleId); if (p == null) return WINDOWS; String[] s = p.sceneWindows(); return s != null ? s : p.windowChoices(WINDOWS); }
     /** A stored or default choice as the game's list holds it (Profile.sceneChoice, Profile.windowChoice), for the dialogs' checked row */
     static String windowValue(String titleId, String v) { Profile p = Profile.of(titleId); return p == null ? v : p.sceneWindows() != null ? p.sceneChoice(v) : p.windowChoice(v); }
+    static boolean manualWindow(Context c) { return of(c).contains("window"); }
     static String window(Context c) { return of(c).getString("window", WINDOW_DEFAULT); }
     static void window(Context c, String v) { of(c).edit().putString("window", v).commit(); }
 
@@ -310,17 +311,30 @@ final class Prefs {
     /** A saved cap as one of PACE_CAPS: the highest at or below it, 20 below that (the main screen's 15 for the other games). Since 20 was added a saved 20 or 15 (only the main
      *  screen's default can be one) is 20 fps here, where it was 30 */
     static int paceOf(int v) { return v <= 0 || v >= 60 ? 0 : v >= 45 ? 45 : v >= 40 ? 40 : v >= 30 ? 30 : 20; }
+    /** A game whose profile has guest_vk high_rate (a Vulkan game whose frame limit may go above 60: vka_guest.c hr_fps) */
+    static boolean highRate(String titleId) { Profile p = Profile.of(titleId); return p != null && p.highRate; }
+    /** paceOf for this game: a high_rate game keeps a saved 120 or 90 (Profile.HIGH_CAPS) */
+    static int paceOf(String titleId, int v) { for (int h : Profile.HIGH_CAPS) if (v == h && highRate(titleId)) return v; return paceOf(v); }
+    /** A limited game's frame limit choices (PACE_CAPS; a high_rate game's also 120 and 90 where this display's fastest mode reaches them: Profile.paceCaps) */
+    static int[] paceCaps(Context c, String titleId) { return Profile.paceCaps(PACE_CAPS, highRate(titleId), highRate(titleId) ? maxHz(c) : 0); }
+    /** The fastest refresh the main display runs a game at (Hz), 0 when it can't be read: its fastest mode held to Android's own peak refresh setting (Lsfg.maxHz,
+     *  PanelRates.maxHz, the rule frame generation's choices use). A display set to 60 Hz in Android's settings keeps its 120 Hz mode in its list, and a window
+     *  that asks for 120 then stays at 60; the current mode is not read, so a display resting at 60 Hz that would switch still offers 120 */
+    static float maxHz(Context c) { return Lsfg.maxHz(c); }
+    /** The frame limit that applies to a limited game now (Profile.effectiveCap): paceCap where this display's list offers it, else 0 (60). Launch, Game settings and the
+     *  in-game panel all use it; the saved value (paceCap) is not changed */
+    static int effectivePaceCap(Context c, String titleId) { return Profile.effectiveCap(paceCap(c, titleId), paceCaps(c, titleId)); }
     static String paceLabel(int v) { return Tx.s(R.string.game_n_fps, v <= 0 ? 60 : v); }   // 0 is 60: the game's own fastest rate, where the decoupling's rate is clamped
     /** A limited game's cap as saved, without capOf (which turns 45 and 40 into 30 for the other games): its own, else its profile's fps_limit, else the main screen's default, as one of PACE_CAPS */
     static int paceCap(Context c, String titleId) {
         int pl = profileLimit(titleId);
         Integer r = recCap(c, titleId);   // the recommended limit comes before the profile's and the main screen's (Recommend.effective)
-        return paceOf(of(c).getInt(gameKey("fps_cap", titleId), r != null ? r : pl > 0 ? pl : of(c).getInt("fps_cap", -1)));
+        return paceOf(titleId, of(c).getInt(gameKey("fps_cap", titleId), r != null ? r : pl > 0 ? pl : of(c).getInt("fps_cap", -1)));
     }
     /** The recommended frame rate cap as the launcher stores it (Recommend.cap), null for none */
     static Integer recCap(Context c, String titleId) { return Recommend.cap(rec(c, titleId, Recommend.FPS_CAP), limited(titleId)); }
     /** Game settings › Reset to defaults: every choice of the game's own back to the main screen's default (Extra environment's lines stay) */
-    static final String[] GAME_SETTINGS = {"window", "render_pct", "gfx_quality", "fps_cap", "gpu_driver", "gpu_ts", "gpu_report", "pause_return", "ndsr_choice2", "ndsr_sharp", "drs2", "ram_saver", "ram_saver_strong", "decouple", "hold60", "vk_adpf_span_any", "full_vegetation", "gsr2_clarity", "gsr2_output", "gsr2_handheld_output", "dlss_sharp", "dlss_mode", "opt_" + Profile.FSR4_SGSR, "scene_res", "res_preset", "aspect", "cheats", "screen_scale",
+    static final String[] GAME_SETTINGS = {"window", "console_mode", "render_pct", "gfx_quality", "fps_cap", "gpu_driver", "gpu_ts", "gpu_report", "pause_return", "ndsr_choice2", "ndsr_sharp", "drs2", "ram_saver", "ram_saver_strong", "decouple", "hold60", "vk_adpf_span_any", "full_vegetation", "gsr2_clarity", "gsr2_output", "gsr2_handheld_output", "dlss_sharp", "dlss_mode", "opt_" + Profile.FSR4_SGSR, "scene_res", "res_preset", "aspect", "cheats", "screen_scale",
             "stretch", "picture_size", "motion_pct", "layer_label", "overlay", "lsfg", "lsfg_mult", "lsfg_target", "lsfg_flow", "vela_fg", "vela_fg_model", VelaNpu.DISPATCH_KEY, FgChoice.LATENCY_KEY, "lsfg_quality", "lsfg_engine", "custom_card"};
     static void resetGame(Context c, String titleId) {
         SharedPreferences.Editor e = of(c).edit();
@@ -402,7 +416,7 @@ final class Prefs {
                       dlss ? GameUpscaler.ownDlssMode(c, titleId) : GameUpscaler.ownMode(c, titleId), r));
         if (steps(titleId)) out.add(state(Recommend.HOLD60, Recommend.onOff(hold60(c, titleId)), own(c, "hold60", titleId), r));
         boolean lim = limited(titleId);
-        out.add(state(Recommend.FPS_CAP, Recommend.capName(lim ? paceCap(c, titleId) : fpsCap(c, titleId), lim), ownFpsCap(c, titleId), r));
+        out.add(state(Recommend.FPS_CAP, lim ? Profile.paceName(paceCap(c, titleId), paceCaps(c, titleId)) : Recommend.capName(fpsCap(c, titleId), false), ownFpsCap(c, titleId), r));
         if (drsGame(titleId)) out.add(state(Recommend.DRS, Recommend.DRS_VALUES[drs(c, titleId)], ownDrs(c, titleId), r));
         if (p.vegetationDetail) out.add(state(Recommend.VEGETATION, Recommend.onOff(fullVegetation(c, titleId)), own(c, "full_vegetation", titleId), r));
         if (skipLayersGame(titleId)) out.add(state(Recommend.SKIP_LAYERS, Recommend.onOff(skipLayers(c, titleId)), own(c, "vk_skip_layers", titleId), r));
@@ -500,13 +514,28 @@ final class Prefs {
         if (v == null) of(c).edit().remove(gameKey("drs2", titleId)).commit(); else of(c).edit().putInt(gameKey("drs2", titleId), v).commit();
     }
 
+    static int consoleMode(Context c, String id) {
+        String mode = of(c).getString(gameKey("console_mode", id), "");
+        return "handheld".equals(mode) ? 0 : "docked".equals(mode) ? 1 : -1;
+    }
+    static void consoleMode(Context c, String id, int mode) {
+        put(c, gameKey("console_mode", id), mode == 0 ? "handheld" : mode == 1 ? "docked" : null);
+    }
+
     /** The game's window size: its own choice, else the default (defaultWindow) */
     static String gameWindow(Context c, String titleId) { return of(c).getString(gameKey("window", titleId), defaultWindow(c, titleId)); }
-    /** A game's default window size: the main screen's when the player chose one there, else its profile's android_window (a workaround for one game, game.tsv), else Phone 1080p */
+    /** A manual global size wins, then the profile default, then the active display with 1080p as fallback. */
     static String defaultWindow(Context c, String titleId) {
         if (of(c).contains("window")) return window(c);
         Profile p = Profile.of(titleId);
-        return p != null && (Profile.PHONE.equals(p.window) || java.util.Arrays.asList(WINDOWS).contains(p.window)) ? p.window : WINDOW_DEFAULT;
+        if (p == null) return WINDOW_DEFAULT;
+        if (Profile.PHONE.equals(p.window) || java.util.Arrays.asList(WINDOWS).contains(p.window)) return p.window;
+        android.view.Display display = c instanceof android.app.Activity ? c.getDisplay() : null;
+        if (display != null) {
+            android.view.Display.Mode m = display.getMode();
+            return p.displayWindow(m.getPhysicalWidth(), m.getPhysicalHeight(), WINDOWS, WINDOW_DEFAULT);
+        }
+        return WINDOW_DEFAULT;
     }
     /** null: back to the default */
     static void gameWindow(Context c, String titleId, String v) { put(c, gameKey("window", titleId), v); }

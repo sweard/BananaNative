@@ -331,9 +331,12 @@ namespace Ryujinx.Graphics.Shader.Instructions
                     // its outer factor at InvocationId * 4 (Ra), then its inner factor at 0x10. The ordinary attribute path only takes a fixed offset.
                     Operand address = GetSrcReg(context, x.Ra);
 
-                    for (int i = 0; i <= x.Bits(74, 76) && x.Rb + i <= RegisterConsts.RegisterZeroIndex; i++)
+                    // nxnative: RZ and the components after it store 0, as in EmitAst
+                    for (int i = 0; i <= x.Bits(74, 76); i++)
                     {
-                        AStorePatchIndexed(context, context.IAdd(address, Const(x.Bits(40, 50) + i * 4)), GetSrcReg(context, x.Rb + i));
+                        Operand value = x.Rb + i >= RegisterConsts.RegisterZeroIndex ? Const(0) : GetSrcReg(context, x.Rb + i);
+
+                        AStorePatchIndexed(context, context.IAdd(address, Const(x.Bits(40, 50) + i * 4)), value);
                     }
 
                     return;

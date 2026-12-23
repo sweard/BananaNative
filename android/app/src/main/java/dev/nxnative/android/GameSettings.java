@@ -309,6 +309,14 @@ final class GameSettings {
                     .toggle(a, on, (b, x) -> { Edition.set(a, id, x); again.run(); });
             ed.addView(s.view);
         }
+        if (tab.equals(GAME) && ExperimentalGames.available()) {
+            String selected = ExperimentalGames.selectedId(a, g);
+            if (ExperimentalGames.contains(selected)) {
+                LinearLayout feedback = Ui.add(content, Ui.listCard(a), 12);
+                feedback.addView(new Ui.Setting(a, "📨", Tx.s(R.string.compat_report),
+                        v -> CompatibilityReport.show(a, g, selected, v)).chevron(a).view);
+            }
+        }
         shaderUpdateCard(a, content, g, again);
         if (!tab.equals(PERFORMANCE) && !tab.equals(GAME)) { a.gameTab(content, g, tab.equals(SAVES)); return; }
         boolean perf = tab.equals(PERFORMANCE);
@@ -362,6 +370,15 @@ final class GameSettings {
         advanced.info = Tx.s(R.string.game_for_testing_and_troubleshooting);
 
         // ---- Picture ----
+        if (prof != null && prof.consoleChoice()) {
+            String[] modeLabels = consoleLabels();
+            int selected = Prefs.consoleMode(a, id) + 1;
+            picture.add(new Ui.Setting(a, "🎮", Tx.s(R.string.game_console_mode), v ->
+                    radio(a, Tx.s(R.string.game_console_mode), modeLabels, selected, w -> {
+                        Prefs.consoleMode(a, id, w - 1);
+                        again.run();
+                    })).value(modeLabels[selected]).note(Tx.s(R.string.game_console_mode_note)).chevron(a));
+        }
         List<ResPresets.Preset> rps = ResPresets.presets(prof);
         boolean simple = Prefs.simpleRes(a, id);   // a game with Resolution presets and the tester rows off (Settings › Help): Resolution's choices alone, no Advanced, Upscaler or Dynamic resolution
         if (!rps.isEmpty()) {   // a profile with res_preset rows: one Resolution (window and 3D scene together, ResPresets); Advanced shows the two settings apart
@@ -374,7 +391,7 @@ final class GameSettings {
             }
         } else {
             if (prof != null && prof.hasResolution())   // only where it does something: a profile with window_fn or graphics_scale rows
-                picture.add(new Ui.Setting(a, "🖼️", Tx.s(R.string.common_resolution), v -> resolution(a, g, again)).value(windowLabel(a, id)).chevron(a));
+                picture.add(new Ui.Setting(a, "🖼️", Tx.s(prof.modes() == null ? R.string.common_resolution : R.string.game_console_mode), v -> resolution(a, g, again)).value(windowLabel(a, id)).chevron(a));
             if (!SceneRes.presets(prof).isEmpty())   // a profile with scene_scale rows but no presets: the 3D scene below the window by the game's own palette (SceneRes)
                 picture.add(prepared(new Ui.Setting(a, "🎬", Tx.s(R.string.game_3d_scene), v -> scene(a, g, again)), sceneValue(a, g, SceneRes.presets(prof))).chevron(a));
         }
@@ -536,6 +553,17 @@ final class GameSettings {
         controls.add(new Ui.Setting(a, "🎮", Tx.s(R.string.common_on_screen_controls), v -> ownChoice(a, g, Tx.s(R.string.common_on_screen_controls), Tx.arr(R.array.arr_touch_mode), TouchControls.ownMode(a, id) ? TouchControls.mode(a, id) : -1,
                 Tx.arr(R.array.arr_touch_mode)[TouchControls.mode(a)], w -> TouchControls.mode(a, id, w < 0 ? null : w), again))
                 .value(ownLabel(TouchControls.ownMode(a, id), Tx.arr(R.array.arr_touch_mode)[TouchControls.mode(a, id)])).chevron(a));
+        if (TouchControls.touchMouseGame(id))   // game.tsv touch_mouse: the game reads a mouse; Mouse drives it by touch and hides the on-screen controls, Off leaves the touchscreen (also in the in-game panel)
+            controls.add(new Ui.Setting(a, "🖱️", Tx.s(R.string.game_touch_input), v -> touchInput(a, g, again))   // a setting of the game alone (Settings has no row): the value, as Screen scaling
+                    .value(dflt(TouchControls.ownTouchInput(a, id), Tx.arr(R.array.arr_touch_input)[TouchControls.touchInput(a, id)])).chevron(a));
+        if (TouchControls.touchMouseGame(id) && TouchControls.touchInput(a, id) == TouchControls.INPUT_MOUSE) {   // the Mouse settings, only while Touch input is Mouse (also in the in-game panel)
+            controls.add(new Ui.Setting(a, "📍", Tx.s(R.string.game_mouse_position), v -> mouseChoice(a, g, TouchControls.MOUSE_POS, R.string.game_mouse_position, Tx.arr(R.array.arr_mouse_position), again))
+                    .value(Tx.arr(R.array.arr_mouse_position)[TouchControls.mouseSetting(a, id, TouchControls.MOUSE_POS)]).chevron(a));
+            controls.add(new Ui.Setting(a, "✋", Tx.s(R.string.game_mouse_drag), v -> mouseChoice(a, g, TouchControls.MOUSE_DRAG, R.string.game_mouse_drag, Tx.arr(R.array.arr_mouse_drag), again))
+                    .value(Tx.arr(R.array.arr_mouse_drag)[TouchControls.mouseSetting(a, id, TouchControls.MOUSE_DRAG)]).chevron(a));
+            controls.add(new Ui.Setting(a, "⏱️", Tx.s(R.string.game_mouse_window), v -> mouseChoice(a, g, TouchControls.MOUSE_WINDOW, R.string.game_mouse_window, mouseWindows(), again))
+                    .value(Tx.s(R.string.game_n_ms, TouchControls.mouseSetting(a, id, TouchControls.MOUSE_WINDOW))).chevron(a));
+        }
         controls.add(new Ui.Setting(a, "🔄", Tx.s(R.string.common_screen_rotation), v -> ownChoice(a, g, Tx.s(R.string.common_screen_rotation), Tx.arr(R.array.arr_rotation), Prefs.ownRotationAuto(a, id) ? (Prefs.rotationAuto(a, id) ? 1 : 0) : -1,
                 Tx.arr(R.array.arr_rotation)[Prefs.rotationAuto(a) ? 1 : 0], w -> Prefs.rotationAuto(a, id, w < 0 ? null : w == 1), again))
                 .value(ownLabel(Prefs.ownRotationAuto(a, id), Tx.arr(R.array.arr_rotation)[Prefs.rotationAuto(a, id) ? 1 : 0])).chevron(a));
@@ -820,6 +848,10 @@ final class GameSettings {
                 .setNegativeButton(Tx.s(R.string.common_cancel), null).show();
     }
 
+    static String[] consoleLabels() {
+        return new String[] {Tx.s(R.string.game_auto), Tx.s(R.string.game_handheld), Tx.s(R.string.game_docked)};
+    }
+
     private static void radio(MainActivity a, String title, String[] labels, int checked, java.util.function.IntConsumer picked) {
         new AlertDialog.Builder(a).setTitle(title).setSingleChoiceItems(labels, checked, (x, w) -> { x.dismiss(); picked.accept(w); }).setNegativeButton(Tx.s(R.string.common_cancel), null).show();
     }
@@ -832,12 +864,17 @@ final class GameSettings {
     }
 
     static String windowChoiceLabel(Profile p, String choice) {
+        if (p != null && p.unrealResolution()) {
+            String size = p.windowChoice(choice);
+            if ("original".equals(size)) return Prefs.windowName(size, false);
+            return Tx.s(R.string.render_res_height, Integer.parseInt(size.substring(size.indexOf('x') + 1)));
+        }
         if (p != null && p.displayTiers()) {
             switch (p.windowChoice(choice)) {
                 case "1280x720": return Tx.s(R.string.game_performance) + " (720p)";
                 case "1920x1080": return Tx.s(R.string.game_clarity_balanced) + " (1080p)";
                 case "2560x1440": return Tx.s(R.string.game_lsfg_quality) + " (1440p)";
-                default: return Tx.s(R.string.game_automatic) + " (2160p)";
+                default: return Tx.s(R.string.game_automatic);
             }
         }
         // by the 3D scene for a game that names it (Profile.sceneWindows, sceneName)
@@ -846,7 +883,7 @@ final class GameSettings {
     }
 
     static String capLabel(MainActivity a, String id) {
-        if (Prefs.limited(id)) return Prefs.paceLabel(Prefs.paceCap(a, id));
+        if (Prefs.limited(id)) return Prefs.paceLabel(Prefs.effectivePaceCap(a, id));
         return capName(id, Prefs.fpsCap(a, id));
     }
 
@@ -1028,7 +1065,7 @@ final class GameSettings {
     }
 
     /** The window list's title: Window under a game's Advanced (it has presets), Resolution otherwise */
-    private static String windowTitle(Game g) { return ResPresets.presets(Profile.of(g.titleId)).isEmpty() ? Tx.s(R.string.render_res_title) : Tx.s(R.string.game_window); }
+    private static String windowTitle(Game g) { if (Profile.of(g.titleId).modes() != null) return Tx.s(R.string.game_console_mode); return ResPresets.presets(Profile.of(g.titleId)).isEmpty() ? Tx.s(R.string.render_res_title) : Tx.s(R.string.game_window); }
 
     private static void resolution(MainActivity a, Game g, Runnable done) {
         Profile mp = Profile.of(g.titleId);
@@ -1122,15 +1159,16 @@ final class GameSettings {
     }
 
     private static void cap(MainActivity a, Game g, Runnable done) {
-        if (Prefs.limited(g.titleId)) {   // a frame limit, no locking (Prefs.PACE_CAPS)
-            String[] labels = new String[Prefs.PACE_CAPS.length + 1];
+        if (Prefs.limited(g.titleId)) {   // a frame limit, no locking (Prefs.paceCaps: PACE_CAPS, and 120 / 90 for a high_rate game where the display has them)
+            int[] caps = Prefs.paceCaps(a, g.titleId);
+            String[] labels = new String[caps.length + 1];
             int pl = Prefs.profileLimit(g.titleId);   // the profile's own default (fps_limit), else the main screen's
             Integer rc = Prefs.recCap(a, g.titleId);
-            labels[0] = rc != null ? Tx.s(R.string.game_recommended_value, Prefs.paceLabel(rc)) : pl > 0 ? Tx.s(R.string.game_default_this_games, Prefs.paceLabel(Prefs.paceOf(pl))) : Tx.s(R.string.game_default_settings_value, Prefs.paceLabel(Prefs.paceOf(Prefs.fpsCap(a))));
-            int checked = 0, cur = Prefs.paceCap(a, g.titleId);
-            for (int k = 0; k < Prefs.PACE_CAPS.length; k++) { labels[k + 1] = Prefs.paceLabel(Prefs.PACE_CAPS[k]); if (Prefs.ownFpsCap(a, g.titleId) && Prefs.PACE_CAPS[k] == cur) checked = k + 1; }
+            labels[0] = rc != null ? Tx.s(R.string.game_recommended_value, Prefs.paceLabel(Profile.effectiveCap(rc, caps))) : pl > 0 ? Tx.s(R.string.game_default_this_games, Prefs.paceLabel(Prefs.paceOf(pl))) : Tx.s(R.string.game_default_settings_value, Prefs.paceLabel(Prefs.paceOf(Prefs.fpsCap(a))));
+            int checked = 0, cur = Prefs.effectivePaceCap(a, g.titleId);
+            for (int k = 0; k < caps.length; k++) { labels[k + 1] = Prefs.paceLabel(caps[k]); if (Prefs.ownFpsCap(a, g.titleId) && caps[k] == cur) checked = k + 1; }
             new PadFocus.Builder(a).setTitle(Tx.s(R.string.game_title_for, Tx.s(R.string.common_frame_rate_cap), g.name)).setSingleChoiceItems(labels, checked, (x, w) -> {
-                Prefs.fpsCap(a, g.titleId, w == 0 ? null : Prefs.PACE_CAPS[w - 1]);
+                Prefs.fpsCap(a, g.titleId, w == 0 ? null : caps[w - 1]);
                 x.dismiss(); done.run();
             }).setNegativeButton(Tx.s(R.string.common_cancel), null).show();
             return;
@@ -1221,6 +1259,28 @@ final class GameSettings {
     private static void sharpness(MainActivity a, Game g, Runnable done) {   // FSR's RCAS sharpening (GameUpscaler, DM_VK_NDSR_SHARP)
         choose(a, Tx.s(R.string.game_title_for, Tx.s(R.string.common_fsr_sharpness), g.name), Tx.arr(R.array.arr_fsr_sharp), firstLabel(null, GameUpscaler.sharpName(GameUpscaler.sharp(a))), GameUpscaler.ownSharp(a, g.titleId),
                GameUpscaler.sharpIndex(GameUpscaler.sharp(a, g.titleId)), v -> GameUpscaler.sharp(a, g.titleId, v == null ? null : GameUpscaler.SHARPS[v]), done);
+    }
+
+    private static void touchInput(MainActivity a, Game g, Runnable done) {   // Touch input (game.tsv touch_mouse): the list's first choice is the default, Virtual gamepad
+        choose(a, Tx.s(R.string.game_title_for, Tx.s(R.string.game_touch_input), g.name), Tx.arr(R.array.arr_touch_input),
+               Tx.s(R.string.game_default_value, Tx.arr(R.array.arr_touch_input)[TouchControls.touchInput(a)]), TouchControls.ownTouchInput(a, g.titleId),
+               TouchControls.touchInput(a, g.titleId), v -> TouchControls.touchInput(a, g.titleId, v), done);
+    }
+
+    /** The Drag and drop window's choices: 100..500 ms by 50 */
+    private static String[] mouseWindows() {
+        int n = (TouchControls.MOUSE_WINDOW_MAX - TouchControls.MOUSE_WINDOW_MIN) / TouchControls.MOUSE_WINDOW_STEP + 1;
+        String[] r = new String[n];
+        for (int i = 0; i < n; i++) r[i] = Tx.s(R.string.game_n_ms, TouchControls.MOUSE_WINDOW_MIN + i * TouchControls.MOUSE_WINDOW_STEP);
+        return r;
+    }
+    /** One Mouse setting of a game (TouchControls.mouseSetting): the list's first choice is the default (Snap to touch, Double tap then drag, 150 ms) */
+    private static void mouseChoice(MainActivity a, Game g, String key, int title, String[] items, Runnable done) {
+        boolean w = key.equals(TouchControls.MOUSE_WINDOW);
+        int dflt = w ? (TouchControls.MOUSE_WINDOW_DEFAULT - TouchControls.MOUSE_WINDOW_MIN) / TouchControls.MOUSE_WINDOW_STEP : 0, v = TouchControls.mouseSetting(a, g.titleId, key);
+        choose(a, Tx.s(R.string.game_title_for, Tx.s(title), g.name), items, Tx.s(R.string.game_default_value, items[dflt]), TouchControls.ownMouseSetting(a, g.titleId, key),
+               w ? (v - TouchControls.MOUSE_WINDOW_MIN) / TouchControls.MOUSE_WINDOW_STEP : v,
+               x -> TouchControls.mouseSetting(a, g.titleId, key, x == null ? null : w ? TouchControls.MOUSE_WINDOW_MIN + x * TouchControls.MOUSE_WINDOW_STEP : x), done);
     }
 
     private static void screenScale(MainActivity a, Game g, Runnable done) {   // a game on the DLSS stand-in: the present's scaling (GameUpscaler.screen, DM_VK_PRESENT_SCALE); the in-game panel changes it live

@@ -43,7 +43,7 @@ CAP_SIZE(p_viewports, 392); CAP_OFF(p_viewports, v, 8); CAP_OFF(p_viewports, ori
 #define VIEWPORT_ORIGIN_LAYOUT "p_viewports 392 v 8 stride 24 origin 24 bias 1\n"
 _Static_assert(OP_DEPTH_BOUNDS == 57 && sizeof(p_depth_bounds) == 12, "keep existing capture op numbers stable");
 _Static_assert(OP_PATCH_SIZE == 58 && sizeof(p_patch_size) == 4, "keep capture op numbers and sizes stable");
-_Static_assert(OP_COUNT_ == 60, "nvn_capture.c: a record op was added or removed: give it a case in cap_rec_fields");
+_Static_assert(OP_COUNT_ == 64, "nvn_capture.c: a record op was added or removed: give it a case in cap_rec_fields");
 #define TEXTURE_GOB_LAYOUT "nvn_texdesc 40 pkg_layout u16 36 gob_order u16 38\n"
 
 const char *cap_layout(void) {
@@ -84,6 +84,7 @@ int cap_rec_fields(uint32_t op, uint8_t *payload, uint32_t size, const cap_ops *
     uint64_t plen = size >= 8 ? size - 8 : 0; int ok = 1;
     switch (op) {
         case OP_AS_BUILD: return 0;   // rec_linear must have expanded its CPU pointers before capture
+        case OP_AS_EXEC: case OP_AS_COPY: case OP_BIND_AS: case OP_RT_DISPATCH: return 0; // RT relocation is not part of this capture format
         case OP_END: case OP_BEGIN: case OP_CLEAR_COLOR: case OP_CLEAR_DS: case OP_VIEWPORTS: case OP_SCISSOR: case OP_DEPTH_RANGE: case OP_BIND_STATE: case OP_BIND_VATTR:
         case OP_BIND_VSTREAM: case OP_BIND_TEX1: case OP_STENCIL: case OP_POLY_OFFSET: case OP_BARRIER: case OP_COPY_STRIDE: case OP_BLEND_COLOR: case OP_RESET_COUNTER:
         case OP_DEPTH_CLAMP: case OP_DEPTH_BOUNDS: case OP_RAST_DISCARD: case OP_VP_SWIZZLE: case OP_PRIM_RESTART: case OP_ALPHA_REF: case OP_PUSH_CONST: case OP_DRAW_TEX: case OP_PATCH_SIZE:   // OP_DRAW_TEX: a texture handle, read through the pools at replay

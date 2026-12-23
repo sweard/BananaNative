@@ -82,18 +82,23 @@ public final class ProfileOptionsJvmTest {
         check(pOld.options.isEmpty(), "old line has empty options");
 
         check(pOld.offersVelaFg() && pOld.velaFg.isEmpty(), "NVN profile offers trial interpolation");
-        String[] fields = new String[35];
+        String[] fields = new String[39];
         java.util.Arrays.fill(fields, "");
         fields[0] = pOld.titleId;
         fields[2] = "0";
         check(!Profile.parse(String.join("\t", fields)).get(0).offersVelaFg(), "no NVN shader evidence");
         fields[33] = "60";
         fields[34] = "1";
+        fields[36] = "1";
+        Profile flags = Profile.parse(String.join("\t", fields)).get(0);
+        check(flags.noShaderStep && !flags.touchMouse && flags.highRate && !flags.profileMode
+                && flags.velaFg.isEmpty(), "launcher flags are independent of the Vela flag");
+        fields[38] = "1";
         Profile tested = Profile.parse(String.join("\t", fields)).get(0);
         check(tested.fpsOwn == 60, "game frame rate is independent of the Vela flag");
         check(tested.offersVelaFg() && tested.velaFg.equals("1"), "tested profile explicitly enabled");
         fields[2] = "10";
-        fields[34] = "0";
+        fields[38] = "0";
         check(!Profile.parse(String.join("\t", fields)).get(0).offersVelaFg(), "disabled NVN profile");
 
         // Profile.hasFixupMarker & isSupported

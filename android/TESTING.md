@@ -66,7 +66,8 @@ With adb, adding and starting it in one step:
 
 ```sh
 adb shell am start -n dev.nxnative.android/.MainActivity --es game /sdcard/SW2/DonkeyKongBananza --ez run true
-# any app (files/saves/<id> by default): --es save <folder> names the save folder, as Folders does, so a test run never opens the user's save
+# In the test app with --ez run true, --es save <folder> applies to this run only, including editions. DM_SAVE takes precedence.
+# With both profiles installed, an explicit --es pack <folder> can select program 1 for that run when the application and installed program IDs match.
 adb shell am start -n dev.nxnative.android/.MainActivity --es add_game /sdcard/SW2   # Add game's own path for a picked folder or .nup: all its games, one summary
 ```
 

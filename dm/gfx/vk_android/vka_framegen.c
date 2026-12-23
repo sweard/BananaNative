@@ -70,6 +70,10 @@ int nxhost_framegen_status(char *buf, int n) {
     return st;
 }
 
+// Frame generation switched on (the launcher or DM_LSFG) and found available by its first frame (not: no engine in this build, LSFG's DLL missing or failed; g_state
+// is 0 until then): vka_fgui.c takes no NDSR snapshot and SGSR keeps the window's alpha otherwise
+int vka_fg_on(void) { settings_init(); return atomic_load(&g_on) > 0 && atomic_load(&g_state) > 0; }
+
 
 // ---------- Both engines ----------
 
@@ -794,6 +798,7 @@ static int lsfg_frame(uint64_t serial, const int *crop, double period, uint64_t 
     vka_fgt_fg_begin(cb, k);
     // DM_FG_UI=layer: the chain reads this frame's picture without UI (vka_fgui.c), when its frame has one of the chain's size
     vka_fgui_frame u; int ugot = vka_fgui_take(serial, &u, k);   // (pinned until this slot's fence)
+    if (ugot && u.has_ui) vka_fgui_ndsr_layer(cb, k, im, cx, cy, cw, ch, &u);   // fg_ui_src ndsr: C's UI layer from its window image, before its first read (else no picture without UI)
     VkImage in_c = lsfg_chain_input(F.chain, count);   // the input this frame is copied into
     // ... only while C's UI layer can be put over the generated frames after them (vka_fgpost.h): else the picture with UI
     int want_pre = ugot && u.has_ui && vka_fgui_layer() && u.w == e.width && u.h == e.height && !cx && !cy, cutg = vka_fgui_cut();
@@ -868,7 +873,7 @@ static int lsfg_frame(uint64_t serial, const int *crop, double period, uint64_t 
     pthread_mutex_lock(&V.qmu);
     if (fence > V.tl_queued) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 4) VRED("frame generation waited for fence %llu, %llu is the last handed to the queue: waits for that", (unsigned long long)fence, (unsigned long long)V.tl_queued); fence = V.tl_queued; }
     VkResult r = vka_hung() ? VK_ERROR_DEVICE_LOST : vk.vkQueueSubmit(V.q, 1, &si, F.fr[k].fence); pthread_mutex_unlock(&V.qmu);
-    if (r) { vk.vkDestroyFence(V.dev, F.fr[k].fence, NULL); VkFenceCreateInfo sfi = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, .flags = VK_FENCE_CREATE_SIGNALED_BIT}; vk.vkCreateFence(V.dev, &sfi, NULL, &F.fr[k].fence); vka_fgui_unpin(k); }   // (reset and never submitted: the slot's next wait would not end; nothing reads its snapshots)
+    if (r) { vk.vkDestroyFence(V.dev, F.fr[k].fence, NULL); VkFenceCreateInfo sfi = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, .flags = VK_FENCE_CREATE_SIGNALED_BIT}; vk.vkCreateFence(V.dev, &sfi, NULL, &F.fr[k].fence); vka_fgui_ndsr_unsent(k); vka_fgui_unpin(k); }   // (reset and never submitted: the slot's next wait would not end; nothing reads its snapshots)
     F.fr[k].held = im;   // the window texture stays alive until this submission is done
     if (r) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("frame generation submission %d", r); ng = 0; F.fr[k].timed = 0; F.fr[k].probed = 0; }
     { static int last, left; int d = VKA_ENV("DM_LSFG_DUMP", 0);   // (see fg_dump)
@@ -1043,6 +1048,7 @@ static int mv_frame(uint64_t serial, const int *crop, double period, uint64_t fe
     // DM_FG_UI=layer: the engine reads this frame's picture without UI (vka_fgui.c), when its frame has one of the input's size; it composites C's UI layer inside its own
     // resolve and shows the game frame again when it cannot (vka_fgmv_gen), so no readiness check of vka_fgui_post's applies here (vka_fgpost.h)
     vka_fgui_frame u; int ugot = vka_fgui_take(serial, &u, k);   // (pinned until this slot's fence)
+    if (ugot && u.has_ui) vka_fgui_ndsr_layer(cb, k, im, cx, cy, cw, ch, &u);   // fg_ui_src ndsr: C's UI layer from its window image, before its first read (else no picture without UI)
     VkImage in_c = vka_fgmv_input(count);   // the input this frame is copied into
     int use_pre = fgpost_use_pre(ugot && u.has_ui && vka_fgui_layer() && u.w == e.width && u.h == e.height && !cx && !cy, 0, 0);
     VkImage dir = vka_fgmv_direct(count, k, &u, use_pre, (uint32_t)cw, (uint32_t)ch);   // the engine reads the snapshot in place: no copy
@@ -1096,7 +1102,7 @@ static int mv_frame(uint64_t serial, const int *crop, double period, uint64_t fe
     pthread_mutex_lock(&V.qmu);
     if (fence > V.tl_queued) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 4) VRED("frame generation waited for fence %llu, %llu is the last handed to the queue: waits for that", (unsigned long long)fence, (unsigned long long)V.tl_queued); fence = V.tl_queued; }
     VkResult r = vka_hung() ? VK_ERROR_DEVICE_LOST : vk.vkQueueSubmit(V.q, 1, &si, N.fr[k].fence); pthread_mutex_unlock(&V.qmu);
-    if (r) { vk.vkDestroyFence(V.dev, N.fr[k].fence, NULL); VkFenceCreateInfo sfi = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, .flags = VK_FENCE_CREATE_SIGNALED_BIT}; vk.vkCreateFence(V.dev, &sfi, NULL, &N.fr[k].fence); vka_fgui_unpin(k); vka_fgmv_unpin(k, 0); }   // (reset and never submitted: the slot's next wait would not end; nothing reads its snapshots)
+    if (r) { vk.vkDestroyFence(V.dev, N.fr[k].fence, NULL); VkFenceCreateInfo sfi = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, .flags = VK_FENCE_CREATE_SIGNALED_BIT}; vk.vkCreateFence(V.dev, &sfi, NULL, &N.fr[k].fence); vka_fgui_ndsr_unsent(k); vka_fgui_unpin(k); vka_fgmv_unpin(k, 0); }   // (reset and never submitted: the slot's next wait would not end; nothing reads its snapshots)
     N.fr[k].held = im;   // the window texture stays alive until this submission is done
     if (r) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("frame generation submission %d", r); ng = 0; }
     for (size_t g = 0; g < ng; g++) gen[g] = vka_fgmv_out((int)g);

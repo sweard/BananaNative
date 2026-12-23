@@ -18,6 +18,8 @@ shader_versions	v0
 # ---- Files ----
 # every module main imports from
 modules	main subsdk0 sdk
+# This program owns only the region mask when an NX snapshot duplicates the original program tree.
+romfs_program_file	System/RegionLangMask.txt
 romfs_marker	Model/DVCastleSiro.bfres.zs
 zip_store	.bwav:.zs:.metallib
 

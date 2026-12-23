@@ -453,7 +453,8 @@ def sequential_archive(path):
     resolved = _resolve(path)
     if resolved is None: return False
     view, rel = resolved
-    if not isinstance(view, _NupView) or not isinstance(view.nup, _nup.Nup): return False
+    # Nx subclasses Nup but uses seekable blocks and virtual NCA nodes. Only NUP records carry a single-frame codec.
+    if not isinstance(view, _NupView) or type(view.nup) is not _nup.Nup: return False
     length, _, _, _, codec = view.nup.record(view.find(rel))
     return codec == _nup.ZSTD and length > _nup.SMALL
 

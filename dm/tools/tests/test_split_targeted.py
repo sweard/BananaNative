@@ -225,6 +225,27 @@ class Targeted(unittest.TestCase):
                 self.assertIn("targeted split: its tables are the profile's, byte for byte", said)
                 self.same(full, targeted)
 
+    def test_recorded_full_split_requires_the_same_build_profile_and_output(self):
+        baseline, _ = self.split('old', False)
+        self.profile_from(baseline)
+        self.write('Zdup/cross.bnsh', bnsh(vs(1), ps(2)))
+        full, _ = self.split('full', False, files=self.prof / 'shader_files.tsv')
+        def digest(folder): return ss.split_digest((folder / name).read_bytes() for name in TABLES)
+        record = self.prof / 'shader_full.tsv'
+        def stamp(build): record.write_text(f'{build}\t{digest(self.prof)}\t{digest(full)}\n')
+        stamp(BUILD.hex())
+        out, log = self.split('verified', True)
+        self.assertIn('match the recorded full split', log)
+        self.same(full, out)
+        stamp('0' * 32)
+        self.assertIn('not taken', self.split('other', True)[1])
+        stamp(BUILD.hex())
+        with (self.prof / 'shader_facts.tsv').open('a') as f: f.write('# profile changed\n')
+        self.assertIn('not taken', self.split('changed', True)[1])
+        stamp(BUILD.hex())
+        self.write('Zdup/cross.bnsh', bnsh(vs(2), ps(1)))
+        self.assertIn('not taken', self.split('different', True)[1])
+
     def test_another_build_takes_the_full_scan(self):
         full, _ = self.split('full', False); self.profile_from(full)
         self.game_tsv('00' * 16)

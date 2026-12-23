@@ -22,7 +22,7 @@ The extra `game` with the file's path is the most reliable form. The app opens g
 
 ## What happens
 
-1. When the game's card is ready to play, the game starts at once and nothing of the launcher is shown. That means the game is on Home, or its pack is found beside it as Add game finds it, and the pack fits: this game build, finished code, this app's shader library, no save backup or restore running. A new file that is ready gets its card added first. When you stop the game (the in-game panel › Stop the game, or Back on a failed start), the frontend comes back.
+1. When the game's card is ready to play, the game starts directly. Shortcuts and frontend launches follow the edition selected on the card. If that edition needs a pack, Home explains what is missing. An experimental game first asks for confirmation unless you saved your choice for that title. Cancelling returns to the frontend. That means the game is on Home, or its pack is found beside it as Add game finds it, and the pack fits: this game build, finished code, this app's shader library, no save backup or restore running. A new file that is ready gets its card added first. When you stop the game (the in-game panel › Stop the game, or Back on a failed start), the frontend comes back.
 2. Anything that needs you opens Home with the game, as if you had tapped Play or picked it with Add game: no pack, Prepare, shaders to make or update, a pack that does not fit, All files access. After that, start it again from the frontend.
 
 All files access must be on (the app asks for it on Home).

@@ -51,6 +51,7 @@
 // The filter itself is in sgsr1.h (configuration, helpers) and sgsr1_body.h (main's body, included as text), shared with the present's fragment pass (present_sgsr.frag)
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(push_constant) uniform P { vec4 ViewportInfo; uvec2 size; uvec2 off; vec4 inrect; } pc;   // ViewportInfo: 1 / input width, 1 / input height, input width, input height
+#define NDSR_ALPHA_SPEC   // (the RGBA8 store's alpha: specialization constant 2)
 #include "../fsr/ndsr_out.h"
 
 precision mediump float;

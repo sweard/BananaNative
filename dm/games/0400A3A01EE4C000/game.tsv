@@ -44,6 +44,10 @@ app_pool	0x240000000
 sys_resource	0x0
 # nninitStartup asks for pool - used memory and does not check the answer; the rewritten modules take 82 MB, more than the default 64 MB SetHeapSize checks the request against
 mem_used	0x5600000
+# Android, devices of 12 GB or less only (MemTotal up to 12 GiB): pools are 3500 / 500 / 400 / 332 / 332 / 256 MiB, so 256 places all six in 16 MiB parts
+# instead of placing the five 256-500 MiB pools (1,820 MiB) whole. Issue #699 measured +580 MiB MemAvailable and 13/13 vs 3/10 cold-boot save loads on an 8 GB
+# Retroid Pocket Duo (Turnip v4.6-sw / Duo v5.1, Strong RAM saver). DM_VK_LOW_RAM=0 turns it off, =1 applies it on any device.
+low_ram_place_part_mb	256
 
 # ---- Render size ----
 # KTGL's dynamic resolution: a table of 34 sizes at main+0x2849658 (u32 widths, then heights: level 0 = 960x540 up by 32x18 to level 30 = 1920x1080, then 1440p, 4K, 8K) and

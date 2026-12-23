@@ -61,6 +61,12 @@
     <string name="common_muted">Sessiz</string>
     <string name="common_not_in_this_app_version">Bu uygulama sürümünde yok</string>
     <string name="common_on_screen_controls">Ekran kontrolleri</string>
+    <string name="game_touch_input">Dokunmatik giriş</string>
+    <string name="game_mouse_position">Fare konumu</string>
+    <string name="game_mouse_drag">Sürükle ve bırak eylemi</string>
+    <string name="game_mouse_window">Sürükle ve bırak süresi</string>
+    <string name="game_mouse_window_ms">Sürükle ve bırak süresi %1$d ms</string>
+    <string name="game_n_ms">%1$d ms</string>
     <string name="common_open_settings">Ayarları aç</string>
     <string name="common_open_the_in_game_panel">Oyun içi paneli kumandayla aç</string>
     <string name="common_play">Oyna</string>
@@ -746,6 +752,19 @@
         <item>Açık</item>
         <item>Kapalı</item>
     </string-array>
+    <string-array name="arr_touch_input">
+        <item>Sanal oyun kumandası</item>
+        <item>Fare</item>
+        <item>Kapalı</item>
+    </string-array>
+    <string-array name="arr_mouse_position">
+        <item>Dokunulan yere atla</item>
+        <item>Son konumu koru</item>
+    </string-array>
+    <string-array name="arr_mouse_drag">
+        <item>Çift dokun ve sürükle</item>
+        <item>Dokun ve basılı tut</item>
+    </string-array>
     <string-array name="arr_pad_open">
         <item>Home veya − ve + basılı tut (yarım saniye)</item>
         <item>Yalnızca Home düğmesi</item>
@@ -811,6 +830,15 @@
         <item quantity="other">%1$d satır: %2$s</item>
     </plurals>
     <string name="game_experimental">Deneysel</string>
+    <string name="experimental_warning">Bu oyun çökebilir, grafik hataları gösterebilir veya ilerlemenizi engelleyebilir. Oynamadan önce kayıtlarınızı yedekleyin.</string>
+    <string name="experimental_remember">Bu oyun için tekrar uyarma</string>
+    <string name="experimental_show">Deneysel oyunları göster</string>
+    <string name="experimental_hidden">Deneysel oyunlar gizli. Ayarlardan gösterebilirsiniz.</string>
+    <string name="compat_report">Uyumluluğu bildir</string>
+    <string name="compat_invite">Sorunsuz çalışsa bile oyunun nasıl çalıştığını proje sayfasında paylaşın. Sorun varsa oyun günlüğünü ekleyin.</string>
+    <string name="compat_copy_open">Kopyala ve aç</string>
+    <string name="compat_instructions">Raporu yeni bir bildirime yapıştırın. Herkese açık paylaşmadan önce raporu ve günlüğü inceleyin. Günlük ayrı paylaşılır.</string>
+    <string name="compat_template">Oyun · %1$s · %2$s\nBanana Native · %3$s\nCihaz · %4$s · Android %5$s\nSon GPU testi · %6$s\n\nOyun açılıyor mu? Nereye kadar ilerlediniz? Ne çalıştı, ne ters gitti?</string>
     <string name="game_never_drops_to_30_less">30\'a düşmez; 60 altında daha az düzgün</string>
     <string name="game_drops_to_30_when_60">60 tutmazsa 30\'a düşer</string>
     <string name="game_keep_gpu_clock_up">GPU saat hızını yüksek tut</string>
@@ -1579,4 +1607,6 @@
     <string name="vela_fg">Vela NPU 2× (%1$s)</string>
     <string name="vela_fg_experimental">Vela NPU 2× (%1$s, deneysel)</string>
     <string name="vela_sr">FSR 4 (NPU)</string>
+    <string name="game_console_mode">Konsol modu</string>
+    <string name="game_console_mode_note">Bir sonraki açılışta uygulanır. Otomatik mod oyun profilini ve çözünürlüğü izler. Elle seçim çözünürlüğü korur.</string>
 </resources>

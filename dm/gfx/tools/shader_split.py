@@ -235,7 +235,7 @@ def entry(where, st, ctl, code, key):
     meta = (shader_sig(ctl, code), record_problem(ctl, code))
     if KEEP is not None and key not in KEEP and st not in ('ts', 'ms', 'rt'):
         n = 0x760 if st == 'cs' else 0xa4 if st == 'ps' and nvn2_ctl(ctl) else 0x80
-        return (where, st, ctl[:n], code[:0x80], meta + (False,))
+        return (where, st, bytes(ctl[:n]), bytes(code[:0x80]), meta + (False,))
     return (where, st, bytes(ctl), bytes(code), meta + (True,))
 
 _REGISTERED = None
@@ -1747,27 +1747,48 @@ VZIP = b'VZIP'   # Star Fox's data.zip: a zip archive behind the engine's own 18
 VIPER_GLSLC = b'\x91\x68\x86\x19'
 VIPER_CHUNK = 0x10000
 
+def _viper_decompress_chunk(lz4_block, zfp, info, n, want, off, mv, pos):
+    blk = zfp.read(n)
+    if len(blk) != n: red(f'{info.filename}: LZ4 chunk of {n} bytes truncated at {off:#x}')
+    try:
+        if pos: return lz4_block.decompress(blk, uncompressed_size=want, dict=bytes(mv[max(0, pos - VIPER_CHUNK):pos]))
+        return lz4_block.decompress(blk, uncompressed_size=want)
+    except lz4_block.LZ4BlockError as e: red(f'{info.filename}: LZ4 chunk at {off - 4:#x}: {e}')
+
 def viper_zip_member(z, info):
     """A member of Star Fox's data.zip (its engine's vfs.zip.c): the central directory calls it stored, but a member whose size on disk differs from its file size is a chain of 64 KB chunks,
     each a u32 length and an LZ4 block of that length, compressed against the previous chunk's output as its dictionary (a chunk whose length equals what is left is stored raw).
-    The CRC the directory keeps is the decoded data's, so zipfile's own read stops on it; 114,154 members, 33 GB, all check"""
+    The CRC the directory keeps is the decoded data's, so zipfile's own read stops on it; streams chunks into a single bytearray so decoded output is never duplicated"""
     import lz4.block
     z.fp.seek(info.header_offset); h = z.fp.read(30)
-    if h[:4] != ZIP: red(f'{z.filename or "zip"}/{info.filename}: no local header at {info.header_offset:#x}')
+    if len(h) != 30 or h[:4] != ZIP: red(f'{z.filename or "zip"}/{info.filename}: no local header at {info.header_offset:#x}')
     nlen, xlen = struct.unpack_from('<HH', h, 26)
-    z.fp.seek(info.header_offset + 30 + nlen + xlen); d = z.fp.read(info.compress_size); u = info.file_size
-    out, off = bytearray(), 0
-    while off + 4 <= len(d) and len(out) < u:
-        n = struct.unpack_from('<I', d, off)[0]; off += 4; want = min(VIPER_CHUNK, u - len(out))
-        if not 0 < n <= len(d) - off: red(f'{info.filename}: LZ4 chunk of {n} bytes at {off - 4:#x} runs past the member ({len(d)} bytes)')
-        if n == want: out += d[off:off + n]
-        else:
-            try: out += lz4.block.decompress(d[off:off + n], uncompressed_size=want, dict=bytes(out[-VIPER_CHUNK:])) if out else lz4.block.decompress(d[off:off + n], uncompressed_size=want)
-            except lz4.block.LZ4BlockError as e: red(f'{info.filename}: LZ4 chunk at {off - 4:#x}: {e}')
-        off += n
-    if off != len(d) or len(out) != u: red(f'{info.filename}: the LZ4 chunks make {len(out)} of {u} bytes from {off} of {len(d)}')
-    if zlib.crc32(out) & 0xFFFFFFFF != info.CRC: red(f'{info.filename}: CRC mismatch after the LZ4 chunks')
-    return bytes(out)
+    z.fp.seek(info.header_offset + 30 + nlen + xlen)
+    left, u, off, pos, crc = info.compress_size, info.file_size, 0, 0, 0
+    max_iters = left // 5 + 1
+    if u < 0 or u > max_iters * VIPER_CHUNK: red(f'{info.filename}: declared size {u} exceeds bound for {left} stored bytes')
+    out = bytearray(u)
+    mv = memoryview(out)
+    try:
+        for _ in range(max_iters):
+            if left < 4 or pos >= u: break
+            hb = z.fp.read(4)
+            if len(hb) != 4: break
+            n = struct.unpack('<I', hb)[0]; left -= 4; off += 4; want = min(VIPER_CHUNK, u - pos)
+            if not 0 < n <= left: red(f'{info.filename}: LZ4 chunk of {n} bytes at {off - 4:#x} runs past the member ({info.compress_size} bytes)')
+            if n == want:
+                got = z.fp.readinto(mv[pos:pos + n])
+                if got != n: red(f'{info.filename}: raw chunk of {n} bytes truncated at {off:#x}')
+                crc = zlib.crc32(mv[pos:pos + n], crc); pos += n
+            else:
+                chunk = _viper_decompress_chunk(lz4.block, z.fp, info, n, want, off, mv, pos)
+                mv[pos:pos + len(chunk)] = chunk; crc = zlib.crc32(chunk, crc); pos += len(chunk)
+            off += n; left -= n
+    finally:
+        mv.release()
+    if left != 0 or pos != u: red(f'{info.filename}: the LZ4 chunks make {pos} of {u} bytes from {off} of {info.compress_size}')
+    if (crc & 0xFFFFFFFF) != info.CRC: red(f'{info.filename}: CRC mismatch after the LZ4 chunks')
+    return out
 
 CPCK = b"CPCK"
 
@@ -1930,9 +1951,21 @@ def viper_shader(d, label):
     if why := check(label, st, ctl, code): red(f'{label} ({st}): {why}')
     return [(f'{label}#VIPER', st, ctl, code)]
 
-def zip_jobs(files, parts=64):
+def _zip_targeted_entries(r, es, wanted):
+    ent = {nm for nm, _ in es}
+    hit = {n: next((n[:k] for k in [len(n)] + [k for k in range(len(n) - 1, 0, -1) if n[k] == '/'] if n[:k] in ent), None) for n in wanted}
+    if all(hit.values()):
+        want_e = set(hit.values()); keep = [e for e in es if e[0] in want_e]
+        print(f"targeted zip: /{r}: {len(keep):,} of {len(es):,} members hold the shaders of the profile's shader_map.tsv; only these are read", flush=True)
+        return keep
+    miss = sum(1 for v in hit.values() if not v)
+    print(f"[RED] /{r}: {miss:,} of the map's entries are not in the zip; every member is read", flush=True)
+    return es
+
+def zip_jobs(files, parts=64, names=None):
     """Every member of every zip archive in ranges of about equal length (Portal: the whole game in game.zip, 41,416 members, 4.6 GB inflated, Deflate or stored; its GLSLC outputs are the
-    221 nxcontent/nvsb/*.nvsb files, but no name is relied on). → ([(path, rel, (ZIP, members)), …], the zip paths). An archive zipfile cannot read is scanned as one file, as before"""
+    221 nxcontent/nvsb/*.nvsb files, but no name is relied on). → ([(path, rel, (ZIP, members)), …], the zip paths). An archive zipfile cannot read is scanned as one file, as before.
+    names ({rel: entry names}, zip_map_entries): targeted scan reads only those members when all are present (Star Fox's data.zip holds 114,154 members / 33 GB for ~2,856 map sources)"""
     import zipfile
     zs, shown = [], time.monotonic()
     for i, (p, r) in enumerate(files):
@@ -1942,7 +1975,10 @@ def zip_jobs(files, parts=64):
         with open(p, 'rb', buffering=4) as f: h = f.read(4)
         if h not in (ZIP, VZIP): continue   # VZIP: Star Fox's data.zip
         try:
-            with open(p, 'rb') as source, zipfile.ZipFile(source) as z: zs.append((p, r, [(i.filename, i.file_size) for i in z.infolist() if not i.is_dir()]))
+            with open(p, 'rb') as source, zipfile.ZipFile(source) as z:
+                es = [(zi.filename, zi.file_size) for zi in z.infolist() if not zi.is_dir()]
+                if names and names.get(r): es = _zip_targeted_entries(r, es, names[r])
+                zs.append((p, r, es))
         except (zipfile.BadZipFile, OSError, ValueError) as e: print(f'[RED] /{r}: the zip cannot be read ({e}); scanned as one file', flush=True)
     jobs, step = [], sum(n for _, _, es in zs for _, n in es) / parts
     for p, r, es in zs:
@@ -1973,10 +2009,12 @@ def zip_shaders(path, rel, names, out):
             name = nm.replace('\\', '/').rsplit('/', 1)[-1].lower()
             if name == 'shadercachenx.sdc' or name.startswith(('common_nx64_', 'nx64_')) and name.endswith('.sdc'):
                 out.extend(saber_sdc_shaders(d, label, combined=name == 'shadercachenx.sdc'))
+                d = None
                 continue
             n = len(out)
             scan_blob(d, f'/{rel}/{nm}', out)
             if len(out) == n and d[:4] != b'MSHD' and b'\x91\x68\x86\x19' in d: out += glslc_shaders(d, f'/{rel}/{nm}', need=False)
+            d = None
 
 def pgdat_members(d, label):
     """A PlatinumGames DAT archive: 'DAT\\0', u32 file count, then the offsets of five tables: file offsets (u32 each), extensions (4 bytes each), names (u32 name length, then one name of that
@@ -1994,7 +2032,7 @@ def pg_shader(d, label):
     """A PlatinumGames shader object (Bayonetta 3: 8,024 in root_000.pkz's shader*.dat and autoshadereff.dat): 'VSO\\0' / 'PSO\\0' / 'CSO\\0' / 'HSO\\0' / 'DSO\\0' (the stage), 4 version bytes
     (bytes 6 and 7: the GPU code version, 1.9 to 1.16, which the engine checks against the driver's, main+0xd0da20), u32 control length, u32 control offset (0x18), u32 code length, u32 code offset; nothing else. One stage each: the engine binds its programs per stage,
     so they are paired as single-stage programs (separable_pairs)"""
-    st = PG_STAGES[d[:4]]
+    st = PG_STAGES[bytes(d[:4])]
     nctl, octl, ncode, ocode = struct.unpack_from('<4I', d, 8)
     if octl + nctl > len(d) or ocode + ncode > len(d): red(f'{label}: shader object sections out of bounds')
     ctl, code = d[octl:octl + nctl], d[ocode:ocode + ncode]
@@ -3323,13 +3361,13 @@ def fb_refs(unpack, t, i):   # the tables / strings a vector of offsets points a
 
 def fb_root(unpack, at=0): return at + unpack('<I', at)[0]
 
-def trpfs_jobs(files, parts=64, targeted=False):
+def trpfs_jobs(files, parts=64, targeted=False, version=None):
     """Game Freak's Trinity engine (Pokémon Legends: Z-A): almost everything is in arc/data.trpfs, packs of files, with arc/data.trpfd as their index, both FlatBuffers. The descriptor's root table:
     0 file hashes [u64], 1 pack names [string], 2 file infos [{0 pack index u64}] (in file hash order), 3 pack infos [{0 pack size u64, 1 file count u64}]. The file system: 'ONEPACK\\0', u64 offset of its
     root table {0 pack name hashes [u64], 1 pack offsets [u64]}, each pack a table of its own at its offset. A pack is named through its first file's hash (its own name hash is not a plain FNV-1a of the
     descriptor's name). → ([(path, rel, ((pack offset, pack name), …)), …] in about equal sizes, the paths taken)"""
     jobs, taken = [], set()
-    sources = map_sources() if targeted else ()
+    sources = None
     for p, r in files:
         if not p.endswith('.trpfs') or not os.path.exists(p[:-1] + 'd'): continue
         with open(p, 'rb') as f:
@@ -3354,20 +3392,29 @@ def trpfs_jobs(files, parts=64, targeted=False):
                 h = unpack('<Q', st)[0] if n else None
                 if h not in pack_of: red(f'{r}: the pack at {off:#x} has no file the descriptor lists')
                 i = pack_of[h]; packs.append((off, names[i], sizes[i]))
+        selected = None
         if targeted:
             # Use the pack names recorded in the map. Other packs of the same resource types can supply variation pairs.
+            if sources is None: sources = version_sources(version) if version else map_sources()
             prefix = r + '#'
             wanted = {source[len(prefix):].split('#', 1)[0] for source in sources if source.startswith(prefix)}
-            if wanted and wanted.issubset(name for _, name, _ in packs):
+            # A union profile can name packs removed in this update. Keep its resource types
+            # and let the normal table comparison detect any missing keys or pairs.
+            if wanted and (version or wanted.issubset(name for _, name, _ in packs)):
                 count = len(packs)
                 suffixes = tuple({'.' + '.'.join(name.rsplit('.', 2)[-2:]) for name in wanted
                                   if name.count('.') >= 2 and name.endswith('.trpak')})
-                packs = [pack for pack in packs if pack[1] in wanted or pack[1].endswith(suffixes)]
-                print(f'targeted Trinity: /{r}: reading {len(packs):,} of {count:,} packs', flush=True)
+                selected = {off for off, name, _ in packs if name in wanted or name.endswith(suffixes)}
+                print(f'targeted Trinity: /{r}: reading {len(selected):,} of {count:,} packs', flush=True)
+        # Preserve full-scan boundaries. Each job keeps only its first source for a key
+        # before merge_results chooses among jobs using the registered sources.
         cur, size, step = [], 0, sum(s for _, _, s in packs) / parts
         for off, name, s in sorted(packs):
-            cur.append((off, name)); size += s
-            if size >= step: jobs.append((p, r, tuple(cur))); cur, size = [], 0
+            if selected is None or off in selected: cur.append((off, name))
+            size += s
+            if size >= step:
+                if cur: jobs.append((p, r, tuple(cur)))
+                cur, size = [], 0
         if cur: jobs.append((p, r, tuple(cur)))
         taken |= {p, p[:-1] + 'd'}
     return jobs, taken
@@ -4018,17 +4065,25 @@ def ue_inline_shaders(d, label, out):
         why = check(label, st, ctl, code) if st else 'no stage'
         if why: red(f'{label}: shader at {at:#x} ({st}): {why}')
         out.append((f'{label}#UE{at:x}', st, bytes(ctl), bytes(code)))
+        emitted.add(at)
 
     # Some UE4 packages frame Oodle shaders individually (Dispatch and Borderlands 3).
     # A plausible header only nominates a candidate. Skip known table records and
     # reject short raw sizes before involving a game decoder.
     if _OODLE is not None or os.environ.get('DM_OODLE_ANDROID_FD') or (os.environ.get('DM_OODLE_HOST') and os.environ.get('DM_OODLE_MODULES')):
-        known = {loc for loc, _, _, _ in out}
         for match in uepak.OODLE_BLOCK.finditer(d):
             at = match.start()
-            if at < 12 or f'{label}#UE{at:x}' in known: continue
+            if at < 12 or at in emitted: continue
             raw, stored = struct.unpack_from('<QI', d, at - 12)
             if not uepak.LSLG_MIN_SIZE <= raw <= 1 << 26 or not 8 <= stored < raw or stored > len(d) - at: continue
+            # A blind match in material data can abort the game's decoder. Check the first
+            # Kraken-family quantum before probing. A single quantum must fill the frame.
+            if d[at + 1] in (6, 10, 12):
+                header = int.from_bytes(d[at + 2:at + 5], 'big')
+                size = header & 0x3ffff
+                if size == 0x3ffff and header != 0x7ffff: continue  # only a byte fill is valid
+                end = 6 if size == 0x3ffff else 2 + 3 + size + 1
+                if (end != stored if raw <= 0x40000 else end >= stored): continue
             decoded = oodle_supposed(d[at:at + stored], raw)
             if decoded is not None and decoded[:4] == b'LSLG': take(decoded, at, probe=True)
 
@@ -4856,7 +4911,7 @@ def scan_blob(d, label, out, depth=0, left=None):
     if d[:4] == PGDAT and len(d) >= 0x1c and (mem := pgdat_members(d, label)) is not None:   # PlatinumGames
         for nm, m in mem: scan_blob(m, f'{label}/{nm}', out, depth + 1, left)
         return
-    if d[:4] in PG_STAGES and len(d) >= 0x18 and d[(o := struct.unpack_from('<I', d, 0xc)[0]):o + 4] == CTL_MAGIC: out.extend(pg_shader(d, label)); return
+    if bytes(d[:4]) in PG_STAGES and len(d) >= 0x18 and d[(o := struct.unpack_from('<I', d, 0xc)[0]):o + 4] == CTL_MAGIC: out.extend(pg_shader(d, label)); return
     if shaders := pg_sized_shader(d, label): out.extend(shaders); return
     if (shaders := viper_shader(d, label)) is not None: out.extend(shaders); return   # Star Fox's shader binaries
     if shaders := nvn_loose(d, label): out.extend(shaders); return
@@ -6287,7 +6342,7 @@ def split_main():
             for f in os.listdir(rd):
                 if f not in ('targeted', 'full', 'targeted.failed'): _remove(os.path.join(rd, f))   # an older split's results, kept in the folder itself
         if want is not None:
-            big, todo = scan_jobs(files, want, main_v, nros)
+            big, todo = scan_jobs(files, want, main_v, nros, version)
             target_jobs = big + todo
             dg = scan_digest(inputs, target_jobs + mains)
             target_cache = ScanCache(os.path.join(rd, 'targeted') if rd else None, dg)
@@ -6301,7 +6356,9 @@ def split_main():
                     stage('comparing the shaders found with the app\'s list')
                     why = profile_differs(out, pairsout, psopairsout, version)
                 except Fallback as e: why = str(e)
-                if why:
+                if why and out is not None and matches_full_split(out, main_v):
+                    print('targeted split: all four tables match the recorded full split for this build', flush=True)
+                elif why:
                     out = None; why = 'the targeted scan ' + why
                     if failed:
                         with open(failed, 'w') as f: f.write(dg + '\n')
@@ -6423,21 +6480,50 @@ def source_file(s, rels):
     if s in rels: return s
     return next((s[:m.start()] for m in re.finditer(r'[/#:]|@0x[0-9a-fA-F]+', s) if s[:m.start()] in rels), None)
 
+def _archive_map_entries(files, ext):
+    """Targeted archive entries ({rel: {entry paths}} from map_sources '/<rel>/<entry>#…') for archives with suffix `ext`."""
+    rels = {r for _, r in files if r.lower().endswith(ext)}
+    if not rels: return {}
+    out = {}
+    for s in map_sources():
+        r = source_file(s, rels)
+        if r and len(s) > len(r) + 1 and s[len(r)] == '/': out.setdefault(r, set()).add(s[len(r) + 1:].split('#', 1)[0])
+    return out
+
 def cpk_map_entries(files):
     """The targeted scan's CPK entries (cpk_jobs' names): {rel of a .cpk of files: {entry names}} from the map's sources '/<cpk>/<entry>#…' (cpk_shaders labels each
     shader '/<rel>/<entry name>' and its container), the entry being the source between the CPK's path and its first '#'"""
-    cpks = {r for _, r in files if r.lower().endswith('.cpk')}
-    if not cpks: return {}
-    out = {}
-    for s in map_sources():
-        r = source_file(s, cpks)
-        if r and len(s) > len(r) + 1 and s[len(r)] == '/': out.setdefault(r, set()).add(s[len(r) + 1:].split('#', 1)[0])
-    return out
+    return _archive_map_entries(files, '.cpk')
+
+def zip_map_entries(files):
+    """The targeted scan's zip members (zip_jobs' names): {rel of a .zip of files: {member paths}} from the map's sources '/<zip>/<member>#…'."""
+    return _archive_map_entries(files, '.zip')
 
 def matches_legacy_pairs(expected, current, mesh_pairs):
     """Older splits listed every mesh-to-pixel pair alongside the vertex pairs. Reconstruct that exact layout from the scan, never from the profile."""
     extra = [f'{a}\t{b}' for a, b, kind in mesh_pairs if kind == 'mesh']
     return bool(extra) and expected == sorted(current + extra)
+
+def split_digest(tables):
+    """SHA-256 of four fixed-size SHA-256 digests, in map, facts, pairs, PSO order."""
+    return hashlib.sha256(b''.join(hashlib.sha256(data).digest() for data in tables)).hexdigest()
+
+
+def matches_full_split(t, mains):
+    """A full scan may discover more than a historical profile. Bind its exact output to that profile and one main."""
+    path = GAME.table('shader_full.tsv')
+    if len(mains) != 1 or not os.path.isfile(path) or t['bad']: return False
+    build = build_id(mains[0])
+    with open(path, encoding='utf-8') as f:
+        rows = [line.rstrip().split('\t')[1:] for line in f if line.startswith(build + '\t')]
+    if len(rows) != 1: return False
+    names = ('shader_map.tsv', 'shader_facts.tsv', 'shader_pairs.tsv', 'pso_pairs.tsv')
+    def profile():
+        for name in names:
+            with open(GAME.table(name), 'rb') as f: yield f.read()
+    if not all(os.path.isfile(GAME.table(name)) for name in names): return False
+    return rows[0] == [split_digest(profile()), split_digest(t[k].encode() for k in ('map', 'facts', 'pairs', 'pso'))]
+
 
 def profile_differs(t, pairsout, psopairsout, version=None):
     """None when each table the targeted scan made is the profile's byte for byte (the profile's tables are a full scan's of the same build), else which is not.
@@ -6499,14 +6585,14 @@ def absent_tables(name, text, absent):
         elif not absent.intersection(c): out.append(ln)
     return ''.join(out)
 
-def scan_jobs(files, want=None, mains=(), nros=()):
+def scan_jobs(files, want=None, mains=(), nros=(), version=None):
     """The scan's jobs: (archive ranges, the other files). Each archive kind's index sees every file (a PAK's newest copy of a path, an index beside its data); with
     want, only the jobs of those files are kept, in the full scan's order. nros: the game's runtime NROs (runtime_nros), where Camelot's archive keeps its file table"""
     vc_jobs, claimed = vc2k.jobs(sys.modules[__name__], files)
     if claimed: files = [(p, r) for p, r in files if p not in claimed]
     big = vc_jobs + [j for p, r in files for j in (linkdata_jobs(p, r) or [])]   # Three Houses' 6.9 GB DATA1.bin: one job per range of entries, not one read of the whole file
     pak_jobs, paks = kpka_jobs(files)   # Monster Hunter Rise's PAKs: the newest copy of each path, in ranges of entries
-    tr_jobs, trp = trpfs_jobs(files, targeted=want is not None)   # Pokémon Legends: Z-A's Trinity packs (data.trpfs and its index data.trpfd), decoded by the game's own Oodle in the Mac host
+    tr_jobs, trp = trpfs_jobs(files, targeted=want is not None, version=version)
     ue_jobs, uep = ue_legacy_jobs(files, mains=mains)   # Unreal paks with inline shaders: DRAGON QUEST XI S's legacy ones (the game's own LZ5 in the Mac host), OCTOPATH TRAVELER II's (Zlib)
     bd_jobs, bdts = bdt_jobs(files)   # Dark Souls Remastered's dvdbnd archives: the entries of each .bdt by its .bhd5 index, in ranges
     arc_jobs, arcs = smash_arc_jobs(files)   # Super Smash Bros. Ultimate's data.arc: its current files, in ranges
@@ -6518,7 +6604,7 @@ def scan_jobs(files, want=None, mains=(), nros=()):
     # Windows PC before the targeted scan had printed anything)
     by_head = files if want is None else [f for f in files if f[1] in want]
     cr_jobs, cras = cra_jobs(by_head, nros=nros)
-    zp_jobs, zips = zip_jobs(by_head)
+    zp_jobs, zips = zip_jobs(by_head, names=zip_map_entries(by_head) if want is not None else None)
     ah_jobs, arhs = arh_jobs(files)   # Monolith's ARH1/ARD archives and embedded XBC1/HCPS programs
     fb_jobs, fbs = frostbite_jobs(files)   # EA SPORTS FC 27's Frostbite bundles, Oodle Leviathan decoded by the game's own decoder in the Mac host
     fg_jobs, forges = forge_jobs(files)   # Ubisoft Anvil / Scimitar forges (Immortals Fenyx Rising v28, The Ezio Collection v25/v31), Oodle decoded by the game's own decoder in the Mac host
@@ -6710,7 +6796,7 @@ def write_rt_modules(pkg, modules):
         with open(os.path.join(pkg, key + '.manifest'), 'w', encoding='utf-8') as f: json.dump(plan.manifest, f, sort_keys=True)
         with open(os.path.join(pkg, key + '.json'), 'w', encoding='utf-8') as f: json.dump([job], f, sort_keys=True)
         linked += len(plan.modules)
-    print(f'RTCore: linked {linked}/{len(modules)} modules for translation (Vulkan dispatch unsupported)', flush=True)
+    print(f'RTCore: linked {linked}/{len(modules)} modules for translation (Vulkan direct variants: vk_rt_pack.py)', flush=True)
 
 
 def write_outputs(t, pkg, mapout, factsout, pairsout, psopairsout):

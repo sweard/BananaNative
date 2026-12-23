@@ -61,6 +61,12 @@
     <string name="common_muted">음소거</string>
     <string name="common_not_in_this_app_version">이 앱 버전에는 없음</string>
     <string name="common_on_screen_controls">화면 컨트롤</string>
+    <string name="game_touch_input">터치 입력</string>
+    <string name="game_mouse_position">마우스 위치</string>
+    <string name="game_mouse_drag">드래그 앤 드롭 동작</string>
+    <string name="game_mouse_window">드래그 앤 드롭 시간</string>
+    <string name="game_mouse_window_ms">드래그 앤 드롭 시간 %1$d ms</string>
+    <string name="game_n_ms">%1$d ms</string>
     <string name="common_open_settings">설정 열기</string>
     <string name="common_open_the_in_game_panel">컨트롤러로 게임 내 패널 열기</string>
     <string name="common_play">플레이</string>
@@ -742,6 +748,19 @@
         <item>켬</item>
         <item>끔</item>
     </string-array>
+    <string-array name="arr_touch_input">
+        <item>가상 게임패드</item>
+        <item>마우스</item>
+        <item>끔</item>
+    </string-array>
+    <string-array name="arr_mouse_position">
+        <item>터치한 위치로 이동</item>
+        <item>마지막 위치 유지</item>
+    </string-array>
+    <string-array name="arr_mouse_drag">
+        <item>두 번 탭한 후 드래그</item>
+        <item>길게 누르기</item>
+    </string-array>
     <string-array name="arr_pad_open">
         <item>HOME 또는 − 와 + 길게 누르기(0.5초)</item>
         <item>HOME 버튼만</item>
@@ -806,6 +825,15 @@
         <item quantity="other">%1$d줄: %2$s</item>
     </plurals>
     <string name="game_experimental">실험적</string>
+    <string name="experimental_warning">게임이 종료되거나 그래픽 오류가 발생하거나 진행이 막힐 수 있습니다. 플레이하기 전에 저장 데이터를 백업하세요.</string>
+    <string name="experimental_remember">이 게임에 대해 다시 경고하지 않기</string>
+    <string name="experimental_show">실험적 게임 표시</string>
+    <string name="experimental_hidden">실험적 게임이 숨겨져 있습니다. 설정에서 표시할 수 있습니다.</string>
+    <string name="compat_report">호환성 보고</string>
+    <string name="compat_invite">게임이 잘 실행되더라도 프로젝트 이슈에 경험을 알려 주세요. 문제가 있다면 게임 로그를 첨부해 주세요.</string>
+    <string name="compat_copy_open">복사 후 열기</string>
+    <string name="compat_instructions">새 이슈에 보고서를 붙여 넣으세요. 공개하기 전에 보고서와 로그를 검토하세요. 로그는 별도로 공유됩니다.</string>
+    <string name="compat_template">게임 · %1$s · %2$s\nBanana Native · %3$s\n기기 · %4$s · Android %5$s\n최근 GPU 검사 · %6$s\n\n실행되나요? 어디까지 진행했나요? 잘된 점과 문제점은 무엇인가요?</string>
     <string name="game_never_drops_to_30_less">30으로 떨어지지 않음. 60 미만에서는 덜 균일함</string>
     <string name="game_drops_to_30_when_60">60을 유지하지 못하면 30으로 떨어짐</string>
     <string name="game_keep_gpu_clock_up">GPU 클럭 높게 유지</string>
@@ -1568,4 +1596,6 @@
     <string name="vela_fg">Vela NPU 2× (%1$s)</string>
     <string name="vela_fg_experimental">Vela NPU 2× (%1$s, 실험적 기능)</string>
     <string name="vela_sr">FSR 4 (NPU)</string>
+    <string name="game_console_mode">콘솔 모드</string>
+    <string name="game_console_mode_note">다음 실행부터 적용됩니다. 자동 모드는 게임 프로필과 해상도를 따릅니다. 수동으로 선택하면 설정한 해상도가 유지됩니다.</string>
 </resources>

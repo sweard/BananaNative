@@ -670,6 +670,12 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Also found on:** [Mario Kart World](../../dm/games/0400C3F00006E000/README.md#found-on-this-game) and [Donkey Kong Bananza](../../dm/games/040074A01BF12000/README.md#found-on-this-game): two false keys each from payload outside the entry slots, dropped from their maps. [Super Mario Bros. Wonder - Nintendo Switch 2 Edition](../../dm/games/040015100B514001/README.md#found-on-this-game): one (`16d1e80284e796bd`, the add-on's `agl_technique_pfx`), dropped from its map. [Splatoon Raiders](../../dm/games/0400380020056000/README.md#found-on-this-game): two (`22fff9012db5acaa`, `16d1e80284e796bd`), dropped from its map. [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md#found-on-this-game): one (`ce0eba6c3584814d`, `AglShader.sharcb`), dropped from its map. [Nintendo Switch Sports Resort](../../dm/games/04008E001F098000/README.md#found-on-this-game): `16d1e80284e796bd` dropped from its map as the same false entry as in Wonder and Splatoon Raiders, not confirmed against a dump of the game (open).
 - **Check:** `python3 dm/tools/tests/test_split_bahs_entries.py` (synthetic fixtures for control words, payload outside entry slots, and scan fallback for inconsistent arrays, including empty arrays and arrays overlapping code).
 
+### Stripped Unity Shader objects without a matching layout
+
+- **Symptom:** Extraction cannot read class 48 from a stripped Unity player.
+- **Cause:** The serialized pass and subprogram fields changed between minor versions. Early 2021.3 also lacks stageCounts.
+- **Fix:** Match each layout by its serialized type hash in `unityfs.py`.
+- **Found on:** Fe, Boomerang Fu and Richman 4 Fun upstream. Checked with synthetic serialized objects.
 
 ## Control sections and code
 
@@ -2272,11 +2278,18 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Fix:** when the starter list needs those sources, `shader_seed.py` indexes the archive's add-on RomFS trees under the split prefix and scans the main image for BNSH. Each request must match the runtime key. Seeding supplies inputs for compilation, so a cold library can still show incomplete frames.
 - **Found on:** [Jamboree TV](../../dm/games/0400965017338001/README.md#found-on-this-game).
 
+### Closest-hit address carries
+
+- **Symptom:** The translator rejects a linked ray program with `AS-derived boundary slot 256 is live in a successor`.
+- **Cause:** A closest-hit shader passes the carry from an acceleration structure address addition to the next block in a predicate register. The translator treated that bit like the address itself. Its liveness analysis could also drop the operands of a retained store during a terminal fault flush.
+- **Fix:** The [pinned translator](../../dm/third_party/ryujinx/README.md) records carries of actual address additions with one root and no loaded delta. It keeps those bits and their predicates as computed. Only successor analysis ignores terminal fault flushes. Live addresses and unrelated comparisons still fail translation. Run `dotnet run --project dm/gfx/tests/rt_hit_context -c Release` for the synthetic checks.
+- **Found on:** [Jamboree TV](../../dm/games/0400965017338001/README.md#experimental-ray-tracing).
+
 ### A ray tracing shader in NVN2 BNSH program slot 6 drops its whole archive
 
 - **Symptom:** the split logs `[RED] … BNSH @0x0 variation 0: NVN2 stage slot 6 holds a None shader, not a task or mesh shader`, then `[RED] 1 file(s) could not be read, their shaders are left out`, and the pack stops with `[RED] the dump's shaders lack 1006 of the 6766 in the profile's shader_map.tsv`.
 - **Cause:** `bnsh_shaders` (`shader_split.py`) stopped with `red()` on any shader in the NVN2 slots past the six NVN stages that was not a task or mesh shader, and a stop inside a RomFS file leaves the whole file out: Welcome Tour's `libexgfx_resident.ounce.bea` holds `gfxshaderrt/multi_bounce_opaque.bnsh`, a ray tracing shader by its folder, in slot 6, and the archive's other 1,006 shaders went with it.
-- **Fix:** isolate slot 6 stage 8 in `rt_modules.bin` and `rt_modules.tsv`. Link modules by RTCore fingerprint with `dmsh_rt_build.py` and emit relative-path translation jobs (`rt_*.json`, `.code`, `.manifest`). The upstream hit-context update handles the live AS-derived boundary slot 256 in successor blocks that previously stopped both Jamboree jobs. The Android renderer still lacks ray dispatch.
+- **Fix:** isolate slot 6 stage 8 in `rt_modules.bin` and `rt_modules.tsv`. Link modules by RTCore fingerprint with `dmsh_rt_build.py` and emit relative-path translation jobs (`rt_*.json`, `.code`, `.manifest`). See [closest-hit address carries](#closest-hit-address-carries) for the linked translation step. Android can use [direct ray queries](nvn-objects.md#nvn2-direct-ray-dispatch-on-vulkan) with the separate prepared library.
 - **Found on:** [Jamboree TV](../../dm/games/0400965017338001/README.md#found-on-this-game).
 - **Found on:** [Nintendo Switch 2 Welcome Tour](../../dm/games/040057C02159A000/README.md#found-on-this-game).
 
@@ -2410,6 +2423,13 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Fix (explicit diagnostic adaptation):** on the build host, `scripts/optimize_android_shader.py source.lib destination.lib --key <compute-key>` runs SPIRV-Tools `--redundancy-elimination --simplify-instructions` on every variant of the selected compute entry. It validates the input and output for Vulkan 1.3, preserves the library's ABI, entry metadata, bindings, constants and all other entries, and publishes a new library without overwriting an existing file. Requires `spirv-opt`, `spirv-val` and Python `zstandard`. Select it through `DM_VK_SHLIB`; the source library remains available for A/B. The pair of passes succeeds where each alone fails in the observed case. This is a workaround for the closed compiler, not a diagnosed compiler fix or an automatic policy for other shaders. Module validation and pipeline creation alone do not establish gameplay correctness.
 - **Found on:** [Ocarina of Time](../../dm/games/0400486024DEC000/README.md#found-on-this-game), Foliage compute on Adreno 830.
 
+### A compute shader with thousands of single-value selections stalls Qualcomm's compiler (Android)
+
+- **Symptom:** (Android, Qualcomm's driver before 512.800, such as 512.676 on the Adreno 740) the game stops reporting frames while the pipeline compilation thread stays busy; the last pipeline trace is one very large compute shader, even with optimization disabled. Turnip compiles the same module and the game goes on.
+- **Cause:** the translator turns a table of coefficients into thousands of small if-blocks, each storing one value into a private scalar temporary that is read straight back. Why the closed compiler does not finish on such a control-flow graph is not known (open).
+- **Fix:** a workaround for the driver (`vka_spvpatch.c` `vka_spv_local_selects`, called from `vka_shader.c` `lib_words` for compute modules of 256 KiB or more when `V.qcom_old`). Each such block becomes an `OpSelect` in straight-line code; the store is kept for later users, and only blocks whose arms have no observable access are changed. Other drivers and smaller modules load the library's words unchanged. The same rewrite on Star Fox's heaviest pixel shaders gave no speedup, so it stays limited to large compute modules. `t_android_spv_kill_demote` checks the rewrite with `spirv-val`.
+- **Found on:** [Kirby Air Riders](../../dm/games/040077201BE50000/README.md#found-on-this-game): compute `cd8d33894e50ac08`, 6,283 such blocks. AYN Thor, Qualcomm's driver 512.676: the game now gets past the shader.
+
 ### Buffer addresses through 64-bit integers on a driver without shaderInt64 (Android)
 
 - **Symptom:** (Android, a driver that reports `shaderInt64` 0, such as Qualcomm's on the Adreno 740) many draws are missing; the log has `[RED] vk: graphics pipeline (vertex <key> fragment <key>, …): -13; its draws are skipped` for every pipeline whose shaders read memory through a raw address. The same library on Turnip draws them.
@@ -2430,6 +2450,13 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Cause:** keeping the last pool and adding coarse hints does not index smaller placed ranges. This is software address translation, not a measurement of hardware GMEM cache misses.
 - **Fix (opt-in experiment):** `vk_android_mesh.py cache --page-index <keys>` replaces only the generated cold hint lookup with a 4 KiB page-to-pool candidate, preserving the hot helper path, all word loads/stores and the complete search. The host tables (switch DM_VK_PIDX) are not in this tree: without them the cache keeps the exact search. Missing/partial/out-of-window pages, invalid candidates and unavailable snapshots retain exact search. Candidates are range-checked; unordered or overlapping host intervals produce no candidates. Snapshots stay immutable until all recording and submitted uses retire. The four snapshot buffers do not add frames to the queue; pressure falls back without waiting. The mesh chain includes both the shader rewrite and host header contract, so sidecars require the matching APK. The design reference is [Anka Native](https://github.com/EddizEge/AnkaNative/blob/main/CHANGELOG_ANKA_NATIVE.md) (MIT); no implementation was copied. Its in-place reuse of a recording snapshot is unsuitable for this backend's partial submissions and is not used.
 - **Found on:** [Ocarina of Time](../../dm/games/0400486024DEC000/README.md), three heavy mesh modules on Adreno 830 / Qualcomm 891.14. Synthetic SPIR-V differential tests compare every output word and physical store against the original lookup, including fallback and boundary addresses; host tests cover page windows, overlap rejection and open/fence reuse under ASan/UBSan. Performance acceptance is recorded in the game note; default remains off.
+
+### Compute shaders missing in a run's first frames, and a black picture for the run (Linux)
+
+- **Symptom:** (Linux, 2026-11-17) Star Fox from a pack without a library (a Quick Prepare) whose starter shaders were not built yet, started from the desktop: a black picture with sound for the whole run (3 minutes), while the game drew and presented normally (300-2000 draws a frame). The log has 5 compute shaders missing in the first 30 s (`miss_compute`), 4 of them in the game's `shader_first.tsv`; the run-time layer's first build landed about 30 s after the start.
+- **Cause:** open. Hypothesis: a skipped dispatch of a missing compute shader (`vka_draw.c`, `vka_shader.c` `miss_compute`) leaves state that the game keeps for the rest of the run (an exposure or a similar value it feeds back) wrong, so the picture stays black after the shader is built. Evidence: one run each. The same pack with the starter list built before the start showed the picture, with 1 compute shader missing at the start (not in the starter list). Not reproduced headless (Star Fox stays on its title screen there).
+- **Fix:** a mitigation on Linux only: a Quick Prepare builds the game's whole starter list (`shader_seed.py`, then `shader_layer.py`) before the pack is ready (`linux/appimage/launcher.py`, [linux/README.md](../../linux/README.md)), so those shaders are there from the first frame. The host's skip is unchanged.
+- **Found on:** [Star Fox](../../dm/games/0400E88025B1A000/README.md) (AYN Odin 2, Linux AppImage).
 
 ### A game asked for a shader its library lacks (Android)
 
@@ -2495,3 +2522,25 @@ The opcode fixtures exercise these forms and check the emitted SPIR-V.
 - **Cause:** A version 4 `0A` index addresses ZIP segments across multiple files. Additional shader records live in ZIPs embedded in main. Shared keys can have different offsets after an update.
 - **Fix:** Claim the files listed by the index, read the directories of the installed archive segments and extract only shader records. Decode stored, deflated and game-compressed records separately. Scan embedded directories in main and include single-stage records in pairing.
 - **Found on:** [NBA 2K26](../../dm/games/0100CBF022E18000/README.md#preparation)
+
+### Vector attribute stores from RZ kept the old components
+
+- **Symptom:** a shader that writes an output vector from registers that run into RZ left the components from RZ on as they were: in a geometry shader that emits in a loop, the previous emit's values, or undefined values on the first emit. Xenoblade Chronicles 3 - Nintendo Switch 2 Edition's particle spawn geometry shader writes its new particles this way: where its points are captured by transform feedback, new particles take garbage positions and parameters.
+- **Cause:** `AST.64`, `.96` and `.128` read their components from consecutive registers, and a source that reaches RZ reads 0 for RZ and every component after it. `InstEmitAttribute.EmitAst` stopped its loop at RZ, so `AST.128 a[0x80], RZ` stored x only. The `AST.P` loop in `InstEmitAmpereMem.cs` stopped the same way.
+- **Fix:** both loops store the constant 0 for each component from RZ on. Translated SPIR-V changes only for shaders that have such a store.
+- **Found on:** Xenoblade Chronicles 3 - Nintendo Switch 2 Edition, geometry shader `3bbe5e30a4eb784a` (twelve such stores in its two spawn loops).
+- **Check:** `DMSH_TEST_XLATE=<translator> python3 dm/gfx/tests/test_dmsh_ast_rz.py` (`AST.128 a[0x80], RZ` stores 0 into all four components, `AST.96` into three; in a hull shader, `AST.P.128 a[R0], R254` stores R254 and then three zeros, `AST.P.96 a[R0], R253` R253, R254 and a zero, and a store with no RZ keeps its four registers).
+
+### Workgroup barriers after lane exits
+
+- **Symptom:** The GPU stalls on a compute dispatch early in startup.
+- **Cause:** In a shared-memory reduction, lanes returned between rounds while the remaining lanes reached workgroup barriers. Qualcomm waited for the retired lanes.
+- **Fix:** When loading a linear SPIR-V reduction, accumulate exit predicates and guard the work in each round. Keep barriers unconditional. Reject unsupported control flow and dependencies across guarded rounds.
+- **Found on:** [Mario Tennis Fever](../../dm/games/0400D4201C6EA000/README.md#found-on-this-game)
+
+### NVN2 compute spills exceed a fixed 4 KiB private array
+
+- **Symptom:** A shader declaring 4,752 bytes gets space for only 1,024 words.
+- **Cause:** Compute jobs omitted the per-thread byte count, leaving the translator at its default.
+- **Fix:** Read the per-thread value at control offset 0x68 and size the private array accordingly. Zero or missing sizes retain the fallback.
+- **Found on:** Synthetic Ampere local stores and loads in `test_dmsh_cs_lmem.py`.

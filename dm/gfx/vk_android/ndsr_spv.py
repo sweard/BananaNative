@@ -1,24 +1,24 @@
 #!/usr/bin/env python3
 # Regenerates vka_ndsr_fsr.h and vka_ndsr_sgsr.h, the SPIR-V of the neural upscaler's stand-ins (vka_draw.c, DM_VK_NDSR), from fsr/ and sgsr/ with the NDK's glslc, as their
 # comments say, and writes the passes' interface into each (fsr/ndsr_out.h NDSR_ABI) as VKA_NDSR_FSR_ABI / VKA_NDSR_SGSR_ABI: vka_draw.c takes the network's rectangles and
-# RGBA8 outputs only when both headers are of interface 2, so the host code and the passes that read them come on together. Both headers are made before either is written,
+# RGBA8 outputs only when both headers are of interface 2 or later, so the host code and the passes that read them come on together. Both headers are made before either is written,
 # so a failed run leaves the pair as it was. Run it from anywhere after changing a pass; --check compares instead of writing (exit 1 when a header differs). glslc: $GLSLC,
 # else the NDK's (shader-tools, under $ANDROID_NDK_HOME or $ANDROID_HOME/ndk/<newest>), else PATH; spirv-val beside it checks each module when it is there (through a
 # temporary file of the run's own: concurrent runs do not share one)
-import glob, os, re, shutil, subprocess, sys, tempfile
+import argparse, glob, os, re, shutil, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
 FSR1 = os.path.join(REPO, "dm", "third_party", "fidelityfx-fsr1")
 
 FSR_HEAD = """// SPIR-V of FSR 1 in place of a game's neural upscaler (vka_draw.c, DM_VK_NDSR): AMD's EASU and RCAS as compute shaders, each with its stores (fsr/ndsr_out.h): into a
-// B10G11R11 image (no define), the RGBA16F intermediate (-DNDSR_MID), packed words through an R32_UINT view (-DNDSR_PACKED), an RGBA8 output (-DNDSR_RGBA8). Made from dm/gfx/vk_android/fsr/ with the
+// B10G11R11 image (no define), the RGBA16F intermediate (-DNDSR_MID), packed words through an R32_UINT view (-DNDSR_PACKED), RGBA8 (-DNDSR_RGBA8) or RGB10A2 (-DNDSR_RGB10). Made from dm/gfx/vk_android/fsr/ with the
 // NDK's glslc and AMD's headers (dm/third_party/fidelityfx-fsr1) by dm/gfx/vk_android/ndsr_spv.py:
 //   glslc -O --target-env=vulkan1.1 -I dm/third_party/fidelityfx-fsr1 [-D<define>] -mfmt=num dm/gfx/vk_android/fsr/<shader> -o -
 //   vka_ndsr_easu ndsr_easu.comp; vka_ndsr_easu_mid ndsr_easu.comp -DNDSR_MID; vka_ndsr_easu_packed ndsr_easu.comp -DNDSR_PACKED;
 //   vka_ndsr_rcas ndsr_rcas.comp; vka_ndsr_rcas_packed ndsr_rcas.comp -DNDSR_PACKED; vka_ndsr_easu_rgba8 ndsr_easu.comp -DNDSR_RGBA8; vka_ndsr_rcas_rgba8 ndsr_rcas.comp -DNDSR_RGBA8"""
 SGSR_HEAD = """// SPIR-V of Qualcomm's Snapdragon Game Super Resolution 1 in place of a game's neural upscaler (vka_draw.c, DM_VK_NDSR=4): one compute pass with FSR's stores
-// (fsr/ndsr_out.h): into a B10G11R11 image (no define), packed words through an R32_UINT view (-DNDSR_PACKED), an RGBA8 output (-DNDSR_RGBA8). Made from dm/gfx/vk_android/sgsr/ndsr_sgsr.comp
+// (fsr/ndsr_out.h): into a B10G11R11 image (no define), packed words through an R32_UINT view (-DNDSR_PACKED), RGBA8 (-DNDSR_RGBA8) or RGB10A2 (-DNDSR_RGB10). Made from dm/gfx/vk_android/sgsr/ndsr_sgsr.comp
 // (BSD-3-Clause, Qualcomm Innovation Center: its licence is in the source and in android/NOTICE.md) with the NDK's glslc by dm/gfx/vk_android/ndsr_spv.py:
 //   glslc -O --target-env=vulkan1.1 [-DNDSR_PACKED] -mfmt=num dm/gfx/vk_android/sgsr/ndsr_sgsr.comp -o -
 //   vka_ndsr_sgsr; vka_ndsr_sgsr_packed -DNDSR_PACKED; vka_ndsr_sgsr_rgba8 -DNDSR_RGBA8"""
@@ -27,9 +27,12 @@ HEADERS = [
     ("vka_ndsr_fsr.h", "VKA_NDSR_FSR_ABI", FSR_HEAD, [("vka_ndsr_easu", "fsr/ndsr_easu.comp", []), ("vka_ndsr_easu_mid", "fsr/ndsr_easu.comp", ["NDSR_MID"]),
                                   ("vka_ndsr_easu_packed", "fsr/ndsr_easu.comp", ["NDSR_PACKED"]), ("vka_ndsr_easu_rgba8", "fsr/ndsr_easu.comp", ["NDSR_RGBA8"]),
                                   ("vka_ndsr_rcas", "fsr/ndsr_rcas.comp", []), ("vka_ndsr_rcas_packed", "fsr/ndsr_rcas.comp", ["NDSR_PACKED"]),
-                                  ("vka_ndsr_rcas_rgba8", "fsr/ndsr_rcas.comp", ["NDSR_RGBA8"])], True),
+                                  ("vka_ndsr_rcas_rgba8", "fsr/ndsr_rcas.comp", ["NDSR_RGBA8"]),
+                                  ("vka_ndsr_easu_rgb10", "fsr/ndsr_easu.comp", ["NDSR_RGB10"]),
+                                  ("vka_ndsr_rcas_rgb10", "fsr/ndsr_rcas.comp", ["NDSR_RGB10"])], True),
     ("vka_ndsr_sgsr.h", "VKA_NDSR_SGSR_ABI", SGSR_HEAD, [("vka_ndsr_sgsr", "sgsr/ndsr_sgsr.comp", []), ("vka_ndsr_sgsr_packed", "sgsr/ndsr_sgsr.comp", ["NDSR_PACKED"]),
-                                    ("vka_ndsr_sgsr_rgba8", "sgsr/ndsr_sgsr.comp", ["NDSR_RGBA8"])], False),
+                                    ("vka_ndsr_sgsr_rgba8", "sgsr/ndsr_sgsr.comp", ["NDSR_RGBA8"]),
+                                    ("vka_ndsr_sgsr_rgb10", "sgsr/ndsr_sgsr.comp", ["NDSR_RGB10"])], False),
 ]
 
 
@@ -73,12 +76,16 @@ def words(glslc, src, defines, amd):
 
 
 def main():
-    check = "--check" in sys.argv[1:]
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--out-dir", default=HERE)
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
+    check = args.check
     glslc, n, bad = find_glslc(), abi(), 0
     made = []   # both headers first: a glslc or spirv-val failure writes neither
     for name, macro, head, mods, amd in HEADERS:
         out = [head, "#pragma once", "#include <stdint.h>",
-               f"#define {macro} {n}   // the passes' interface (fsr/ndsr_out.h NDSR_ABI): vka_draw.c takes the network's rectangles and RGBA8 outputs when both headers say 2"]
+               f"#define {macro} {n}   // the passes' interface (fsr/ndsr_out.h NDSR_ABI): vka_draw.c takes the network's rectangles and RGBA8 outputs when both headers say 2 or later"]
         for arr, src, defines in mods:
             w = words(glslc, src, defines, amd)
             out.append(f"static const uint32_t {arr}[] = {{")
@@ -86,7 +93,7 @@ def main():
             out.append("};")
         made.append((name, mods, "\n".join(out) + "\n"))
     for name, mods, text in made:
-        path = os.path.join(HERE, name)
+        path = os.path.join(args.out_dir, name)
         old = open(path, encoding="utf-8").read() if os.path.exists(path) else ""
         if check:
             if old != text:

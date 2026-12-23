@@ -60,6 +60,13 @@ class Trinity(unittest.TestCase):
             jobs, taken = ss.trpfs_jobs([(path, rel)])
             self.assertEqual(taken, {path, 'data.trpfd'})
             self.assertEqual(jobs, [(path, rel, ((128, 'pack'),))])
+            # A different version's pack is absent. The unlisted 'pack' need not be decoded.
+            with mock.patch.object(ss, 'version_sources', return_value={rel + '#removed.trpak#1234': True}) as sources:
+                filtered, _ = ss.trpfs_jobs([(path, rel)], targeted=True, version='v2')
+                sources.assert_called_once_with('v2')
+                self.assertEqual(filtered, [])
+            with mock.patch.object(ss, 'version_sources', return_value={rel + '#pack#1234': True, rel + '#removed': True}):
+                self.assertEqual(ss.trpfs_jobs([(path, rel)], targeted=True, version='v2')[0], jobs)
             out = []
             with mock.patch.object(ss, 'oodle', return_value=b'shade') as decode, mock.patch.object(ss, 'scan_blob') as scan:
                 ss.trinity_shaders(*jobs[0], out)

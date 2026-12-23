@@ -93,7 +93,7 @@ final class HomeLayout {
         it.setFocusable(true);
         it.setClickable(true);
         it.setLongClickable(true);
-        it.setContentDescription(ti.name);
+        it.setContentDescription(tile.getContentDescription());
         it.setForeground(a.ring(18, true));
         if (list) {
             it.setBackground(Ui.round(Ui.col(a, R.color.bn_card), Ui.dp(a, 18), 0, 0));
@@ -120,6 +120,7 @@ final class HomeLayout {
         sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
         if (!list) { name.setGravity(Gravity.CENTER); sub.setGravity(Gravity.CENTER); words.setPadding(Ui.dp(a, 4), Ui.dp(a, 6), Ui.dp(a, 4), 0); }
         words.addView(name, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        if (list && ti.experimental) words.addView(ExperimentalGames.badge(a), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         words.addView(sub, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         LinearLayout.LayoutParams wp = list ? new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         if (list) wp.setMarginStart(Ui.dp(a, 14));

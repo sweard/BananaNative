@@ -5,9 +5,10 @@
 #include <stdlib.h>
 #include <sys/stat.h>
 #include <unistd.h>
-static int fail_sync;
+static int fail_sync, syncs;
 static off_t size_at_sync;
 static int test_sync(int fd) {
+    syncs++;
     if (!fail_sync) return fsync(fd);
     struct stat st;
     size_at_sync = fstat(fd, &st) == 0 ? st.st_size : -1;
@@ -309,14 +310,16 @@ int main(void) {
     snprintf(path, sizeof path, "%s/cache.bin", dir);
     snprintf(tmp, sizeof tmp, "%s/cache.bin.tmp", dir);
     const char *v1 = "hello-v1";
-    CHECK(vkpg_write_atomic(path, tmp, v1, strlen(v1)), "atomic write v1 succeeds");
+    vkpg_write_ns wt = {0};
+    CHECK(vkpg_write_atomic(path, tmp, v1, strlen(v1), 0, &wt) && !syncs, "atomic write v1 succeeds, without a sync");
+    CHECK(wt.write && !wt.sync, "its time is counted as writing");
     CHECK(access(tmp, F_OK) != 0, "tmp removed after rename");
     FILE *rf = fopen(path, "rb");
     char rbuf[32] = {0};
     CHECK(rf && fread(rbuf, 1, sizeof rbuf, rf) == strlen(v1) && strcmp(rbuf, v1) == 0, "v1 contents match");
     if (rf) fclose(rf);
     fail_sync = 1;
-    CHECK(!vkpg_write_atomic(path, tmp, "v2", 2), "sync failure rejects replacement");
+    CHECK(!vkpg_write_atomic(path, tmp, "v2", 2, 1, &wt) && syncs == 1 && wt.sync, "sync failure rejects replacement");
     fail_sync = 0;
     CHECK(size_at_sync == 2, "the replacement was flushed before sync");
     CHECK(access(tmp, F_OK) != 0, "sync failure removes temporary file");
@@ -325,7 +328,7 @@ int main(void) {
     CHECK(rf && fread(rbuf, 1, sizeof rbuf, rf) == strlen(v1) && strcmp(rbuf, v1) == 0, "sync failure preserves v1");
     if (rf) fclose(rf);
     // Failed write (NULL data with len > 0) must preserve v1 and leave no tmp
-    CHECK(!vkpg_write_atomic(path, tmp, NULL, 10), "atomic write with NULL data fails");
+    CHECK(!vkpg_write_atomic(path, tmp, NULL, 10, 0, NULL), "atomic write with NULL data fails");
     CHECK(access(tmp, F_OK) != 0, "tmp absent after failed write");
     rf = fopen(path, "rb");
     memset(rbuf, 0, sizeof rbuf);
@@ -336,7 +339,7 @@ int main(void) {
         char dp[256], df[300], dt[300]; snprintf(dp, sizeof dp, "%s/adir", dir); snprintf(df, sizeof df, "%s/f", dp); snprintf(dt, sizeof dt, "%s/adir.tmp", dir);
         CHECK(mkdir(dp, 0700) == 0, "mkdir");
         FILE *ff = fopen(df, "wb"); if (ff) { fputs("x", ff); fclose(ff); }
-        CHECK(!vkpg_write_atomic(dp, dt, v1, strlen(v1)), "a refused rename fails");
+        CHECK(!vkpg_write_atomic(dp, dt, v1, strlen(v1), 0, NULL), "a refused rename fails");
         CHECK(access(dt, F_OK) != 0 && access(df, F_OK) == 0, "tmp removed after the refused rename; what path held is kept");
         unlink(df); rmdir(dp);
     }
@@ -349,27 +352,27 @@ int main(void) {
         vkpg_lib_known(&ls, NULL, 0);                                                            // ... without its stamp
         CHECK(vkpg_pcache_unchanged(&bs, sizeof blob, VEN, DEV, uuid_a, vkpg_hash64(blob, sizeof blob)), "identical export: blob save skipped");
         const char *t1 = "00000000000000aa\nkeep 1 dead 0 shaders 1\n0000000000000001 0000000000000011\n";
-        CHECK(vkpg_lib_sync(&ls, lp, lt, t1, strlen(t1)) == 1, "missing stamp: written although the blob was skipped");
+        CHECK(vkpg_lib_sync(&ls, lp, lt, t1, strlen(t1), 0, NULL) == 1, "missing stamp: written although the blob was skipped");
         char rb[256] = {0}; FILE *lf = fopen(lp, "rb");
         CHECK(lf && fread(rb, 1, sizeof rb, lf) == strlen(t1) && !strcmp(rb, t1), "stamp holds this run's keys");
         if (lf) fclose(lf);
         CHECK(access(lt, F_OK) != 0, "stamp tmp removed");
-        CHECK(vkpg_lib_sync(&ls, lp, lt, t1, strlen(t1)) == 0, "same stamp text: not written again");
+        CHECK(vkpg_lib_sync(&ls, lp, lt, t1, strlen(t1), 0, NULL) == 0, "same stamp text: not written again");
         // Stale: the stamp read at load lists fewer keys than this run's
         const char *t0 = "00000000000000aa\nkeep 1 dead 0 shaders 0\n";
         lf = fopen(lp, "wb"); if (lf) { fputs(t0, lf); fclose(lf); }
         vkpg_lib_known(&ls, t0, strlen(t0));
-        CHECK(vkpg_lib_sync(&ls, lp, lt, t1, strlen(t1)) == 1, "stale stamp: rewritten although the blob was skipped");
+        CHECK(vkpg_lib_sync(&ls, lp, lt, t1, strlen(t1), 0, NULL) == 1, "stale stamp: rewritten although the blob was skipped");
         memset(rb, 0, sizeof rb); lf = fopen(lp, "rb");
         CHECK(lf && fread(rb, 1, sizeof rb, lf) == strlen(t1) && !strcmp(rb, t1), "stale stamp replaced by this run's");
         if (lf) fclose(lf);
         const char *t2 = "00000000000000aa\nkeep 1 dead 0 shaders 2\n0000000000000001 0000000000000011\n0000000000000002 0000000000000022\n";
-        CHECK(vkpg_lib_sync(&ls, lp, lt, t2, strlen(t2)) == 1, "a key learned later: rewritten");
+        CHECK(vkpg_lib_sync(&ls, lp, lt, t2, strlen(t2), 0, NULL) == 1, "a key learned later: rewritten");
         char bad[300]; snprintf(bad, sizeof bad, "%s/no-such-dir/x.tmp", dir);
-        CHECK(vkpg_lib_sync(&ls, lp, bad, t1, strlen(t1)) == -1 && access(lp, F_OK) != 0 && !ls.valid, "a stamp that cannot be written is removed");
-        CHECK(vkpg_lib_sync(&ls, lp, lt, t1, strlen(t1)) == 1 && access(lp, F_OK) == 0, "written again after the removal");
-        CHECK(vkpg_lib_sync(&ls, lp, lt, NULL, 0) == -1 && access(lp, F_OK) != 0 && !ls.valid, "no stamp text (no library, or not made): the stamp removed, as before");
-        CHECK(vkpg_lib_sync(&ls, lp, lt, t1, strlen(t1)) == 1 && access(lp, F_OK) == 0, "the next save with text writes it again");
+        CHECK(vkpg_lib_sync(&ls, lp, bad, t1, strlen(t1), 0, NULL) == -1 && access(lp, F_OK) == 0 && ls.valid && ls.hash == vkpg_hash64(t2, strlen(t2)), "a stamp that cannot be written leaves the one there");
+        CHECK(vkpg_lib_sync(&ls, lp, lt, t1, strlen(t1), 0, NULL) == 1, "written at the next save");
+        CHECK(vkpg_lib_sync(&ls, lp, lt, NULL, 0, 0, NULL) == -1 && access(lp, F_OK) != 0 && !ls.valid, "no stamp text (no library, or not made): the stamp removed, as before");
+        CHECK(vkpg_lib_sync(&ls, lp, lt, t1, strlen(t1), 0, NULL) == 1 && access(lp, F_OK) == 0, "the next save with text writes it again");
         unlink(lp);
     }
 

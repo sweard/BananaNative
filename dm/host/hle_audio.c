@@ -342,7 +342,16 @@ static void au_teardown(au_t au) { AudioUnitUninitialize(au); AudioComponentInst
 // other, two-channel output (blocks of 21 ms) had none. A feeder thread takes the game's blocks at the pace the sound card plays them, 1.5 ms looks, into a ring of downmixed frames holding
 // one burst and 5 ms (aa_feeder); the callback plays from the ring, so it comes up short only when the game itself has nothing queued. A low-latency stream (a burst under 10 ms) is left
 // as it was, and DM_AUDIO_FEED=0 / 1 turns the ring off / on for any stream (docs/reference/audio.md)
-enum { FEED_RING = 8192, FEED_MIN_BURST = 480, FEED_CHUNK = 240, FEED_MAXCH = 8 };
+// The burst alone does not tell a slow stream: one that is not low latency is emptied by the system's mixer once every 20 to 24 ms (AudioFlinger's normal sink buffer), and a phone that
+// reports a burst of 384 frames for it then calls back several times in a row (DRAGON BALL: Sparking! ZERO on an iQOO Neo 9: 74 % of the callbacks came up short, 3 s of silence in 10).
+// So every such stream gets the ring, and with a short burst it holds a whole mixer period
+enum { FEED_RING = 8192, FEED_MIN_BURST = 480, FEED_CHUNK = 240, FEED_MAXCH = 8, FEED_MIXER = 24 * (RATE / 1000) };
+static uint32_t aa_feed_target(int on, int host_out, int low_latency, int32_t burst, int rate) {   // the frames of 48 kHz the ring holds, 0 for no ring; on: DM_AUDIO_FEED, -1 unset
+    uint32_t b = (uint32_t)((int64_t)burst * RATE / rate); int slow = b >= FEED_MIN_BURST || !low_latency;
+    // (not the audio renderer's own output by default: games pace on its consumption, and Metroid Dread's cutscenes stalled behind the ring, 2026-11-14)
+    if (on < 0 ? host_out || !slow : !on) return 0;
+    return (b < FEED_MIN_BURST && !low_latency ? FEED_MIXER : b) + RATE / 200;
+}
 struct aa_out { AAudioStream *s; aout *a; int rate, ch; nx_rs rs; int16_t *scratch; uint32_t scratch_frames; _Atomic int lost;
                 int16_t *ring; uint32_t target; _Atomic uint32_t rh, rt; pthread_t ft; _Atomic int frun; int fon; };   // the ring, in frames of 48 kHz at the device's channels
 static void *aa_feeder(void *p) {
@@ -458,9 +467,9 @@ static aaudio_result_t aa_open(struct aa_out *o) {
     }
     int32_t burst = AAudioStream_getFramesPerBurst(o->s), want = 4 * burst;
     {   // the ring (see struct aa_out)
-        const char *fe = getenv("DM_AUDIO_FEED"); int feed = fe ? atoi(fe) != 0 : !o->a->host_out && burst >= (int32_t)((int64_t)FEED_MIN_BURST * o->rate / RATE);
-        // (not the audio renderer's own output by default: games pace on its consumption, and Metroid Dread's cutscenes stalled behind the ring)
-        if (feed && o->ch <= FEED_MAXCH && (o->ring = malloc((size_t)FEED_RING * 2 * o->ch))) o->target = (uint32_t)((int64_t)burst * RATE / o->rate) + RATE / 200;
+        const char *fe = getenv("DM_AUDIO_FEED");
+        uint32_t feed = aa_feed_target(fe ? atoi(fe) != 0 : -1, o->a->host_out, AAudioStream_getPerformanceMode(o->s) == AAUDIO_PERFORMANCE_MODE_LOW_LATENCY, burst, o->rate);
+        if (feed && o->ch <= FEED_MAXCH && (o->ring = malloc((size_t)FEED_RING * 2 * o->ch))) o->target = feed;
     }
     if (want < o->rate / 100) want = o->rate / 100;
     const char *e = getenv("DM_DBG_AU_FRAMES"); if (e && atoi(e) > 0) want = atoi(e);

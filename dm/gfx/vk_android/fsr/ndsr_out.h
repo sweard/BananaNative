@@ -4,8 +4,9 @@
 // (its pre-pass a335c1db6270c355 packs it as RGB9E5) and writes the colour, so the passes work on the sqrt values, the space FSR expects (close to gamma 2), and square at the end
 layout(constant_id = 0) const bool SQ = false;
 // The passes' interface: their push constants (vka_draw.c NF_PC) and stores. ndsr_spv.py writes it into vka_ndsr_fsr.h and vka_ndsr_sgsr.h (VKA_NDSR_FSR_ABI, _SGSR_ABI), and vka_draw.c
-// takes the network's rectangles and RGBA8 outputs only when both are of 2 (1: 72 bytes, whole textures, B10G11R11 only). Change it with the push constants
-#define NDSR_ABI 2
+// takes the network's rectangles and RGBA8 outputs only when both are of 2 or later (1: 72 bytes, whole textures, B10G11R11 only); 3: the SGSR RGBA8 store's alpha
+// constant (NDSR_ALPHA_SPEC). Change it with the push constants or the specialization constants
+#define NDSR_ABI 3
 #if defined(NDSR_PACKED)
 layout(set = 0, binding = 1, r32ui) uniform writeonly uimage2D dst;
 // B10G11R11_UFLOAT from a half's bits: the same exponent bias (15), the mantissa rounded to 6 (5) bits; a carry into the exponent is the right rounding; clamped below infinity
@@ -17,10 +18,21 @@ void ndsr_store(ivec2 p, vec3 c) {
     if (SQ) c *= c;
     imageStore(dst, p, uvec4(ndsr_uf(c.r, 4u, 0x7bfu) | ndsr_uf(c.g, 4u, 0x7bfu) << 11 | ndsr_uf(c.b, 5u, 0x3dfu) << 22, 0u, 0u, 0u));
 }
-#elif defined(NDSR_RGBA8)
+#elif defined(NDSR_RGBA8) || defined(NDSR_RGB10)
+#ifdef NDSR_RGB10
+layout(set = 0, binding = 1, rgb10_a2) uniform writeonly image2D dst;
+#else
 layout(set = 0, binding = 1, rgba8) uniform writeonly image2D dst;
-// The colour clamped to 0..1 (the format's range; a NaN to 0), alpha 1 (the network's own output is the picture the game draws its HUD over)
+#endif
+// The colour clamped to 0..1 (the format's range; a NaN to 0), alpha 1 (the network's own output is the picture the game draws its HUD over). NDSR_ALPHA_SPEC
+// (ndsr_sgsr.comp, RGBA8 only): with specialization constant 2 set (vka_draw.c, the profile's fg_ui_alpha 1 while frame generation takes the UI layer from this output)
+// alpha 0, so the HUD's own blend leaves its coverage in the window's alpha for the UI layer (fgui/uidiff.comp). Constant 1 is ndsr_easu.comp's KERNEL
+#if defined(NDSR_ALPHA_SPEC) && !defined(NDSR_RGB10)
+layout(constant_id = 2) const bool A0 = false;
+void ndsr_store(ivec2 p, vec3 c) { if (SQ) c *= c; c = mix(clamp(c, vec3(0.0), vec3(1.0)), vec3(0.0), isnan(c)); imageStore(dst, p, vec4(c, A0 ? 0.0 : 1.0)); }
+#else
 void ndsr_store(ivec2 p, vec3 c) { if (SQ) c *= c; c = mix(clamp(c, vec3(0.0), vec3(1.0)), vec3(0.0), isnan(c)); imageStore(dst, p, vec4(c, 1.0)); }
+#endif
 #elif defined(NDSR_MID)
 layout(set = 0, binding = 1, rgba16f) uniform writeonly image2D dst;
 void ndsr_store(ivec2 p, vec3 c) { if (SQ) c *= c; imageStore(dst, p, vec4(c, 1.0)); }   // (RGBA16F: signed, kept as it is for RCAS)

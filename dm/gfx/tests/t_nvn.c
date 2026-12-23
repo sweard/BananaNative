@@ -304,6 +304,17 @@ static void viewport_ranges(void) {
 
 int main(void) {
     viewport_ranges();
+    {
+        for (int i = 0; i < REC_POOL_N; i++) nvn_rec_blk_free(malloc(4096));
+        size_t cap = 0;
+        uint8_t *large = rec_blk_take(700 * 1024, &cap);
+        nvn_rec_blk_free(large);
+        uint8_t *next = rec_blk_take(700 * 1024, &cap);
+        EXPECT("repeated large submission hits the pool", REC_POOL_N - 1, g_rec_pool_n);
+        EXPECT("large submission gets the returned block", 1, next == large);
+        free(next);
+        while (g_rec_pool_n) free(rec_blk_take(4096, &cap));
+    }
     // An empty DM_NVN_TSV (set but empty, as an `env NAME=` line or env.txt can leave it) must count as off: no counting
     // trampolines. nvn_counting caches its answer at its first call, so read it in a forked child.
     { pid_t p = fork();

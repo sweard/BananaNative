@@ -272,6 +272,10 @@ In the order they block. Line numbers are those of `dm/gfx/vk_android/vka_tex.c`
 - Whether `render_cond` is needed; the 9 GB pool.
 - **Turnip v27.0.0-R3 (native mesh shaders) hangs in races (current, 2026-11-26):** on the AYN Odin 3 Ultra (Snapdragon 8 Elite / Adreno 830) with R3's defaults the game hung twice (`MISC: GPU hang detected`); with `DM_VK_MESH_EMU=1` it matched Turnip v32. On a Turnip build that reports `VK_EXT_mesh_shader`, use `DM_VK_MESH_EMU=1` ([Custom GPU drivers](../../../android/README.md#custom-gpu-drivers)). Cause not known.
 
+## Fast Prepare
+
+On the Thor, the full v983040 NX split took 3,005 s for 206,332 files. The targeted scan read [106 files](shader_files.tsv) in 32 s and reproduced all four tables for 11,607 shaders. The [optional keys](shader_optional.tsv) identify the corresponding registered builds so that the scan can distinguish the three absent v0 keys.
+
 ## Found on this game
 
 - [No compilation screen after switching GPU drivers](../../../docs/reference/rendering.md#no-compilation-screen-after-switching-gpu-drivers-android) (current, phone verification pending).

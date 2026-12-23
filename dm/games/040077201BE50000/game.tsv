@@ -44,3 +44,5 @@ shader_note	Kirby Air Riders shaders
 # The game fills textures from the CPU in place while it plays, with no NVN call over the texels: without both keys some props and panels stay all-zero ASTC, which Metal decodes as magenta
 tex_flush_upload	on
 tex_dirty_upload	on
+ndsr_input	8e1f2bfeed153d12	rgb10_sqrt
+ndsr_input	c57885ca6ff0327e	rgb10_sqrt

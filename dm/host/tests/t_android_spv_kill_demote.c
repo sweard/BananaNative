@@ -277,8 +277,87 @@ static void malformed(const uint32_t *w, size_t nw, const char *what) {
     CHECK(!out && !on && !ch && err[0], "%s: refused with a reason (%s)", what, err); free(out);
 }
 
+// Two conditional exits around a shared reduction. The next predicate
+// depends on a lane index computed in the first round.
+static void reduction(void) {
+    uint32_t w[256]; size_t n = 0, on = 0;
+    ADD(0x07230203, V13, 0, BOUND, 0, OP(17,2),1, OP(14,3),0,1);
+    ADD(OP(15,6),5,MAIN,0x6e69616d,0,20, OP(16,6),MAIN,17,32,1,1);
+    ADD(OP(71,4),20,11,29, OP(19,2),1, OP(33,3),2,1, OP(20,2),3, OP(21,4),4,32,0);
+    ADD(OP(32,4),5,1,4, OP(59,4),5,20,1, OP(43,4),4,6,2, OP(43,4),4,7,264);
+    ADD(OP(54,5),1,MAIN,0,2, OP(248,2),ENTRY, OP(61,4),4,32,20, OP(171,5),3,33,32,6);
+    ADD(OP(247,3),36,0, OP(250,4),33,35,36, OP(248,2),35, OP(253,1), OP(248,2),36);
+    size_t mul = n;
+    ADD(OP(132,5),4,37,32,6, OP(171,5),3,38,37,6, OP(128,5),4,39,37,6, OP(224,4),6,6,7);
+    ADD(OP(247,3),42,0, OP(250,4),38,41,42, OP(248,2),41, OP(253,1), OP(248,2),42);
+    ADD(OP(224,4),6,6,7, OP(128,5),4,43,37,6, OP(253,1), OP(56,1));
+    uint32_t *r = vka_spv_reduction_barriers(w, n, &on);
+    CHECK(r && on, "reduction rewrite");
+    if (r) {
+        validate(r, on);
+        int barriers = 0, returns = 0, combined = 0;
+        for (size_t j = 5; j < on; j += r[j] >> 16) {
+            barriers += (r[j] & 65535) == 224;
+            returns += (r[j] & 65535) == 253;
+            combined += (r[j] & 65535) == 166;
+        }
+        CHECK(barriers == 2 && returns == 1 && combined == 1, "all barriers and accumulated retirement");
+        size_t again; uint32_t *other = vka_spv_reduction_barriers(r, on, &again);
+        CHECK(!other && !again, "already convergent"); free(other); free(r);
+    }
+    w[mul] = OP(128,5);   // a dependency outside the hoist whitelist
+    r = vka_spv_reduction_barriers(w,n,&on);
+    CHECK(!r && !on, "cannot hoist next predicate"); free(r);
+}
+
+static void local_selects(void) {
+    uint32_t w[128]; size_t n = 0, on;
+    ADD(0x07230203,V13,0,BOUND,0, OP(17,2),1, OP(14,3),0,1);
+    ADD(OP(15,5),5,MAIN,0x6e69616d,0, OP(16,6),MAIN,17,1,1,1);
+    ADD(OP(19,2),1, OP(33,3),2,1, OP(20,2),3, OP(21,4),4,32,0);
+    ADD(OP(32,4),5,7,4, OP(43,4),4,6,2, OP(43,4),4,7,9, OP(41,3),3,8);
+    ADD(OP(54,5),1,MAIN,0,2, OP(248,2),ENTRY, OP(59,4),5,20,7, OP(62,3),20,6);
+    size_t i = n;
+    ADD(OP(247,3),36,0, OP(250,4),8,35,36, OP(248,2),35, OP(62,3),20,7);
+    ADD(OP(249,2),36, OP(248,2),36, OP(61,4),4,37,20, OP(253,1), OP(56,1));
+    validate(w,n);
+    uint32_t *r = vka_spv_local_selects(w,n,&on);
+    CHECK(r && on == n-7, "flatten local assignment");
+    if (r) {
+        validate(r,on);
+        CHECK(r[i+4] == OP(169,6) && r[i+7] == 8 && r[i+8] == 7 &&
+              r[i+9] == BOUND && r[i+12] == 37, "select new value on true and keep the store");
+        free(r);
+    }
+    w[i+19] = 21;
+    CHECK(!vka_spv_local_selects(w,n,&on), "different load");
+    w[i+19] = 20; w[i-4] = 4;
+    CHECK(!vka_spv_local_selects(w,n,&on), "never speculate workgroup accesses");
+}
+
 int main(void) {
     have_val = system("spirv-val --version >/dev/null 2>&1") == 0;
+    local_selects();
+    reduction();
+    {   // The read-only depth-bounds variant keeps discard and adds exactly one execution mode.
+        uint32_t w[512]; size_t nw = shape_a(w, V13, 0), on = 0;
+        uint32_t *out = vka_spv_early_bounds(w, nw, &on);
+        CHECK(out && on == nw + 3, "early bounds variant");
+        if (out) {
+            validate(out, on);
+            size_t again;
+            uint32_t *other = vka_spv_early_bounds(out, on, &again);
+            CHECK(!other && !again, "already early");
+            free(other); free(out);
+        }
+        const unsigned excluded[] = {COMPUTE, SUBGROUP, HELPER_BI, IS_HELPER, UNSAFE_AFTER};
+        for (size_t i = 0; i < sizeof excluded / sizeof *excluded; i++) {
+            nw = shape_a(w, V13, excluded[i]);
+            out = vka_spv_early_bounds(w, nw, &on);
+            CHECK(!out && !on, "early bounds refused for flags %u", excluded[i]);
+            free(out);
+        }
+    }
     demoted(shape_a, V13, 0, 0, "shape A");
     demoted(shape_a, V13, STORE, 0, "shape A, store");
     demoted(shape_a, V13, SWITCH, 0, "shape A, sample in a switch case");

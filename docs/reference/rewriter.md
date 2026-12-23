@@ -605,3 +605,10 @@ To enroll a cut for any game's own module:
 ## Checking a rewriter change
 
 Rewrite every extracted module of every title with the old and the new `patch_nso.py` and compare all outputs; only `build_src.sha256` (the rewriter's own hash) may differ for titles the change is not meant for.
+
+### An exclusive store before its retrying load
+
+- **Symptom:** Preparation fails on a backward exclusive loop or pairs its load with a later unrelated store.
+- **Cause:** The branch to the store runs against address order.
+- **Fix:** Check the retry and both legs of the loop while preserving branch destinations and jump table guards.
+- **Found on:** Synthetic ARM64 fixtures in `test_exclusive_windows.py`.

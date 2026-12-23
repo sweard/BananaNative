@@ -50,7 +50,15 @@ int main(void) {
         case 4: {   // ft_del: one serial, maybe registered
             uint64_t s = 1 + below(serial);
             for (size_t i = 0; i < nold; i++) if (old[i].serial == s) { old[i] = old[--nold]; break; }
-            for (size_t i = 0; i < g_nft; i++) if (g_ft[i].serial == s) { ft_remove(i); break; }
+            // Reinitialization removes a serial even if another texture covers the same address.
+            uint64_t a = 0, n = 1;
+            for (size_t i = 0; i < g_nft; i++) if (g_ft[i].serial == s) { a = g_ft[i].mem; n = g_ft[i].size; break; }
+            if (g_nft >= 128 && vksx_query(&g_ftix, a, a + n, (uint32_t)g_nft, g_ftbits)) {
+                for (int i = vksx_prev(g_ftbits, (int)g_nft - 1); i >= 0; i = vksx_prev(g_ftbits, i - 1))
+                    if (g_ft[i].serial == s) { ft_remove((size_t)i); break; }
+            } else {
+                for (size_t i = 0; i < g_nft; i++) if (g_ft[i].serial == s) { ft_remove(i); break; }
+            }
             break; }
         case 5:   // nvn_ft_written / nvn_ft_poll: the entry at a position leaves
             if (g_nft) { size_t i = below(g_nft); uint64_t s = g_ft[i].serial; ft_remove(i); for (size_t j = 0; j < nold; j++) if (old[j].serial == s) { old[j] = old[--nold]; break; } }

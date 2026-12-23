@@ -587,8 +587,8 @@ static pthread_mutex_t g_lc_mu = PTHREAD_MUTEX_INITIALIZER;
 // The app is suspended while it is in the background (onStop) or paused (the user's Pause, or the screen coming back with pause-on-return on: events 4 / 5): the guest clock
 // frozen, the graphics drained and gated, the guest threads stopped (dm_guest_suspend), audio suspended, and the game told Background (focus 3, after OutOfFocus 2 as the
 // system does). Coming out of it (neither left) the game is OutOfFocus (2), and InFocus (1) only once the activity is resumed as well
-static int g_bg, g_intr, g_pause, g_susp, g_resumed;
-static void audio_apply(void) { dm_audio_suspend(g_susp || g_intr); }
+static int g_bg, g_intr, g_pause, g_susp, g_resumed, g_exiting;
+static void audio_apply(void) { dm_audio_suspend(g_susp || g_intr || g_exiting); }
 // CPU time of every thread of the process since the last call, from /proc/self/task/<tid>/stat (utime + stime): the busiest named, for the pause / resume lines
 #define CPU_TIDS 512
 static struct { int tid; uint64_t ticks; } g_cpu[CPU_TIDS]; static int g_ncpu; static uint64_t g_cpu_at;
@@ -621,7 +621,7 @@ static void cpu_line(const char *what) {
     memcpy(g_cpu, cur, (size_t)n * sizeof cur[0]); g_ncpu = n; g_cpu_at = now;
 }
 static void suspend_apply(const char *why) {
-    int want = g_bg || g_pause;
+    int want = (g_bg || g_pause) && !g_exiting;
     if (want == g_susp) return;
     g_susp = want;
     if (want) {
@@ -662,6 +662,20 @@ void nxhost_lifecycle(int ev) {
     }
     pthread_mutex_unlock(&g_lc_mu);
 }
+// Called off the UI thread. A stopped or paused guest still needs its threads,
+// clock and graphics while it handles Exit. Keep audio silent until process death.
+int nxhost_request_exit(int timeout_ms) {
+    if (!dm_oe_request_exit()) return 0;
+    pthread_mutex_lock(&g_lc_mu);
+    g_exiting = 1;
+    input_release();
+    suspend_apply("exit request");
+    audio_apply();
+    pthread_mutex_unlock(&g_lc_mu);
+    LOG("oe: Stop queued message 4, waiting for the exit handling section");
+    return dm_oe_wait_exit(timeout_ms) ? 1 : 2;
+}
+
 int nxhost_paused(void) {
     pthread_mutex_lock(&g_lc_mu); int p = g_pause; pthread_mutex_unlock(&g_lc_mu);
     return p;

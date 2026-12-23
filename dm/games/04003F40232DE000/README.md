@@ -45,6 +45,10 @@ Run headless: `DM_WINDOW` set to anything, `0` too, opens a window, and a covere
 - The long frames ([Performance](#performance)).
 - Battles, the picture against a Switch 2, an IPA (a full iOS shader build first).
 
+## Fast Prepare
+
+The v196608 full scan on the AYN Thor matched the profile and found [8 shader source files](shader_files.tsv).
+
 ## Found on this game
 
 - [GameChat at boot](../../../docs/reference/services.md#gamechat-at-boot): boot aborts.

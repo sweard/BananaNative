@@ -598,6 +598,21 @@ static uint32_t *lib_words(const vka_shlib *L, const dmsh_vk_entry *e, const dms
             static _Atomic int n; if (!atomic_fetch_add(&n, 1)) VLOG("shaderInt64: none on this device: modules that use 64-bit integers only for buffer addresses are made without them, as SPIR-V 1.5 (the first: %016llx)", key);
         } else { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("shader %016llx: uses 64-bit integers %s and the device has no shaderInt64: its pipelines are refused", key, e2[0] ? e2 : "beyond buffer addresses"); }
     }
+    if (w && e && e->stage == DMSH_VK_STAGE_CS && V.qcom_old && *nb >= 256*1024) {
+        size_t on = 0;
+        uint32_t *flat = vka_spv_local_selects(w, *nb / 4, &on);
+        if (flat) {
+            VLOG("compute %016llx: flattened local selections (%zu to %zu words)", (unsigned long long)e->key, *nb / 4, on);
+            free(w); w = flat; *nb = on * 4;
+        }
+    }
+    if (w && e && e->stage == DMSH_VK_STAGE_CS && e->shared) {
+        size_t on = 0;
+        uint32_t *fixed = vka_spv_reduction_barriers(w, *nb / 4, &on);
+        if (fixed) {
+            free(w); w = fixed; *nb = on * 4;
+        }
+    }
     if (w && e && e->stage == DMSH_VK_STAGE_FS) kill_demote(e->key, &w, nb);   // early discards ahead of implicit derivatives made demotions, in every module of a pixel shader
     return w;
 }
@@ -610,6 +625,20 @@ static VkShaderModule spv_module_(const vka_shlib *L, const dmsh_vk_entry *e, co
     vka_shader *compute = base && e->stage == DMSH_VK_STAGE_CS && !vka_shlib_module(L, e, DMSH_VK_MOD_SHUFFLE_LDS) ? base : NULL;
     if (compute) resolve_uniform_images(compute, w, nb / 4, 0);
     prep_words(e, key, &w, &nb);
+    VkShaderModule *depth_color = base && V.qcom_old && e->stage == DMSH_VK_STAGE_FS && !e->fout_mask &&
+                                  !vka_depth_copy_module(L, e) ? &base->depth_color : NULL;
+    if (depth_color) {
+        size_t count;
+        uint32_t *aux = vka_spv_depth_color(w, nb / 4, &count);
+        if (aux) {
+            VkShaderModuleCreateInfo info = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = count * 4, .pCode = aux};
+            if (vk.vkCreateShaderModule(V.dev, &info, NULL, depth_color)) {
+                *depth_color = VK_NULL_HANDLE;
+                VRED_ONCE("could not create the depth-only colour variant");
+            }
+            free(aux);
+        }
+    }
     if (compute && e->mod_count == 1) compute->empty_compute = vka_spv_compute_empty(w, nb / 4);
     VkShaderModuleCreateInfo ci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = nb, .pCode = w};
     VkShaderModule mod = VK_NULL_HANDLE; VkResult r = vk.vkCreateShaderModule(V.dev, &ci, NULL, &mod);
@@ -946,7 +975,7 @@ int vka_shader_tex_range(const vka_shader *s) {
 }
 VkShaderModule vka_shader_tex_module(vka_shader *s, const vka_texmod_key *key) {
     vka_texmod_key k; memset(&k, 0, sizeof k); k.variant = key->variant; k.vin_u = key->vin_u; k.vin_s = key->vin_s; k.fout_u = key->fout_u; k.fout_s = key->fout_s;
-    k.frz = key->frz; k.tex_u = key->tex_u; k.tex_s = key->tex_s; k.tess_mode = key->tess_mode;
+    k.frz = key->frz; k.tex_u = key->tex_u; k.tex_s = key->tex_s; k.tess_mode = key->tess_mode; k.early_bounds = key->early_bounds;
     pthread_mutex_lock(&g_mu);
     for (struct vka_texmod *v = s->tex; v; v = v->next) if (!memcmp(&v->k, &k, sizeof k)) { VkShaderModule m = v->mod; pthread_mutex_unlock(&g_mu); return m; }
     pthread_mutex_unlock(&g_mu);
@@ -957,6 +986,10 @@ VkShaderModule vka_shader_tex_module(vka_shader *s, const vka_texmod_key *key) {
     if (w && (k.vin_u | k.vin_s)) { o = vka_spv_vin_retype(w, nb / 4, k.vin_u, k.vin_s, &on, err, sizeof err); free(w); w = o; nb = on * 4; }
     if (w && (k.fout_u | k.fout_s)) { o = vka_spv_fout_retype(w, nb / 4, k.fout_u, k.fout_s, &on, err, sizeof err); free(w); w = o; nb = on * 4; }
     if (w && k.frz >= 0) { o = vka_spv_spec_freeze(w, nb / 4, DMSH_VK_SPEC_GL_DEPTH, (uint32_t)k.frz, &on); if (o) { free(w); w = o; nb = on * 4; } }
+    if (w && k.early_bounds) {
+        o = vka_spv_early_bounds(w, nb / 4, &on);
+        if (o) { free(w); w = o; nb = on * 4; }
+    }
     if (w && k.tess_mode && !tess_words(&w, &nb, k.tess_mode)) {
         free(w); w = NULL;
         snprintf(err, sizeof err, "invalid tessellation evaluation module or allocation failure");
@@ -1058,6 +1091,7 @@ static vka_shader *sh_settle(uint64_t key, const vka_shlib *tag, uint64_t ch, vk
         vka_shader *existing = h ? h->sh : NULL;
         pthread_mutex_unlock(&g_mu);
         if (s->mods[0]) vk.vkDestroyShaderModule(V.dev, s->mods[0], NULL);
+        if (s->depth_color) vk.vkDestroyShaderModule(V.dev, s->depth_color, NULL);
         free(s->resolved_binds);
         free(s);
         if (own) { vka_shlib_close(own); free(own); }
@@ -1071,6 +1105,7 @@ static vka_shader *sh_settle(uint64_t key, const vka_shlib *tag, uint64_t ch, vk
             memcpy(s->c1.ptr, vka_shlib_c1(s->lib, s->e), s->c1_len);
         } else {
             s->bad = 1;
+            if (s->depth_color) { vk.vkDestroyShaderModule(V.dev, s->depth_color, NULL); s->depth_color = VK_NULL_HANDLE; }
             if (s->mods[0]) { vk.vkDestroyShaderModule(V.dev, s->mods[0], NULL); s->mods[0] = VK_NULL_HANDLE; }
         }
     }

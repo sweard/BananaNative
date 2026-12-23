@@ -48,6 +48,12 @@ class Decode(unittest.TestCase):
         found = []
         framed = b''.join(struct.pack('<I', len(record)) + record for record in (ray, sage))
         shader_split.ue_inline_shaders(framed, '/fixture', found)
+        collected = shader_split.Shaders()
+        with patch.object(shader_split, '_OODLE', object()):
+            for label in ('/first', '/second'):
+                shader_split.ue_inline_shaders(framed, label, collected)
+        self.assertEqual(len(collected), 2)
+        self.assertEqual(len(collected.uniq), 1)
         self.assertEqual([row[1:] for row in found], [('cs', bytes(ctl), code)])
         found = shader_split.ue_shaders(archive([(ray, ray, 8), (sage, sage, 5)]), '/archive')
         self.assertEqual([row[1:] for row in found], [('cs', bytes(ctl), code)])

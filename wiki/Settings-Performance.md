@@ -17,7 +17,9 @@ Not every game shows every row. A row appears only when the game's profile has t
   - A game with a render configuration (Fire Emblem: Fortune's Weave): **Resolution**, **Upscaling quality** (Native, Quality, Balanced, Performance, Ultra performance) and **Graphics quality** (Quality, Performance).
 - **When to toggle:** lower it when the frame rate is too low and the GPU is the limit; raise it on a QHD screen if you have GPU time to spare.
 - **What to expect:** a lower size is faster and softer. In a running game, some games change the window at once and the 3D picture at the next start; the row says which. Fire Emblem: Fortune's Weave shows "This change will apply on game restart." when a pick needs a larger render-target pool than the running game loaded.
-- **Default:** Phone 1080p. A game's profile can give another default when you chose none, and a game's recommendation (see [Settings overview](Settings-Overview#recommended-for-this-phone)) comes before the global default. Fire Emblem: Fortune's Weave names Phone 1080p itself.
+- **Auto** uses the screen showing the game. With a standard list of sizes it picks the largest that fits. Games with their own presets, fixed defaults or rendering requirements keep those choices.
+- **Console mode** follows the active display where supported. Built-in screens use Handheld and external screens use Docked. Moving the game can change its mode during play. Connecting a second screen while the game stays on the first leaves the mode alone. Some games pair a resolution with a required mode or read their window size only at launch.
+- A manual resolution takes priority over Auto. To follow the display again, select **Auto** under **Settings > Defaults for all games > Resolution** and clear any game-specific selection. A game can still have a [recommended preset](Settings-Overview#recommended-for-this-phone).
 
 ### Upscaler
 - **What it does:** chooses what scales a smaller picture up to the screen. Where a game has its own neural upscaler (Donkey Kong Bananza, `040074A01BF12000`, uses one), this replaces it, because that network is slow on phones. The choices:

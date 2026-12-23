@@ -80,10 +80,23 @@ static VkFormat class_twin(const vka_fmt *f, int want) {
     int b = f->bpb, s = b == 1 ? 0 : b == 2 ? 1 : b == 4 ? 2 : b == 8 ? 3 : b == 16 ? 4 : -1;
     return s < 0 || want < 0 || want > 2 ? VK_FORMAT_UNDEFINED : tw[want][s];
 }
-VkBufferView vka_tbuf_view(int id, int writes, int want) {
+VkBufferView vka_tbuf_view(int id, int writes, int want, uint64_t shader, int stage, unsigned binding) {
     int mode = tbuf_mode(); if (!mode || (writes && mode == 2)) return VK_NULL_HANDLE;
     tb_t t;
-    if (!tb_of(id, &t)) { static _Atomic int k; if (atomic_fetch_add(&k, 1) < 8) VRED("texel buffer binding: texture ID %d is no buffer texture with storage: bound as null", id); return VK_NULL_HANDLE; }
+    if (!tb_of(id, &t)) {
+        // A single repeated draw can exhaust the log budget before the next shader runs.
+        static _Thread_local struct { uint64_t shader; int stage, id; unsigned binding; } seen[8];
+        static _Thread_local unsigned count;
+        for (unsigned i = 0; i < count; i++)
+            if (seen[i].shader == shader && seen[i].stage == stage && seen[i].binding == binding && seen[i].id == id)
+                return VK_NULL_HANDLE;
+        if (count < 8) {
+            seen[count++] = (typeof(seen[0])){shader, stage, id, binding};
+            VRED("texel buffer binding: texture ID %d is no buffer texture with storage: bound as null (shader %016llx stage %d binding %u, %s, frame %llu)",
+                 id, (unsigned long long)shader, stage, binding, writes ? "storage" : "uniform", (unsigned long long)vka_frame());
+        }
+        return VK_NULL_HANDLE;
+    }
     uint64_t max = V.props.limits.maxTexelBufferElements, n = t.elems < max ? t.elems : max;
     if (n < t.elems) { static _Atomic int k; if (atomic_fetch_add(&k, 1) < 4) VRED("buffer texture ID %d: %u elements, the device's texel buffers hold %llu: the rest reads as zero", id, t.elems, (unsigned long long)max); }
     VkDeviceSize range = (VkDeviceSize)n * t.f.bpb, off = 0; VkBuffer buf = VK_NULL_HANDLE;

@@ -61,6 +61,12 @@
     <string name="common_muted">Silenciado</string>
     <string name="common_not_in_this_app_version">No está en esta versión de la app</string>
     <string name="common_on_screen_controls">Controles en pantalla</string>
+    <string name="game_touch_input">Entrada táctil</string>
+    <string name="game_mouse_position">Posición del ratón</string>
+    <string name="game_mouse_drag">Acción de arrastrar y soltar</string>
+    <string name="game_mouse_window">Ventana de arrastrar y soltar</string>
+    <string name="game_mouse_window_ms">Ventana de arrastrar y soltar %1$d ms</string>
+    <string name="game_n_ms">%1$d ms</string>
     <string name="common_open_settings">Abrir ajustes</string>
     <string name="common_open_the_in_game_panel">Abrir el panel del juego con un mando</string>
     <string name="common_play">Jugar</string>
@@ -750,6 +756,19 @@
         <item>Activado</item>
         <item>Desactivado</item>
     </string-array>
+    <string-array name="arr_touch_input">
+        <item>Mando virtual</item>
+        <item>Ratón</item>
+        <item>Desactivado</item>
+    </string-array>
+    <string-array name="arr_mouse_position">
+        <item>Ir al punto tocado</item>
+        <item>Mantener la última posición</item>
+    </string-array>
+    <string-array name="arr_mouse_drag">
+        <item>Doble toque y arrastrar</item>
+        <item>Tocar y mantener</item>
+    </string-array>
     <string-array name="arr_pad_open">
         <item>Inicio, o mantener − y + (medio segundo)</item>
         <item>Solo botón Inicio</item>
@@ -816,6 +835,15 @@
         <item quantity="other">%1$d líneas: %2$s</item>
     </plurals>
     <string name="game_experimental">Experimental</string>
+    <string name="experimental_warning">Este juego puede cerrarse, mostrar errores gráficos o impedir que avances. Haz una copia de seguridad de tus partidas antes de jugar.</string>
+    <string name="experimental_remember">No volver a avisarme para este juego</string>
+    <string name="experimental_show">Mostrar juegos experimentales</string>
+    <string name="experimental_hidden">Los juegos experimentales están ocultos. Puedes mostrarlos en Ajustes.</string>
+    <string name="compat_report">Informar de compatibilidad</string>
+    <string name="compat_invite">Cuéntanos en el repositorio cómo funciona el juego, incluso si todo va bien. Si hay problemas, adjunta el registro.</string>
+    <string name="compat_copy_open">Copiar y abrir</string>
+    <string name="compat_instructions">Pega el informe en una incidencia nueva. Revisa el informe y el registro antes de publicarlos. El registro se comparte aparte.</string>
+    <string name="compat_template">Juego · %1$s · %2$s\nBanana Native · %3$s\nDispositivo · %4$s · Android %5$s\nÚltima prueba de GPU · %6$s\n\n¿Arranca? ¿Hasta dónde llegaste? ¿Qué funcionó y qué falló?</string>
     <string name="game_never_drops_to_30_less">Nunca baja a 30; menos uniforme por debajo de 60</string>
     <string name="game_drops_to_30_when_60">Baja a 30 cuando no se mantienen los 60</string>
     <string name="game_keep_gpu_clock_up">Mantener alta la frecuencia de la GPU</string>
@@ -1590,4 +1618,6 @@
     <string name="vela_fg">Vela NPU 2× (%1$s)</string>
     <string name="vela_fg_experimental">Vela NPU 2× (%1$s, experimental)</string>
     <string name="vela_sr">FSR 4 (NPU)</string>
+    <string name="game_console_mode">Modo de consola</string>
+    <string name="game_console_mode_note">Se aplica al próximo inicio. El modo automático sigue el perfil y la resolución del juego. La selección manual conserva la resolución.</string>
 </resources>

@@ -114,7 +114,7 @@ static uint64_t reported_total(void) {
     int lr = mb > 0 ? 0 : LOW_RAM_APP_POOL_MB();
     uint64_t low = mb > 0 ? (uint64_t)mb << 20 : (uint64_t)lr << 20, exp = 0;
     t = low && low < APP_POOL ? low : APP_POOL;
-    if (atomic_compare_exchange_strong(&g_rep_total, &exp, t) && (mb > 0 || DM_GAME_LOW_RAM_APP_POOL_MB))   // a profile without the key and no switch: no line
+    if (atomic_compare_exchange_strong(&g_rep_total, &exp, t) && (mb > 0 || DM_GAME_LOW_RAM_APP_POOL_MB != 0))   // a profile without the key and no switch: no line
         LOG("[mem] reported total %.2f GB, application pool %.2f GB (%s)", t / 1073741824.0, APP_POOL / 1073741824.0,
             mb > 0 ? "DM_APP_POOL_MB" : lr > 0 ? "the profile's low_ram_app_pool_mb: the low-RAM keys apply" : "the low-RAM keys do not apply");
     return atomic_load(&g_rep_total);

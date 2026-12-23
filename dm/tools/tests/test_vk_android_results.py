@@ -15,15 +15,22 @@ from unittest import mock
 
 REPO = Path(__file__).resolve().parents[3]
 TOOLS = REPO / 'dm/gfx/tools'
-NAMES = ('Stop', 'fin', 'ResultCut', 'Stored', 'stored_bytes', 'result_path', 'padding_partners', 'result_file', 'result_head', 'write_result', 'read_result', 'sync_results', '_tmp_owner_gone')
+sys.path.insert(0, str(TOOLS))
+import dmsh_chain
+
+NAMES = ('Stop', 'fin', '_Tables', 'ResultCut', 'Stored', 'stored_bytes', 'result_path', 'padding_partners', 'result_file', 'result_head', 'write_result', 'read_result', 'sync_results', '_tmp_owner_gone')
 
 
-def vk_functions(res):
-    src = (TOOLS / 'vk_android_build.py').read_text()
+def vk_functions(res, game=None):
+    src = (TOOLS / 'vk_android_build.py').read_text(encoding='utf-8')
+    assignments = {'RESULT_MAGIC'}
+    if game is not None: assignments.update(('INPUTS', 'TABLES', 'CACHE_INPUTS'))
     keep = [n for n in ast.parse(src).body if isinstance(n, (ast.FunctionDef, ast.ClassDef)) and n.name in NAMES
-            or isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == 'RESULT_MAGIC' for t in n.targets)]
-    ns = {'os': os, 'sys': sys, 'json': json, 'struct': struct, 'RES': str(res), 'TOOLS': 'vk0', 'INPUTS': 'in0', 'RAW': False, 'ZSTD_LEVEL': 19, 'MESH_PRIM': {}, 'VAL_ID': 'val0',
+            or isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id in assignments for t in n.targets)]
+    ns = {'os': os, 'sys': sys, 'json': json, 'struct': struct, 'RES': str(res), 'TOOLS': 'vk0', 'CACHE_INPUTS': 'in0', 'RAW': False, 'ZSTD_LEVEL': 19, 'MESH_PRIM': {}, 'VAL_ID': 'val0',
           'STAGE_OF': {}, 'PAIRS': {}, 'PADDING_KEYS': set(), 'VK': {'CODEC_ZSTD': 1}, 'zstd': None}
+    if game is not None:
+        ns.update(Path=Path, dmsh_chain=dmsh_chain, GAME=game, dm_dir=res / 'pkg')
     exec(compile(ast.Module(body=keep, type_ignores=[]), 'vk_android_build.py', 'exec'), ns)
     return ns
 
@@ -109,6 +116,31 @@ class Results(unittest.TestCase):
         self.write(key)
         self.ns['MESH_PRIM'][key] = {1}
         self.assertIsNone(self.ns['result_head'](str(path)))
+
+    def test_generated_tables_invalidate_results_not_library_stamp(self):
+        profile = self.res / 'profile'; profile.mkdir()
+        game = mock.Mock(rows=[('shader_groups', ['test'])], table=lambda name: profile / name)
+        stamp = dmsh_chain.inputs(game)
+        key = '00000000000000aa'
+        for name in ('shader_map.tsv', 'shader_facts.tsv', 'shader_pairs.tsv', 'pso_pairs.tsv'):
+            with self.subTest(table=name):
+                generated = self.res / name
+                generated.write_text('first')
+                self.ns = vk_functions(self.res, game)
+                p = str(self.write(key))
+                self.assertNotEqual(self.ns['result_head'](p)['inputs'], stamp)
+                self.assertIsNotNone(vk_functions(self.res, game)['result_head'](p))
+                generated.write_text('second')
+                changed = vk_functions(self.res, game)
+                self.assertEqual(changed['INPUTS'], stamp)
+                self.assertEqual(changed['result_file'](p), (None, False))
+                # The same table in the profile takes precedence and needs no separate cache digest.
+                (profile / name).write_text('first')
+                committed = vk_functions(self.res, game)
+                self.assertEqual(committed['CACHE_INPUTS'], committed['INPUTS'])
+                self.assertIsNotNone(committed['result_head'](p))
+                (profile / name).unlink()
+                generated.unlink()
 
     def test_failure_without_modules(self):
         self.ns['STAGE_OF']['00000000000000ff'] = 'vs'

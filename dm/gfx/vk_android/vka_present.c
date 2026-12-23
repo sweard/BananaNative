@@ -1252,6 +1252,114 @@ int vka_present_response(struct vka_pair *pair, int mode, double period) {
     return pair->early_shown && !g_recreate && !vka_hung();
 }
 
+#ifdef NX_LINUX
+// The compiling-shaders screen (linux/host/prepare_screen.c): Android's launcher puts a view over the window while the boot hold runs (vka_pso.c); here the present thread,
+// which has nothing to show meanwhile, clears a swapchain image to black and copies the picture into its middle. Buffer, command buffer, fence and semaphore are its own
+// and go at the game's first frame after it (hold_free). Present thread only
+int nx_linux_hold_over(void); int nx_linux_hold_picture(void *dst, size_t cap, int *w, int *h, uint64_t *gen);   // linux/host/front_sdl.c
+static struct { VkCommandPool pool; VkCommandBuffer cb; VkFence fence; VkSemaphore acq; VkBuffer buf; VkDeviceMemory mem; uint8_t *map; VkDeviceSize cap; uint64_t gen; int up, bad, game, sent; } g_hold;   // game: a frame of the game was shown since the last picture; sent: its fence is in an accepted submission
+static void hold_buf_free(void) {
+    if (g_hold.buf) vk.vkDestroyBuffer(V.dev, g_hold.buf, NULL);
+    if (g_hold.mem) vk.vkFreeMemory(V.dev, g_hold.mem, NULL);   // unmapped with it
+    g_hold.buf = VK_NULL_HANDLE; g_hold.mem = VK_NULL_HANDLE; g_hold.map = NULL; g_hold.cap = 0;
+}
+static int hold_wait(void) {   // 1: its last copy is done (VK_SUCCESS), so the buffer and the command buffer can be used again. Bounded as in present_one
+    if (!g_hold.sent) return 1;   // a fence that was reset and not submitted is never signalled
+    while (!vka_hung()) {
+        VkResult w = vk.vkWaitForFences(V.dev, 1, &g_hold.fence, VK_TRUE, 100000000ull);
+        if (w == VK_SUCCESS) { g_hold.sent = 0; return 1; }
+        if (w == VK_TIMEOUT) continue;
+        // A wait error does not establish completion: nothing more is shown, and the objects stay until hold_free has seen the queue idle
+        if (w == VK_ERROR_DEVICE_LOST) vka_device_lost("waiting for the compiling-shaders screen's fence");
+        VRED("compiling-shaders screen: fence wait %d", w); g_hold.bad = 1; return 0;
+    }
+    return 0;
+}
+static void hold_free(void) {
+    if (!g_hold.up) return;
+    if (!vka_queue_idle()) { g_hold.up = 0; g_hold.bad = 1; return; }   // a hang: the GPU may still read them, so they stay
+    hold_buf_free();
+    if (g_hold.acq) vk.vkDestroySemaphore(V.dev, g_hold.acq, NULL);
+    if (g_hold.fence) vk.vkDestroyFence(V.dev, g_hold.fence, NULL);
+    if (g_hold.pool) vk.vkDestroyCommandPool(V.dev, g_hold.pool, NULL);   // and its command buffer
+    uint64_t gen = g_hold.gen; memset(&g_hold, 0, sizeof g_hold); g_hold.gen = gen; g_hold.bad = 1;   // one hold a run: nothing more is shown over the game
+}
+static int hold_make(VkDeviceSize size) {
+    VkResult r = VK_SUCCESS; g_hold.up = 1;
+    if (!g_hold.cb) {
+        VkCommandPoolCreateInfo pi = {VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, .queueFamilyIndex = V.qf};
+        VkFenceCreateInfo fi = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, .flags = VK_FENCE_CREATE_SIGNALED_BIT}; VkSemaphoreCreateInfo si = {VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+        r = vk.vkCreateCommandPool(V.dev, &pi, NULL, &g_hold.pool);
+        VkCommandBufferAllocateInfo ai = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, .commandPool = g_hold.pool, .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY, .commandBufferCount = 1};
+        if (!r) r = vk.vkCreateFence(V.dev, &fi, NULL, &g_hold.fence);
+        if (!r) r = vk.vkCreateSemaphore(V.dev, &si, NULL, &g_hold.acq);
+        if (!r) r = vk.vkAllocateCommandBuffers(V.dev, &ai, &g_hold.cb);
+    }
+    if (!r && size > g_hold.cap) {
+        hold_buf_free();
+        VkBufferCreateInfo bi = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = size, .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT, .sharingMode = VK_SHARING_MODE_EXCLUSIVE};
+        r = vk.vkCreateBuffer(V.dev, &bi, NULL, &g_hold.buf);
+        VkMemoryRequirements mr = {0}; if (!r) vk.vkGetBufferMemoryRequirements(V.dev, g_hold.buf, &mr);
+        VkMemoryAllocateInfo ma = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = mr.size,
+            .memoryTypeIndex = vka_mem_type(mr.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, 0)};
+        if (!r && ma.memoryTypeIndex == UINT32_MAX) r = VK_ERROR_OUT_OF_DEVICE_MEMORY;
+        if (!r) r = vk.vkAllocateMemory(V.dev, &ma, NULL, &g_hold.mem);
+        if (!r) r = vk.vkBindBufferMemory(V.dev, g_hold.buf, g_hold.mem, 0);
+        if (!r) r = vk.vkMapMemory(V.dev, g_hold.mem, 0, VK_WHOLE_SIZE, 0, (void **)&g_hold.map);
+        if (!r) g_hold.cap = size;
+    }
+    if (r == VK_ERROR_DEVICE_LOST) vka_device_lost("making the compiling-shaders screen");
+    if (r) { VRED("compiling-shaders screen: %d; the window stays black until the game draws", r); hold_free(); return 0; }
+    return 1;
+}
+static void hold_show(void) {
+    int w, h; uint64_t gen = g_hold.gen;
+    if (g_hold.bad || !g_surf || vka_hung() || (g_hold.game && nx_linux_hold_over())) return;   // (never over the game once the hold is over)
+    nx_linux_hold_picture(NULL, 0, &w, &h, &gen); if (!w) return;   // nothing new
+    if (!g_swap || g_recreate) { if (g_swap && !swap_destroy(0)) return; if (!swap_create()) return; }
+    if (rot_rotates(g_pre)) { g_hold.bad = 1; VLOG("compiling-shaders screen: not shown on a pre-rotated swapchain"); return; }
+    if (!hold_wait() || !hold_make((VkDeviceSize)w * h * 4)) return;
+    if (!nx_linux_hold_picture(g_hold.map, g_hold.cap, &w, &h, &gen)) return;   // (drawn larger since: the next turn)
+    if (w > (int)g_ext.width || h > (int)g_ext.height) return;
+    if (g_swap_fmt == VK_FORMAT_B8G8R8A8_UNORM || g_swap_fmt == VK_FORMAT_B8G8R8A8_SRGB) for (size_t i = 0; i < (size_t)w * h * 4; i += 4) { uint8_t t = g_hold.map[i]; g_hold.map[i] = g_hold.map[i + 2]; g_hold.map[i + 2] = t; }
+    uint32_t idx; VkResult r = vk.vkAcquireNextImageKHR(V.dev, g_swap, 1000000000ull, g_hold.acq, VK_NULL_HANDLE, &idx);
+    if (r == VK_ERROR_OUT_OF_DATE_KHR) { g_recreate = 1; return; }
+    if (r == VK_ERROR_DEVICE_LOST) vka_device_lost("the compiling-shaders screen's vkAcquireNextImageKHR");
+    if (r && r != VK_SUBOPTIMAL_KHR) return;   // (a hidden window gives no image: the next turn)
+    if (r == VK_SUBOPTIMAL_KHR) suboptimal();
+    g_hold.gen = gen; g_hold.game = 0;
+    // From here the image is acquired: a step that fails skips the rest, submission included
+    r = vk.vkResetFences(V.dev, 1, &g_hold.fence); if (!r) r = vk.vkResetCommandBuffer(g_hold.cb, 0);
+    VkCommandBufferBeginInfo bi = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
+    if (!r) r = vk.vkBeginCommandBuffer(g_hold.cb, &bi);
+    if (!r) {
+        VkClearColorValue black = {{0, 0, 0, 1}}; VkImageSubresourceRange all = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        vka_img_barrier(g_hold.cb, g_simg[idx], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+        vk.vkCmdClearColorImage(g_hold.cb, g_simg[idx], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &all);
+        vka_img_barrier(g_hold.cb, g_simg[idx], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);   // the clear before the copy
+        VkBufferImageCopy rg = {0, (uint32_t)w, (uint32_t)h, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {((int)g_ext.width - w) / 2, ((int)g_ext.height - h) / 2, 0}, {(uint32_t)w, (uint32_t)h, 1}};
+        vk.vkCmdCopyBufferToImage(g_hold.cb, g_hold.buf, g_simg[idx], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &rg);
+        vka_img_barrier(g_hold.cb, g_simg[idx], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+        r = vk.vkEndCommandBuffer(g_hold.cb);
+    }
+    VkPipelineStageFlags st = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+    VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO, .waitSemaphoreCount = 1, .pWaitSemaphores = &g_hold.acq, .pWaitDstStageMask = &st, .commandBufferCount = 1, .pCommandBuffers = &g_hold.cb,
+        .signalSemaphoreCount = 1, .pSignalSemaphores = &g_sdone[idx]};
+    VkPresentInfoKHR pi = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, .waitSemaphoreCount = 1, .pWaitSemaphores = &g_sdone[idx], .swapchainCount = 1, .pSwapchains = &g_swap, .pImageIndices = &idx};
+    VkResult pr = r;
+    if (!r) {
+        pthread_mutex_lock(&V.qmu);
+        r = vk.vkQueueSubmit(V.q, 1, &si, g_hold.fence); g_hold.sent = !r; pr = r ? r : vk.vkQueuePresentKHR(V.q, &pi);
+        pthread_mutex_unlock(&V.qmu);
+    }
+    if (r == VK_ERROR_DEVICE_LOST || pr == VK_ERROR_DEVICE_LOST) vka_device_lost("the compiling-shaders screen");
+    // The acquired image never reached present: nothing more is shown, and the game's first frame makes a new swapchain, as in present_one
+    if (r) { VRED("compiling-shaders screen: recording or submission %d", r); g_hold.bad = 1; g_recreate = 1; }
+    else if (pr == VK_ERROR_OUT_OF_DATE_KHR) g_recreate = 1;
+    else if (pr == VK_SUBOPTIMAL_KHR) suboptimal();
+}
+#endif
+
 void vka_perf_thread(int nice); void vka_perf_frame(double period_s);   // vka_perf.c
 int mtl_present_trace(void) { return VKA_ENV("DM_VK_FG_TRACE", 0) != 0; }
 static void *present_main(void *arg) {
@@ -1259,7 +1367,15 @@ static void *present_main(void *arg) {
     pthread_mutex_lock(&g_pmu);
     for (;;) {
         uint64_t wait_start = now_ns();
+#ifdef NX_LINUX
+        while (g_pq_read == g_pq_fill && g_win_ack == g_win_gen) {   // idle: the compiling-shaders screen, when there is one to show
+            struct timespec dl; clock_gettime(CLOCK_REALTIME, &dl); dl.tv_nsec += 100000000; if (dl.tv_nsec >= 1000000000) { dl.tv_sec++; dl.tv_nsec -= 1000000000; }
+            if (g_hold.bad) pthread_cond_wait(&g_pcv, &g_pmu);
+            else if (pthread_cond_timedwait(&g_pcv, &g_pmu, &dl)) { pthread_mutex_unlock(&g_pmu); hold_show(); pthread_mutex_lock(&g_pmu); }
+        }
+#else
         while (g_pq_read == g_pq_fill && g_win_ack == g_win_gen) pthread_cond_wait(&g_pcv, &g_pmu);
+#endif
         if (g_win_ack != g_win_gen) { window_take(); continue; }
         double game_wait = (now_ns() - wait_start + g_fg_gpu_ns) / 1e9;
         double acquire_wait = g_fg_acquire_ns / 1e9;
@@ -1296,6 +1412,9 @@ static void *present_main(void *arg) {
         it.first = !ng;
         it.hold = ng ? hold : game_period;
         int shown = early ? it.early_shown : present_one(&it, 0);
+#ifdef NX_LINUX
+        if (shown) { g_hold.game = 1; if (g_hold.up && nx_linux_hold_over()) hold_free(); }
+#endif
         if (it.own) vka_tex_drop(it.src);   // (present_one keeps its own reference while its copy runs)
         if (shown) dm_guest_frame_tick();
         if (!shown || !V.display_timing) pres_note(it.ticket, shown ? now_ns() / 1e9 : -1);

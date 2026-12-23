@@ -2,8 +2,8 @@
 // parameter-set selection, output queue and end-of-stream drain without requiring a hardware codec.
 // Include the real decoder, without registering unrelated SDK hooks in this test.
 #include "../hle.h"
-#undef HLE_FORCE
-#define HLE_FORCE(mangled, why, ret, cname, ...) static ret cname(__VA_ARGS__)
+#undef HLE_FORCE_BIG
+#define HLE_FORCE_BIG(mangled, why, ret, cname, ...) static ret cname(__VA_ARGS__)
 #include "../hle_movie.c"
 #include <VideoToolbox/VideoToolbox.h>
 static OSStatus synthetic_decode(VTDecompressionSessionRef, CMSampleBufferRef, VTDecodeFrameFlags, void *, VTDecodeInfoFlags *);

@@ -55,9 +55,9 @@ final class Edition {
     static boolean isProgram1(Game g) { return g.titleId.equals(program1(new File(g.gameDir))); }
 
     /** The program whose metadata belongs on the card. Reads the dump off the main thread. */
-    static int metadataProgram(Game g, boolean switched) {
+    static String metadataTitle(Game g, boolean switched) {
         String p1 = program1(new File(g.gameDir));
-        return p1 != null && (p1.equals(g.titleId) || switched && Profile.of(p1) != null) ? 1 : 0;
+        return p1 != null && (p1.equals(g.titleId) || switched && Profile.of(p1) != null) ? p1 : null;
     }
 
     static File controlDir(File game, int program) {

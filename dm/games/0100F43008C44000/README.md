@@ -96,7 +96,13 @@ Each item was found from a red line or a pass dump on the way through the langua
 
 - **Current:** this game's packs go through its own Oodle decoder in the Mac host, so an update that also changes another host source still splits again. The host itself is rebuilt for each chain, about 16 s of that stage in a full build.
 
+## Fast Prepare
+
+The v393216 full scan on the AYN Thor matched the profile and found [one shader source file](shader_files.tsv).
+
 ## Found on this game
+
+- [Prepare fails on a virtual NX archive entry](../../../docs/reference/packing.md#prepare-fails-on-a-virtual-nx-archive-entry) (resolved).
 
 General host changes first needed here; each applies to every game:
 

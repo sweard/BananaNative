@@ -61,6 +61,12 @@
     <string name="common_muted">Вимкнено</string>
     <string name="common_not_in_this_app_version">Немає в цій версії додатка</string>
     <string name="common_on_screen_controls">Екранне керування</string>
+    <string name="game_touch_input">Сенсорне введення</string>
+    <string name="game_mouse_position">Положення миші</string>
+    <string name="game_mouse_drag">Дія перетягування</string>
+    <string name="game_mouse_window">Час перетягування</string>
+    <string name="game_mouse_window_ms">Час перетягування %1$d мс</string>
+    <string name="game_n_ms">%1$d мс</string>
     <string name="common_open_settings">Відкрити налаштування</string>
     <string name="common_open_the_in_game_panel">Відкриття внутрішньоігрової панелі геймпадом</string>
     <string name="common_play">Грати</string>
@@ -754,6 +760,19 @@
         <item>Увімкнено</item>
         <item>Вимкнено</item>
     </string-array>
+    <string-array name="arr_touch_input">
+        <item>Віртуальний геймпад</item>
+        <item>Миша</item>
+        <item>Вимкнено</item>
+    </string-array>
+    <string-array name="arr_mouse_position">
+        <item>Переходити до дотику</item>
+        <item>Зберігати останнє положення</item>
+    </string-array>
+    <string-array name="arr_mouse_drag">
+        <item>Двічі торкнутися й перетягнути</item>
+        <item>Торкнутися й утримувати</item>
+    </string-array>
     <string-array name="arr_pad_open">
         <item>Home або утримання − і + (пів секунди)</item>
         <item>Лише кнопка Home</item>
@@ -821,6 +840,15 @@
         <item quantity="other">%1$d рядків: %2$s</item>
     </plurals>
     <string name="game_experimental">Експериментально</string>
+    <string name="experimental_warning">Гра може аварійно завершитися, відображати графіку з помилками або завадити подальшому проходженню. Перед грою створіть резервну копію збережень.</string>
+    <string name="experimental_remember">Більше не попереджати про цю гру</string>
+    <string name="experimental_show">Показувати експериментальні ігри</string>
+    <string name="experimental_hidden">Експериментальні ігри приховано. Їх можна показати в налаштуваннях.</string>
+    <string name="compat_report">Повідомити про сумісність</string>
+    <string name="compat_invite">Розкажіть у репозиторії, як працює гра, навіть якщо все добре. У разі проблем додайте журнал гри.</string>
+    <string name="compat_copy_open">Копіювати й відкрити</string>
+    <string name="compat_instructions">Вставте звіт у нове звернення. Перед публікацією перевірте звіт і журнал. Журнал надсилається окремо.</string>
+    <string name="compat_template">Гра · %1$s · %2$s\nBanana Native · %3$s\nПристрій · %4$s · Android %5$s\nОстання перевірка GPU · %6$s\n\nЧи запускається гра? Як далеко ви дійшли? Що працювало, а що ні?</string>
     <string name="game_never_drops_to_30_less">Ніколи не скидає до 30; менш рівномірно нижче 60</string>
     <string name="game_drops_to_30_when_60">Скидає до 30, коли не вдається втримати 60</string>
     <string name="game_keep_gpu_clock_up">Тримати частоту GPU високою</string>
@@ -1601,4 +1629,6 @@
     <string name="vela_fg">Vela NPU 2× (%1$s)</string>
     <string name="vela_fg_experimental">Vela NPU 2× (%1$s, експериментально)</string>
     <string name="vela_sr">FSR 4 (NPU)</string>
+    <string name="game_console_mode">Режим консолі</string>
+    <string name="game_console_mode_note">Зміна діятиме з наступного запуску. Автоматичний режим залежить від профілю гри та роздільності. Ручний вибір зберігає роздільність.</string>
 </resources>

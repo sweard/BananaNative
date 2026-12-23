@@ -130,7 +130,7 @@ def production_functions(source):
     end = source.index('static _Thread_local int t_view_sid;')
     memo = next(line for line in source.splitlines() if line.endswith('} vmemo;'))
     feedback = next(line for line in source.splitlines() if line.startswith('static int in_fb('))
-    checks = source[source.index('static inline vmemo *vm_slot('):source.index('VkImageView vka_tex_id_view_rec(')]
+    checks = source[source.index('static inline vmemo *vm_slot('):source.index('static VkImageView view_rec(')]
     return '\n'.join((lod, source[start:end], memo, feedback, 'static vmemo g_vm[2048];', checks))
 
 

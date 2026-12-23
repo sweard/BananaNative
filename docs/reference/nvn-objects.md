@@ -52,11 +52,25 @@ A game may tell NVN objects apart by their bytes, without an NVN call. A host re
 - **Fix:** the host never reports a ZCull storage size of 0 (`hle_nvn.c` `zcull_size`).
 - **Found on:** [Cuphead](../../dm/games/0100A5C00D162000/README.md). Found by tracking the allocator from observation gates (`OBS` in its `patches.py`) on its free-list push and after its map insert, checking at every event that each block allocated so far was still in the game's map.
 
+### NVN2 direct ray dispatch on Vulkan
+
+- **Symptom:** `nvnCommandBufferDispatchRays` is unimplemented. A program that puts every linked ray generation entry into one kernel can exhaust memory in the mobile driver compiler.
+- **Cause:** the Vulkan replay had only the guest descriptor size reports. It lacked the NVN2 program table, device geometry, instance address translation and ray resource bindings. The RTCore link fingerprint groups compatible modules, including modules the active program never calls.
+- **Fix:** [prepare direct triangle variants](../../android/SHADERS.md#experimental-vulkan-ray-queries) and require a one-to-one match of all modules by runtime key, length and metadata digest. Keep only the catalog in memory and read each kernel on first use. Release its SPIR-V after pipeline creation. Reserve scratch before replacing a live acceleration structure so a failed allocation leaves the previous build intact. Snapshot build arrays at submission. Vulkan builds BLAS and TLAS in queue order, relocates instance references on the GPU and retains the instance shader table offsets. A compute shader reads the descriptor banks and traces rays against the bound TLAS. The host also runs completion callbacks when a submission fails or the GPU hangs. Check a marker written by the GPU after dispatch before reading the fault record, and ignore callbacks draining a hung queue.
+- **Found on:** [Jamboree TV](../../dm/games/0400965017338001/README.md#experimental-ray-tracing).
+
+### Missing vertex writes before an acceleration structure build
+
+- **Symptom:** The GPU hangs building a bottom-level acceleration structure while ordinary shaders are still compiling. Disabling the ray dispatch alone does not prevent it.
+- **Cause:** A skipped rasterizer-discard draw can leave the position buffer uninitialized. The subsequent build consumes those positions even when no rays are traced. On Qualcomm, a top-level build referencing empty structures or null addresses could still hang during a partial shader reload. The internal driver failure is unknown.
+- **Fix:** For skipped direct vertex draws, track candidate addresses from vertex uniforms alongside the vertex count. Without the shader this match is a heuristic. Submit zero primitives for matching geometry until a matching draw runs. Keep geometry slots and allocation sizes intact. Carry availability through copies. Build a zero-instance scene when all bottom-level structures are unavailable. For a partially available scene, keep the instance indices and shader offsets, use a built structure for each missing reference and set its visibility mask to zero so no ray can hit it.
+- **Found on:** [Jamboree TV](../../dm/games/0400965017338001/README.md#experimental-ray-tracing).
+
 ### Acceleration structure sizes left unwritten (NVN2 ray tracing)
 
 - **Symptom:** `[RED] NVN unimplemented function called: nvnDeviceCalculateAccelerationStructureMemoryRequirements`, then a memory pool of several GiB made at boot (`MapPhysicalMemory <addr>+0x100001000`, `[mem] alias region mapped` up by 4 GB at once). Later `MapPhysicalMemory … refused: … the application pool is full` and `game called nn::diag abort: Result 0` at an allocator's null check, as the game loads its first textures. On the Android replay the game's one buffer over all of that pool placed it whole as driver memory first ([Large pools placed whole for one buffer in them](memory.md#large-pools-placed-whole-for-one-buffer-in-them-android)), and on a 12 GB phone that stopped the whole phone before the abort could come.
 - **Cause:** the call writes three 64-bit sizes (the structure's memory, its build scratch and its update scratch) to pointers the caller passes. As an unimplemented stub it wrote nothing, and Nintendo Switch 2 Welcome Tour's `nn::gfx` wrapper (`main+0x6130cc` in v262144) does not clear its result struct first: the game sized its ray tracing heap from what the stack held, on the phone 4 GiB + 4 KiB (`0x100001000`, a size of `0xffffffff` rounded up to a page, plus one). With the rest of its memory it no longer fitted in the 9 GB application pool. On the Mac the stack held other values, and upstream's `mem_map_limit` is off there.
-- **Fix:** size the descriptor storage for a 64-byte header and 64 bytes per geometry, rounded up to 256 bytes. Expand build commands at submission so buffer updates write the descriptors and compacted sizes in queue order. This handles storage accounting only. Vulkan still needs a traversal structure and ray dispatch.
+- **Fix:** size the descriptor storage for a 64-byte header and 64 bytes per geometry, rounded up to 256 bytes. Expand build commands at submission so buffer updates write the descriptors and compacted sizes in queue order. The [Vulkan ray-query path](#nvn2-direct-ray-dispatch-on-vulkan) keeps the device structures separately.
 - **Found on:** [Jamboree TV](../../dm/games/0400965017338001/README.md#found-on-this-game) reads the compacted size at `main+0xac6ec`. An unwritten zero caused the next allocation to fail at `main+0x7c35e0`.
 - **Found on:** [Nintendo Switch 2 Welcome Tour](../../dm/games/040057C02159A000/README.md) v262144 on the AYN Thor: two whole-phone freezes, then the abort once the pool was no longer placed whole.
 
@@ -204,6 +218,14 @@ A game may tell NVN objects apart by their bytes, without an NVN call. A host re
 - **Cause:** the memory-pool tracking table had a fixed 4,096 slots; a pool past the end would have its textures re-uploaded at every use.
 - **Fix:** it grows in blocks of 1,024 (`nvn_dirty.c`, up to 262,144).
 - **Found on:** [The Legend of Zelda: Breath of the Wild](../../dm/games/01007EF00011E000/README.md): the phone reached 4,006 pools (found while fixing GitHub issue #9: [Deferred-release drain without an autorelease pool](memory.md#deferred-release-drain-without-an-autorelease-pool)).
+
+### A texture finalized while recording a descriptor (Vulkan replay)
+
+- **Symptom:** A rendered scene loses its lighting for one frame while the HUD stays intact. A sampled texture can log `has no view of shape` and `image not made`, or be recreated empty without a warning.
+- **Cause:** The recording thread looked up an image, unlocked the serial map and then looked it up again to take a temporary reference. A concurrent texture Finalize could remove the serial in between. If Finalize ran during the hold, the temporary reference kept the image alive but prevented the texture reference from passing to the parking list. Releasing the view then discarded the only copy of the GPU writes. A burst of Finalize calls during a resolution change could also exhaust the 32 reuse entries before a later draw in the same frame sampled that storage. In either case the next draw could recreate the target empty.
+- **Fix:** In `vka_tex.c`, take the view reference and stamp its fence while resolving the image under `g_tmu`. When the last texture is finalized, transfer its reference to the existing parking list even if a view still holds the image. Each holder keeps its own reference. Once the default cross-frame budget fills, use spare slots in the bounded list only for GPU-written images touched this frame. Those additional references expire on the next frame’s first prune. Explicit parking settings and pool teardown still apply.
+- **Check:** `test_vk_texture_lifetime.py` exercises reuse, multiple holders, expiry, an alias, disabled parking and same-frame reuse after the cross-frame budget fills.
+- **Found on:** [Breath of the Wild](../../dm/games/01007EF00011E000/README.md#found-on-this-game).
 
 ### Finalizing a copy of a texture object (Vulkan replay)
 
@@ -408,6 +430,13 @@ Games read this count as a position in their own command memory and size their h
 - **Open:** a producer the game submits after the frame's present is released at the present, so such a wait keeps the old order (the stats line counts `present`). `nvnQueueFenceSync` still takes the last fence reserved on any queue, so a CPU wait on it can release a park of another queue (counted as `CPU wait`), and a queue's `nvnQueueWaitSync` on it can wait for another queue's parked work it does not depend on (released by the park time at worst). Not yet checked on the phone.
 - **Check:** `t_android_qsched` (dm/host/tests) runs the scheduler with a stand-in replay: the consumer submitted before its producer, the predicates and their wrap, queued `WRITE` and `ADD` values, a store through memory, a queue's backlog behind its park, a continuation inside a called list, a never-fenced and a parked-fence sync wait, a queue-level wait, the timeline signals and the effects' order, and each safety valve.
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md#found-on-this-game) (upstream's trace on an M4 Pro; the Android port is pending its phone check). A general queue contract: no game key or shader-key check. The wait on a sync not yet fenced: DRAGON BALL Sparking! ZERO, upstream.
+
+### GPU waits expired during startup pipeline preparation (Android)
+
+- **Symptom:** Three `[RED] vk: a GPU wait parked queue` lines say the producer did not come, just before `prepare: the game goes on`. The worker passes unsatisfied waits on the first frame.
+- **Cause:** Pipeline preparation freezes guest time and can block the CPU thread that writes an event. The replay worker measured elapsed wall time, so a valid wait could exhaust its 200 ms budget while the producer was held. Later queues depended on the first one.
+- **Fix:** Measure parked waits and the worker's stalled CPU wait interval in active time. Subtract the overlap with the single preparation hold in `vka_pso.c`. The worker keeps checking event words, and prewarm deadlines and GPU hang detection still use wall time. The scheduler test covers parks before and during preparation, signals after it and the unchanged timeout for a missing producer.
+- **Found on:** [Super Mario Bros. Wonder – Nintendo Switch 2 Edition](../../dm/games/040015100B514001/README.md#startup-queue-waits).
 
 ### A gate opened by its time while the host held the game's thread (Android)
 
@@ -983,3 +1012,10 @@ Games read this count as a position in their own command memory and size their h
 - **Cause:** Adding signed indices can overflow. Guest command memory can also change after recording, before compact expansion or replay.
 - **Fix:** Check the first slot and remaining capacity without signed addition. Skip empty ranges, check compact payload length before expansion, and validate ranges again in the shared Vulkan and Metal replay helpers.
 - **Found on:** [Peanuts Native #3485](https://github.com/igawa6/peanuts-native/commit/fae237efa3cb97aee4daa86ea53d29e32aad9878) and the synthetic command tests in `t_nvn.c`.
+
+### CPU flush registrations outlive reinitialized textures
+
+- **Symptom:** Repeated initialization grows the registration list, and finalizing a copy can prevent upload of a live texture.
+- **Cause:** The flush registry followed Finalize calls while Vulkan tracks the lifetime of the original serial.
+- **Fix:** Share one release path, check the ownership result and remove the serial after dropping the backend lock. Keep the range index and linear fallback consistent.
+- **Found on:** Dragon Ball Sparking! ZERO upstream. Tested with copied objects and repeated initialization.

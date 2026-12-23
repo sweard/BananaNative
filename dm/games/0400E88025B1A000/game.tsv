@@ -23,8 +23,8 @@ shader_versions	v131072
 # Android: the game's DLSS (NVN2) runs on vka's stand-in, Snapdragon GSR2 3-pass (vka_dlss.c); the launcher's Upscaler row offers its modes, with Motion clarity
 # (DM_VK_GSR2_CLARITY) and Temporal sharpness (DM_VK_DLSS_SHARP) sliders, in Game settings and the in-game panel
 dlss_standin	1
-# The game clamps its render size to QueryDisplayBufferMaxResolution. Preserve the previous
-# automatic tier until a player selects a global or game-specific resolution.
+# The game clamps its render size to QueryDisplayBufferMaxResolution. Original keeps the automatic tier (DM_DISPLAY_RES=auto: the one that covers the phone's
+# screen, 1080p on a 1080p phone) until a player selects a global or game-specific resolution.
 display_tiers	on
 android_window	original
 # The 3D scene (Game settings › 3D scene): the engine's own settings render.resolution_scale_console (0.5 on this console) and _handheld (0.833) as game arguments, which the
@@ -54,3 +54,4 @@ sys_resource	0x1000000
 # every shader is a member of /data.zip
 shader_groups	/data.zip=shader
 shader_note	Star Fox shaders
+ndsr_input	ddc729bcdb4c8df9	rgba_linear

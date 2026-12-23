@@ -1,0 +1,5 @@
+# What this game needs of an Android phone, for the launcher's readiness check (android/README.md "Readiness check"; the format in dm/games/README.md "Readiness rows").
+# Android: the game renders with Vulkan itself (SDL3's GPU layer); the guest Vulkan pass-through (docs/reference/rendering.md, "Guest Vulkan passed through to the device's driver") runs it on the phone's driver.
+# Bring-up: played on one phone (AYN Thor, Adreno 740, 11 GB): title, map, battle and house at 60 fps on Qualcomm's driver; on Turnip (Mesa 26.3.0-devel) 60 fps but
+# about 54 fps in the house in a thunderstorm with 14 cats (dm/games/04009B802881A000/README.md "Android"). Other phones and less memory not tried
+status	bring-up

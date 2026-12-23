@@ -468,6 +468,41 @@
 - **Check:** `dm/tools/tests/test_android_shader_delta.py` (`KeyList`: reuse, newest library first, a damaged entry passed over, another selection, the check, `phone_keys`); a 26-shader DKB key list on the Mac: kept 26 of 26 from a relabelled older library, byte-identical library; with one key dropped and one added, 23 kept, 1 translated and not checked.
 - **Found on:** [Pokémon Pokopia](../../dm/games/0400A3A01EE4C000/README.md#found-on-this-game); applies to every profile with a selected set.
 
+### A targeted Trinity split still reads every pack
+
+- **Symptom:** The log selects one RomFS archive, yet the decoder receives as many requests as during a full scan.
+- **Cause:** A combined shader map can name packs removed in an update and prefix newer sources with a version. The Trinity planner required every unprefixed pack to exist before filtering.
+- **Fix:** For a uniquely identified registered version, use its resolved sources and select available packs by name and resource type. Preserve the full scan’s job boundaries because each job retains only the first source for a key before the merge checks registered sources. Keep the table comparison and full-scan fallback.
+- **Found on:** [Pokémon Violet](../../dm/games/01008F6008C5E000/README.md#fast-prepare).
+
+### Fast Prepare repeats a scan that already found every shader
+
+- **Symptom:** A targeted split finds every key of a registered build, then scans the entire dump again.
+- **Cause:** A historical library profile can predate additional shaders or pairs found by the current scanner. Even a complete scan of the same build cannot reproduce those historical tables.
+- **Fix:** For a verified build, [record the full split](../../dm/games/README.md#game-profiles) alongside the file list. After a profile mismatch, accept only an exact match of the four output tables against that independent scan, with the same profile tables and main build. This changes neither shader selection nor library validation.
+- **Found on:** [The Duskbloods Network Test](../../dm/games/0400D1D02399A000/README.md#fast-prepare).
+
+### An inline shader probe aborts the game decoder
+
+- **Symptom:** A cooked material reaches the game's decoder during an inline shader search, then subsequent requests report that the decoder failed.
+- **Cause:** A material field can look like a framed Oodle block. Checking only its outer length and first two bytes lets an inconsistent compressed size through.
+- **Fix:** For Kraken, Mermaid and Leviathan candidates without checksums, validate the first quantum header against the framed length. Reject invalid fill markers. A single quantum must occupy the entire frame. The [ooz reader](https://github.com/powzix/ooz/blob/master/kraken.cpp) describes this layout. Records identified by Unreal shader tables follow their existing decoder path.
+- **Found on:** [Yoshi and the Mysterious Book](../../dm/games/0400245021D2C000/README.md#found-on-this-game).
+
+### Unreal packages report that Shaders is not iterable
+
+- **Symptom:** With a game decoder connected, the inline shader reader reports `TypeError: 'Shaders' object is not iterable` for cooked packages.
+- **Cause:** The Oodle probe rebuilt a list of known locations by iterating the entire job's output. The streaming collector accepts new entries but retains only deduplicated records and a separate list of locations.
+- **Fix:** Use the current package's emitted offsets for both shader tables and loose records. Identical offsets in different packages are independent.
+- **Found on:** [Yoshi and the Mysterious Book](../../dm/games/0400245021D2C000/README.md#found-on-this-game).
+
+### Prepare fails on a virtual NX archive entry
+
+- **Symptom:** Opening a game archive in an NX snapshot during the shader split raises `TypeError: unsupported operand type(s) for -: 'tuple' and 'int'` in `Nx.record`.
+- **Cause:** The single-frame zstd check accepted every subclass of the NUP reader. NX virtual files have tuple identifiers and physical NX records store a block size where NUP stores its codec.
+- **Fix:** Check the single-frame codec only for the NUP format. Read NX ranges through the seekable NX stream.
+- **Found on:** [Princess Peach: Showtime!](../../dm/games/01007A3009184000/README.md) and [Pokémon Legends: Z-A](../../dm/games/0100F43008C44000/README.md).
+
 ### Fast Prepare falls back on a single update of a union profile
 
 - **Symptom:** A registered update takes a full scan even though its shader sources are present.
@@ -800,3 +835,10 @@ The APK build also runs `nxPackToolsCheck` on the generated `tools.zip` before s
 - **Cause:** Both apps find the same job beside the dump. A matching version does not establish access to the recorded pack.
 - **Fix:** Compare the normalized pack path and running application ID case-insensitively on Android shared storage before accepting a saved job or its Try anyway flag. A queued path whose job changed owners can start fresh. Shared pack paths outside Android/data remain eligible.
 - **Found on:** Ori and the Blind Forest in the [Peanuts Native report](https://github.com/igawa6/peanuts-native/commit/dfa15b40).
+
+### Duplicate program trees in an NX archive
+
+- **Symptom:** An Edition fails to initialize its heap when launched from NX with a folder-prepared pack.
+- **Cause:** The launcher dropped a folder-style program mount. The Edition also found base resources in its own tree and skipped the original and upgrade mounts. Its NVN2 heap definition was then missing.
+- **Fix:** Resolve the pack row against the matching archive program. For profiles with a single private file, compare both trees in the same archive generation. Narrow the mounted view only when the directory layouts match and every other file shares its block references. Leave the archive unchanged.
+- **Found on:** [Super Mario Bros. Wonder Edition](../../dm/games/040015100B514001/README.md#found-on-this-game)

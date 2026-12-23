@@ -72,6 +72,7 @@ Keyboard in a window: J K U I are A B X Y, WASD the left stick, Shift + arrows t
 
 ## Found on this game
 
+- [Android builds omit the FSR depth conversion shader](../../../docs/reference/rendering.md#android-builds-omit-the-fsr-depth-conversion-shader) (resolved, 2026-12-21). On AYN Thor with Turnip 27.0 R3, the opening used reversed depth and upscaled 960×540 to 1920×1080 without a flip. A separate diagnostic run with `DM_VK_FSR3_DEPTH=forward` executed the conversion and the FSR passes. This tests the pipeline, not the image quality of a game with forward depth.
 - [Unused FSR 4 GPU pipelines at HTP startup](../../../docs/reference/rendering.md#unused-fsr-4-gpu-pipelines-at-htp-startup-android) during [Vela testing](#vela-0321-on-turnip-gen8-v41).
 
 - [Android code cache after a Monolith frame rate update](../../../docs/reference/packing.md#unrelated-games-rewrite-their-code-after-a-monolith-frame-rate-update) (resolved). Both detectors returned no interval for the 1.1.1 main in its original, 4:3 and 21:9 forms. The packer and launcher accepted the existing keys for all three modules and both variants.

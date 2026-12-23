@@ -32,6 +32,12 @@ static void test_records(void) {
     pwrec m = {.kind = VKA_PW_MESH, .klen = kl, .key = {0x44, 0x55, 0x66}};   // mesh, fragment, task
     pwrec mt = {.kind = VKA_PW_MESH, .klen = kl, .key = {0x44, 0x55}};          // no task shader
     CHECK(vka_pw_rec_ok(&g, (const uint8_t *)&k), "vertex record");
+    uint64_t late = vka_pw_hash(&g, &k);
+    k.early_bounds = 1;
+    CHECK(vka_pw_rec_ok(&g, (const uint8_t *)&k) && late != vka_pw_hash(&g, &k), "early bounds has a distinct key");
+    k.early_bounds = 2;
+    CHECK(!vka_pw_rec_ok(&g, (const uint8_t *)&k), "invalid early bounds flag");
+    k.early_bounds = 0;
     CHECK(vka_pw_rec_ok(&c, (const uint8_t *)&k), "compute record");
     CHECK(vka_pw_rec_ok(&m, (const uint8_t *)&k) && vka_pw_rec_ok(&mt, (const uint8_t *)&k), "mesh records");
     pwrec bad = m; bad.key[1] = 0; CHECK(!vka_pw_rec_ok(&bad, (const uint8_t *)&k), "a mesh record needs its fragment shader");
@@ -127,8 +133,27 @@ static void test_tessellation_modes(void) {
     CHECK(vka_tess_mode_valid(mode) && !vka_tess_mode_valid(VKA_TESS_NV2 | 3), "valid and invalid prewarm tessellation modes");
 }
 
+// The checksum of a list this host wrote: damage of any kind is told; a list without one (an older host's, a seed) is read as before
+static void test_sum(void) {
+    static uint8_t buf[1 << 12], b[1 << 12]; vka_gkey k = key_tri(); uint32_t kl = (uint32_t)offsetof(vka_gkey, va); size_t o; uint32_t n;
+    pwrec r[2] = {{.kind = VKA_PW_GFX, .klen = kl, .key = {1, 2}}, {.kind = VKA_PW_CS, .key = {3}}}; vka_gkey ks[2] = {k, k};
+    size_t len = build(buf, r, ks, 2); pwhdr2 h;
+    CHECK(vka_pw_header(buf, len, &o, &n) == VKA_PW_OK, "no checksum: read as before");
+    memcpy(&h, buf, sizeof h); h.sum = vka_pw_sum(buf, len); memcpy(buf, &h, sizeof h);
+    CHECK(h.sum && h.sum == vka_pw_sum(buf, len) && vka_pw_header(buf, len, &o, &n) == VKA_PW_OK && n == 2, "checksum of the list as written");
+    for (size_t c = 0; c < len; c++) CHECK(vka_pw_header(buf, c, &o, &n) != VKA_PW_OK, "cut at %zu", c);
+    for (size_t c = sizeof h; c < len; c += 64) {   // the end never reached the storage and reads as zeros
+        memcpy(b, buf, len); memset(b + c, 0, len - c);
+        CHECK(!memcmp(b, buf, len) || vka_pw_header(b, len, &o, &n) == VKA_PW_DAMAGED, "zeros from %zu", c);
+    }
+    for (size_t i = 0; i < len * 8; i++) {
+        memcpy(b, buf, len); b[i / 8] ^= (uint8_t)(1u << (i % 8));
+        CHECK(vka_pw_header(b, len, &o, &n) != VKA_PW_OK, "bit %zu", i);
+    }
+}
+
 int main(void) {
-    test_records(); test_file(); test_seeds(); test_tessellation_modes();
+    test_records(); test_file(); test_sum(); test_seeds(); test_tessellation_modes();
     if (g_fail) { printf("t_android_pwlist: %d failures\n", g_fail); return 1; }
     printf("t_android_pwlist: ok\n");
     return 0;

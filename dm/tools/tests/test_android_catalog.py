@@ -74,6 +74,16 @@ int main(void) {
             subprocess.run(['cc', '-std=c11', '-Werror', '-I', HOST, '-I', ROOT / 'dm/host', '-I', d, test, '-o', root / 'check'], check=True)
             subprocess.run([root / 'check'], check=True)
 
+    def test_key_one_profile_sets(self):   # a profile macro only some profiles write takes the host's default in the others' rows (catalog.py defaults)
+        with tempfile.TemporaryDirectory() as d:
+            subprocess.run([sys.executable, HOST / 'catalog.py', '040074F013262001,0400486024DEC000', d], check=True)   # xfb_gs on / no row
+            head = (Path(d) / 'game_profile.h').read_text(encoding='utf-8')
+            self.assertIn('#define DM_GAME_XFB_GS (dm_selected->p_xfb_gs)', head)
+            for m in ('FG_MV', 'FG_UI_SRC', 'FG_UI_ALPHA'):   # Native FG's rows: XC3 writes them, OoT takes vka_fgprof.c's defaults
+                self.assertIn(f'#define DM_GAME_{m} (dm_selected->p_{m.lower()})', head)
+            rows = re.findall(r'^    \{"([0-9A-F]{16})".*\},$', (Path(d) / 'catalog.inc').read_text(encoding='utf-8'), re.M)
+            self.assertEqual(rows, ['040074F013262001', '0400486024DEC000'])
+
     @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'needs a JDK')
     def test_table_round_trip(self):
         with tempfile.TemporaryDirectory() as d:

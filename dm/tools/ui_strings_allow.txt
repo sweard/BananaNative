@@ -144,7 +144,12 @@ ondevice/java/dev/nxnative/android/PackService.java	), so its shaders are not th
 ondevice/java/dev/nxnative/android/PackService.java	. The file may be damaged: dump the game again, then Retry
 ondevice/java/dev/nxnative/android/PackService.java	 differs from the app's dm/games/
 ondevice/java/dev/nxnative/android/PackService.java	the dump's shaders are not the ones this app knows for 
+ondevice/java/dev/nxnative/android/PackService.java	The split found no usable NVN shaders in shader_map.tsv for 
+ondevice/java/dev/nxnative/android/PackService.java	. Check the dump and retry.
 # Prepare diagnostic log lines and a command-line option
+ondevice/java/dev/nxnative/android/Ondevice.java	the notification question answered
+ondevice/java/dev/nxnative/android/Ondevice.java	the launcher is back
+ondevice/java/dev/nxnative/android/Ondevice.java	): the job is still 
 ondevice/java/dev/nxnative/android/PackService.java	stopping: the Prepare tool made no progress for five minutes
 ondevice/java/dev/nxnative/android/PackService.java	the game's shader archive decoder failed:
 ondevice/java/dev/nxnative/android/PackService.java	--name=
@@ -215,13 +220,16 @@ main/java/dev/nxnative/android/TouchControls.java	On
 main/java/dev/nxnative/android/TouchControls.java	 by the user
 main/java/dev/nxnative/android/TouchControls.java	, the user's layout
 main/java/dev/nxnative/android/TouchControls.java	 (the automatic one)
+main/java/dev/nxnative/android/TouchControls.java	Virtual gamepad
+main/java/dev/nxnative/android/TouchControls.java	Mouse
+main/java/dev/nxnative/android/TouchControls.java	 (on-screen controls 
 
 # Host and launcher log lines, test-app notes, diagnostic labels before a path or a build ID ("Pack: ", "Save: ") shown under a dialog's Details, and the HUD's own short words
 main/java/dev/nxnative/android/Folders.java	 is gone; using 
 main/java/dev/nxnative/android/Folders.java	 has no shader library of this app; the player took 
 main/java/dev/nxnative/android/GameActivity.java	, host libnxhost.so;
 main/java/dev/nxnative/android/GameActivity.java	a save restore or swap that was stopped was finished first
-main/java/dev/nxnative/android/GameActivity.java	.txt (test app)
+main/java/dev/nxnative/android/GameActivity.java	test run save
 main/java/dev/nxnative/android/GameActivity.java	), using the app's private folder
 main/java/dev/nxnative/android/GameActivity.java	, checked); that folder is kept as it was
 main/java/dev/nxnative/android/GameActivity.java	copied once from 

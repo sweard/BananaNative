@@ -45,6 +45,10 @@ uint32_t *vka_spv_gs_fill(const uint32_t *w, size_t nw, size_t *out_nw, char *er
 int vka_spv_compute_empty(const uint32_t *w, size_t nw);
 // A pixel shader's colour outputs: the components each location's stores can write (bit c of comp[loc]), for the colour write mask: 0, or -1 when the module is not read
 int vka_spv_fout_comps(const uint32_t *w, size_t nw, uint8_t comp[8]);
+// Read-only single-sample depth bounds without occlusion counting. Returns
+// a module with EarlyFragmentTests, or NULL to retain the original module.
+uint32_t *vka_spv_early_bounds(const uint32_t *w, size_t nw, size_t *out_nw);
+
 // Texture-use feedback for the texture pool (vka_spvpatch.c vka_spv_pool_fb): before each read of the pool (a one-index access chain into the sampled-image array at set
 // `set` binding `tex_binding`) the module sets bit (id & 31) of word id >> 5 of a storage buffer at set `fb_set` binding `fb_binding`, id the index's low 20 bits: an atomic
 // OR when a load finds the bit clear. flags: VKA_PFB_VTX_STORES (the device has vertexPipelineStoresAndAtomics: vertex, tessellation and geometry modules may take it),
@@ -63,7 +67,9 @@ uint32_t *vka_spv_input_remap(const uint32_t *w, size_t nw, uint64_t map, size_t
 uint32_t *vka_spv_no_int64(const uint32_t *w, size_t nw, size_t *out_nw, int *changed, char *err, size_t errn);
 int vka_spv_declares_int64(const uint32_t *w, size_t nw);   // 1 = the module declares the Int64 capability
 
-// preserve the rounding of arithmetic feeding a translated FragDepth store. NULL if no decorations are needed.
+// A copy that also writes FragDepth to location 0, or NULL for shaders outside the depth-only case.
+uint32_t *vka_spv_depth_color(const uint32_t *words, size_t count, size_t *out_count);
+// Preserve the rounding of arithmetic feeding a translated FragDepth store. NULL if no decorations are needed.
 uint32_t *vka_spv_precise_depth(const uint32_t *words, size_t count, size_t *out_count);
 // A pixel shader's subgroup shuffles within the reader's quad read through quad operations, in which helper invocations take part (vka_spvpatch.c vka_spv_quad_shuffle):
 // a malloc'd copy (*out_nw words, *changed 1); NULL with err empty when there is nothing to do, NULL with the reason in err when it cannot be made
@@ -87,3 +93,8 @@ typedef struct {
     uint32_t ops, stages;     // subgroupSupportedOperations, subgroupSupportedStages (V.subgroup_ops, subgroup_stages)
 } vka_half_bcast_in;
 uint32_t vka_half_bcast_size(const vka_half_bcast_in *in, const char **why);
+
+// Turn if-blocks that only assign one value into OpSelect (huge compute shaders on older Qualcomm drivers).
+uint32_t *vka_spv_local_selects(const uint32_t *w, size_t nw, size_t *out_nw);
+// Keep retired lanes at workgroup barriers in a straight-line compute reduction.
+uint32_t *vka_spv_reduction_barriers(const uint32_t *w, size_t nw, size_t *out_nw);

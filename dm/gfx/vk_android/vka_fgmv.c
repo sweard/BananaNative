@@ -10,8 +10,12 @@
 // that data for both frames (no DLSS op: the map, full-screen menus; an op record of a kind never validated), without the picture without UI, or across a cut
 // (DM_FG_CUT=repeat or the profile's cut rule) shows the game frame C itself (under its UI layer): the motion-vector engine and LSFG never run on the same frame. Each such
 // cause is a status reason (nxhost_framegen_status) and a log line. The pacer is LSFG's (vka_framegen.c, through its pacing seam).
-// The op record's conventions the engine was validated on (NGX flags): depth inverted (8), low-resolution motion vectors (2), not jittered (4); any other combination,
-// texture offsets (an atlas) or another motion format: no motion data for that frame (a status reason).
+// The op record's conventions (NGX flags): low-resolution motion vectors (2), not jittered (4), and either depth convention: depth inverted (8, reversed Z, the engine's
+// own, read as it is) or forward Z (8 clear: the depth is flipped to reversed Z, 1 - z, by a pass of its own before the op pass, fgmv/zflip.comp, made at the first
+// forward-Z call, which also counts the raw texels at 1.0 and at 0.0 for the "depth check" line). The convention is each call's own (vka_updepth.h upd_forward, as
+// FSR 3.1 reads it); DM_FG_MV_DEPTH=auto|forward|reversed (live) overrides it for the flip only (upd_flip). Motion vectors RG16F, or RGBA16F whose .xy the op pass
+// samples (op.comp reads them through a sampler). Any other combination, texture offsets (an atlas) or another motion format: no motion data for that frame (a status
+// reason).
 // At its first use a self-test runs 32768 image atomics and checks them; when it fails the frame generation stays with LSFG where the build has LSFG, else it is off (logged).
 // Switches (all live): DM_FG_ENGINE=mv|lsfg; DM_FG_MV_DEBUG=1 (state: red A only, green C only, blue blend, dim blue disagree) | 2 (vectors) | 3 (C's edge distance) |
 // 4 (no UI layer) | 5 (the UI layer the composite uses) | 6 (the replay's static weight dump holds the depth gate); the profile's tuning: DM_FG_MV_SOFT, DM_FG_MV_RATIO,
@@ -41,6 +45,8 @@
 #endif
 #include "vka_gensnap.h"
 #include "vka_fgpin.h"
+#include "vka_fgrules.h"
+#include "vka_updepth.h"
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -66,8 +72,9 @@ enum { SG_N, SG_FIRST, SG_WHY, SG_D4, SG_F, SG_KT, SG_GUARD, SG_R2, SG_PASS = 12
 enum { X_MORE, X_P2, X_P3, X_IADD, X_IDROP, X_TORN, X_G2P, X_OVR, X_IND };   // the split's extra counters and later passes' indirect arguments (ui.glsl X_*, O_SX17)
 static uint32_t sgb(uint32_t g) { return g < 320 ? UI_O_SG + g * 16 : UI_O_SGX + (g - 320) * 16; }
 typedef struct { vka_img *im; VkImageView v; } mimg;
-typedef struct { mimg z, d, v, e, f; uint32_t w, h, cw, ch; } opset;   // raw depth R32F, dilated depth R32F, dilated vectors RG16F (raw), edge distance R8, dither region R8UI;
-                                                                    // w x h in use of the images' cw x ch (the largest render size seen)
+typedef struct { mimg z, d, v, e, f, zf; uint32_t w, h, cw, ch; } opset;   // raw depth R32F, dilated depth R32F, dilated vectors RG16F (raw), edge distance R8, dither region R8UI;
+                                                                        // w x h in use of the images' cw x ch (the largest render size seen); zf: the depth pass's R32F output
+                                                                        // (fgmv/zflip.comp; made at the slot's first forward-Z op, cw x ch)
 
 static _Atomic int g_state;   // 0 not tried, 1 ready (pipelines + self-test passed), -1 unavailable (the present thread sets it; the recording thread reads it)
 enum { LEV = 1 | 2 | 4 };   // the UI flow shaders' bits (ui.glsl L_*: 1 split over changed-pixel lists, 2 refine over the accepted-tile list, 4 re-pick a workgroup per group)
@@ -76,6 +83,7 @@ enum { LEV = 1 | 2 | 4 };   // the UI flow shaders' bits (ui.glsl L_*: 1 split o
 typedef struct {
     uint32_t gen; int want, dbg, soft; float ratio, tol, thr; int fill, dither;
     int uiflow, uigate, uirules, x17, npass, uicapn, uisr, stat, staticz, stfix, bothfar, bothu, onespill, opsync;   // stat: DM_FG_MV_STATIC (0, 1, 2 quarter size)
+    char zde[16];   // DM_FG_MV_DEPTH ("" unset): the depth convention's override for the flip (vka_updepth.h upd_flip)
 } fgmv_keys;
 static void keys_build(fgmv_keys *n, const fgmv_keys *was) {
     const vka_fgprof *P = vka_fgprof_get(); unsigned F = P->features; int env;
@@ -104,6 +112,8 @@ static void keys_build(fgmv_keys *n, const fgmv_keys *was) {
     n->bothu = VKA_ENV("DM_FG_MV_BOTHU", !!(F & VKA_FGF_BOTHU));
     n->onespill = VKA_ENV("DM_FG_MV_ONESPILL", !!(F & VKA_FGF_ONESPILL)); if (n->onespill < 0 || n->onespill > 2) n->onespill = 0;   // (acts only with bothu)
     n->opsync = VKA_ENV("DM_FG_MV_OPSYNC", 0);
+    if (!vka_env_str("DM_FG_MV_DEPTH", n->zde, sizeof n->zde)) n->zde[0] = 0;
+    if (n->want && strcmp(n->zde, was->zde)) { int bad; upd_flip(n->zde, 0, &bad); VLOG("fg mv: DM_FG_MV_DEPTH=%s%s", n->zde[0] ? n->zde : "auto (unset)", bad ? ": not auto, forward or reversed (auto)" : ""); }
     if (was->want != n->want) VLOG("fg mv: frame generation engine %s%s", n->want ? "motion vectors" : "LSFG", env ? " (DM_FG_ENGINE)" : " (the launcher's choice)");
     if (n->want && !was->want && !P->mv) VRED_ONCE("fg mv: this game's profile has no fg_mv row: the engine was not validated on it (dm/games/README.md, the fg_* keys)");
 }
@@ -151,7 +161,7 @@ static int opset_new(VkCommandBuffer cb, opset *s, uint32_t w, uint32_t h, uint6
     to_general(cb, s->z.im->img); to_general(cb, s->d.im->img); to_general(cb, s->v.im->img); to_general(cb, s->e.im->img); to_general(cb, s->f.im->img);
     s->w = s->cw = w; s->h = s->ch = h; return 1;
 }
-static void opset_free(opset *s) { img_free(&s->z); img_free(&s->d); img_free(&s->v); img_free(&s->e); img_free(&s->f); s->w = s->h = s->cw = s->ch = 0; }
+static void opset_free(opset *s) { img_free(&s->z); img_free(&s->d); img_free(&s->v); img_free(&s->e); img_free(&s->f); img_free(&s->zf); s->w = s->h = s->cw = s->ch = 0; }
 
 static const VkDescriptorType DS = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, DI = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, DB = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
 static const VkDescriptorType T_OP[] = {DS, DS, DI, DI, DI, DI, DI}, T_SP[] = {DI, DI, DI, DI}, T_RE[] = {DS, DS, DI, DI, DI, DS, DS, DI, DI, DB}, T_AT[] = {DI},
@@ -369,7 +379,7 @@ _Static_assert(NO <= FGP_SLOTS, "the op ring's slots in vka_fgpin.h");
 // Op images outgrown by a larger render size: freed by the present thread once no frame can read them (op_reap)
 static struct { opset s; uint64_t n; } Rt[2 * NO]; static int g_nrt;
 // The last op record's outcome (the status reason of "no motion data"): 0 its pass ran, else OPW_*
-enum { OPW_NOTEX = 1, OPW_ATLAS, OPW_FLAGS, OPW_FORMAT, OPW_SIZE, OPW_IMAGES };
+enum { OPW_NOTEX = 1, OPW_ATLAS, OPW_FLAGS, OPW_FORMAT, OPW_SIZE, OPW_IMAGES, OPW_DEPTH };
 static _Atomic int g_opw; static _Atomic uint32_t g_opwf; static char g_opwt[300];   // (g_opwt under g_mu)
 static uint64_t g_on;   // op passes begun
 static struct { PFN_vkCmdWriteTimestamp wr; PFN_vkCmdResetQueryPool rs; PFN_vkGetQueryPoolResults get; PFN_vkCreateQueryPool create; int st; double tick; } Q;
@@ -387,6 +397,62 @@ static void rec_op(VkCommandBuffer cb, const fgmv_keys *K, VkImageView zv, VkIma
     pc_op pc = {iw, ih, K->thr, 1e-4f, (K->dither ? 1u : 0u) | 2u};   // (POT: with the dither rule; else the plain op)
     bind(cb, K->dither ? POT : PO, d, &pc); vk.vkCmdDispatch(cb, (uint32_t)(iw + 15) / 16, (uint32_t)(ih + 15) / 16, 1);
 }
+// The depth pass (fgmv/zflip.comp; a forward-Z call, or DM_FG_MV_DEPTH=forward): its own pipeline and running counters, made on the recording thread at the first call
+// that needs it and kept for the process, as the engine's pipelines are. A failure refuses those ops only; the engine's other pipelines and its state are not touched,
+// and a reversed-Z call never makes or records any of it
+static struct { int st; VkDescriptorSetLayout dsl; VkPipelineLayout lay; VkPipeline p; VkBuffer b; VkDeviceMemory m; volatile uint32_t *map; uint32_t last[3]; double t0; int lines; } Z;
+static int zf_ready(void) {
+    if (Z.st) return Z.st > 0;
+    Z.st = -1;
+#if FGMV_SPV
+    VkDescriptorSetLayoutBinding b[3] = {{0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL}, {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
+                                         {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL}};
+    VkDescriptorSetLayoutCreateInfo dl = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR, .bindingCount = 3, .pBindings = b};
+    VkPushConstantRange pc = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 8};
+    VkResult r = vk.vkCreateDescriptorSetLayout(V.dev, &dl, NULL, &Z.dsl);
+    VkPipelineLayoutCreateInfo li = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1, .pSetLayouts = &Z.dsl, .pushConstantRangeCount = 1, .pPushConstantRanges = &pc};
+    if (!r) r = vk.vkCreatePipelineLayout(V.dev, &li, NULL, &Z.lay);
+    VkShaderModuleCreateInfo mi = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = sizeof vka_fgmv_zflip_spv, .pCode = vka_fgmv_zflip_spv}; VkShaderModule m = VK_NULL_HANDLE;
+    if (!r) r = vk.vkCreateShaderModule(V.dev, &mi, NULL, &m);
+    VkComputePipelineCreateInfo ci = {VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO, .stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = m, .pName = "main"}, .layout = Z.lay};
+    if (!r) r = vk.vkCreateComputePipelines(V.dev, VK_NULL_HANDLE, 1, &ci, NULL, &Z.p);
+    if (m) vk.vkDestroyShaderModule(V.dev, m, NULL);
+    void *map = NULL;
+    if (!r && buf_new(16, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, &Z.b, &Z.m, &map)) {
+        memset(map, 0, 16); Z.map = map; Z.st = 1; return 1; }
+    if (Z.p) vk.vkDestroyPipeline(V.dev, Z.p, NULL);
+    if (Z.lay) vk.vkDestroyPipelineLayout(V.dev, Z.lay, NULL);
+    if (Z.dsl) vk.vkDestroyDescriptorSetLayout(V.dev, Z.dsl, NULL);
+    Z.p = VK_NULL_HANDLE; Z.lay = VK_NULL_HANDLE; Z.dsl = VK_NULL_HANDLE;
+    VRED("fg mv: the depth pass (fgmv/zflip.comp) could not be made (%d): no motion data for forward-Z DLSS calls", r ? (int)r : -1);
+#endif
+    return 0;
+}
+static void rec_zflip(VkCommandBuffer cb, VkImageView zv, VkImageView out, int iw, int ih) {
+    VkDescriptorImageInfo ii[2] = {{g_near, zv, VK_IMAGE_LAYOUT_GENERAL}, {VK_NULL_HANDLE, out, VK_IMAGE_LAYOUT_GENERAL}}; VkDescriptorBufferInfo bi = {Z.b, 0, VK_WHOLE_SIZE};
+    VkWriteDescriptorSet wr[3] = {{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii[0]},
+                                  {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 1, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &ii[1]},
+                                  {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 2, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &bi}};
+    struct { int iw, ih; } pc = {iw, ih};
+    vk.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, Z.p);
+    vk.vkCmdPushDescriptorSetKHR(cb, VK_PIPELINE_BIND_POINT_COMPUTE, Z.lay, 0, 3, wr);
+    vk.vkCmdPushConstants(cb, Z.lay, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, &pc);
+    vk.vkCmdDispatch(cb, (uint32_t)(iw + 15) / 16, (uint32_t)(ih + 15) / 16, 1);
+}
+// The depth check (the recording thread, at a flipped op): the running counters' change since the last line, every 10 s for the first minute, then every 60 s. The
+// far plane (the sky, the cleared depth) is at 1.0 under forward Z: more texels at 0.0 than at 1.0 is a [RED] line (the depth looks reversed, so it should not be flipped)
+static void zf_check(int fwd) {
+    double now = (double)now_ns() / 1e9; if (!Z.t0) Z.t0 = now;
+    if (!Z.map || now - Z.t0 < (Z.lines < 6 ? 10.0 : 60.0)) return;
+    uint32_t c[3] = {Z.map[0], Z.map[1], Z.map[2]}, d1 = c[0] - Z.last[0], d0 = c[1] - Z.last[1], dn = c[2] - Z.last[2];   // (unsigned: a counter's wrap is still the change)
+    memcpy(Z.last, c, sizeof c); Z.t0 = now;
+    if (!dn) return;
+    Z.lines++;
+    VLOG("fg mv: depth check (%s, flipped): %.2f %% of the depth texels at 1.0, %.2f %% at 0.0 (%u texels read)", fwd ? "forward" : "reversed", 100.0 * d1 / dn, 100.0 * d0 / dn, dn);
+    if (d0 > d1 && d0 > dn / 100)
+        VRED("fg mv: depth check: more texels at 0.0 (%.2f %%) than at 1.0 (%.2f %%): the depth looks like reversed Z, but it is flipped (the call's flags, DM_FG_MV_DEPTH)",
+             100.0 * d0 / dn, 100.0 * d1 / dn);
+}
 static void op_refuse(int w, uint32_t flags, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
 static void op_refuse(int w, uint32_t flags, const char *fmt, ...) {   // one log line per kind of refusal
     static _Atomic int told[8]; atomic_store(&g_opw, w); atomic_store(&g_opwf, flags);
@@ -394,18 +460,19 @@ static void op_refuse(int w, uint32_t flags, const char *fmt, ...) {   // one lo
     pthread_mutex_lock(&g_mu); memcpy(g_opwt, b, sizeof b); pthread_mutex_unlock(&g_mu);
     if (w > 0 && w < 8 && !atomic_exchange(&told[w], 1)) VRED("fg mv: %s: no motion data", b);
 }
-// The DLSS op (vka_exec.c dlss_eval, any mode): the whole op record; the pass runs on the conventions it was validated on (depth inverted, low-res unjittered vectors)
+// The DLSS op (vka_exec.c dlss_eval, any mode): the whole op record; the pass runs on low-res unjittered vectors, a forward-Z depth flipped first (vka_fgrules.h)
 void vka_fgmv_op(VkCommandBuffer cb, const p_dlss *o) {
     const fgmv_keys Kv = *keys(), *K = &Kv; if (!K->want || atomic_load(&g_state) <= 0 || !cb || !o) return;
     if (!o->tex[DLSS_DEPTH] || !o->tex[DLSS_MOTION]) { op_refuse(OPW_NOTEX, o->flags, "the DLSS op has no depth or no motion vector texture"); return; }
     if (o->base[DLSS_DEPTH][0] || o->base[DLSS_DEPTH][1] || o->base[DLSS_MOTION][0] || o->base[DLSS_MOTION][1]) {
         op_refuse(OPW_ATLAS, o->flags, "the DLSS op's depth / motion vectors start at an offset (%d,%d / %d,%d: an atlas)", o->base[DLSS_DEPTH][0], o->base[DLSS_DEPTH][1], o->base[DLSS_MOTION][0], o->base[DLSS_MOTION][1]); return; }
-    if ((o->flags & 0xEu) != 0xAu) {
-        op_refuse(OPW_FLAGS, o->flags, "the DLSS op's flags %#x are a kind the engine was never validated on (it needs depth inverted 8 and low-res motion vectors 2, not jittered 4)", o->flags); return; }
+    if (!fgr_flags_ok(o->flags)) {
+        op_refuse(OPW_FLAGS, o->flags, "the DLSS op's flags %#x are a kind the engine was never validated on (it needs low-res motion vectors 2, not jittered 4)", o->flags); return; }
+    int fwd = upd_forward(o->flags), zbad, zflip = upd_flip(K->zde, fwd, &zbad);   // the call's depth convention, DM_FG_MV_DEPTH over it: a flip before the op pass
     vka_img *z = vka_tex_get(o->tex[DLSS_DEPTH], cb);
     vka_img *m = vka_tex_get(o->tex[DLSS_MOTION], cb);
     int iw = o->iw, ih = o->ih; const float *scale = o->mv;
-    if (!z || !m || !(z->aspect & VK_IMAGE_ASPECT_DEPTH_BIT) || !(z->usage & VK_IMAGE_USAGE_SAMPLED_BIT) || !(m->usage & VK_IMAGE_USAGE_SAMPLED_BIT) || m->f.vk != VK_FORMAT_R16G16_SFLOAT) {
+    if (!z || !m || !(z->aspect & VK_IMAGE_ASPECT_DEPTH_BIT) || !(z->usage & VK_IMAGE_USAGE_SAMPLED_BIT) || !(m->usage & VK_IMAGE_USAGE_SAMPLED_BIT) || !fgr_mv_kind(m->f.vk)) {   // (RG16F, or RGBA16F: op.comp samples .xy)
         op_refuse(OPW_FORMAT, o->flags, "the DLSS op's depth / motion vectors cannot be read (depth %d, motion VkFormat %d)", z ? (int)z->f.vk : -1, m ? (int)m->f.vk : -1); return; }
     uint32_t w = iw > 0 && (uint32_t)iw <= m->w && (uint32_t)iw <= z->w ? (uint32_t)iw : (m->w < z->w ? m->w : z->w), h = ih > 0 && (uint32_t)ih <= m->h && (uint32_t)ih <= z->h ? (uint32_t)ih : (m->h < z->h ? m->h : z->h);
     if (w * h > 1u << 23) { op_refuse(OPW_SIZE, o->flags, "render size %ux%u is over 2^%d texels (the splat key's index)", w, h, 23); return; }
@@ -430,6 +497,11 @@ void vka_fgmv_op(VkCommandBuffer cb, const p_dlss *o) {
         memset(&O[k].s, 0, sizeof O[k].s);
         if (!opset_new(cb, &O[k].s, capw, caph, 0xF6600000ull + k * 4)) { op_refuse(OPW_IMAGES, o->flags, "op images of %ux%u could not be made", capw, caph); return; }
     }
+    if (zflip) {   // the depth pass's pipeline (once) and the slot's output image (with the slot's images: freed with them, op_reap)
+        int ok = zf_ready();
+        if (ok && !O[k].s.zf.im) { ok = img_new(&O[k].s.zf, O[k].s.cw, O[k].s.ch, VK_FORMAT_R32_SFLOAT, U_ALL, 0xF6600040ull + k); if (ok) to_general(cb, O[k].s.zf.im->img); }
+        if (!ok) { op_refuse(OPW_DEPTH, o->flags, "the depth flip (forward Z) has no pipeline or no image of %ux%u", O[k].s.cw, O[k].s.ch); return; }
+    }
     O[k].s.w = w; O[k].s.h = h;
     int ts = VKA_ENVF("DM_VK_FG_GPUTIME", 0) > 0 && q_ready();
     if (ts && !g_oqp) { VkQueryPoolCreateInfo ci = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, .queryType = VK_QUERY_TYPE_TIMESTAMP, .queryCount = NO * 2}; if (Q.create(V.dev, &ci, NULL, &g_oqp)) ts = 0; }
@@ -443,7 +515,8 @@ void vka_fgmv_op(VkCommandBuffer cb, const p_dlss *o) {
     // (the stamps are direct calls, the barrier and the pass go through the encoder thread's ring, vka_enc.c: without DM_FG_MV_OPSYNC both stamps land before them)
     if (ts && K->opsync) vka_enc_sync();
     if (ts) { Q.rs(cb, g_oqp, k * 2, 2); Q.wr(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g_oqp, k * 2); }   // (after the barrier: the game's work before it is done)
-    rec_op(cb, K, zv, mvv, &O[k].s, (int)w, (int)h);
+    if (zflip) { rec_zflip(cb, zv, O[k].s.zf.v, (int)w, (int)h); vka_barrier(cb); zf_check(fwd); }   // (the op pass reads its output instead of the game's depth)
+    rec_op(cb, K, zflip ? O[k].s.zf.v : zv, mvv, &O[k].s, (int)w, (int)h);
     vka_barrier(cb);   // (the end stamp after the pass is done)
     if (ts && K->opsync) vka_enc_sync();
     if (ts) { Q.wr(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g_oqp, k * 2 + 1); g_ots[k] = 1; }
@@ -454,6 +527,9 @@ void vka_fgmv_op(VkCommandBuffer cb, const p_dlss *o) {
     atomic_store(&g_opw, 0);
     static int told; if (!told++) VLOG("fg mv: first op pass: render %ux%u, depth VkFormat %d, motion scale %.1f %.1f, flags %#x, jitter %.3f %.3f, reset %u", w, h, z->f.vk, O[k].sc[0], O[k].sc[1],
                                       o->flags, o->jitter[0], o->jitter[1], o->reset);
+    if (zflip || fgr_mv_kind(m->f.vk) != 1) {   // (only off the first game's kind: a reversed-Z RG16F game logs the lines it logged before)
+        static int told2; if (!told2++) VLOG("fg mv: first op pass: motion VkFormat %d%s, depth %s Z (the call's flags%s), %s", m->f.vk, fgr_mv_kind(m->f.vk) == 2 ? " (RGBA16F, read as .xy)" : "",
+                                             fwd ? "forward" : "reversed", K->zde[0] ? ", DM_FG_MV_DEPTH set" : "", zflip ? "flipped to reversed Z before the op pass" : "read as it is"); }
 }
 // vka_fgui.c win_map (the recording thread): this frame's op slot (ring number + 1), 0 = none
 uint64_t vka_fgmv_op_q(uint64_t frame) {

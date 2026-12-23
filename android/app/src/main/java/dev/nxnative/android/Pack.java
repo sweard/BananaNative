@@ -112,7 +112,12 @@ final class Pack {
             String row = e.getValue();
             String path;
             if (row.equals(romfsRel)) path = romfsPath(game);   // a shared RomFS follows the main row if the pack is used with another version or format
-            else if (archive) path = archiveRomfs(game, row);
+            else if (archive) {
+                // A pack made from a folder can be reused with the same build in
+                // an archive. Preserve each sibling's own program and version.
+                String spec = archiveRow(game, e.getKey(), row);
+                path = archiveRomfs(game, spec);
+            }
             else {
                 File d = new File(game, row);
                 path = d.isDirectory() ? d.getPath() : null;
@@ -125,6 +130,22 @@ final class Pack {
             if (path != null && hasCombinedXenobladeRomfs(path, archive)) out.put(0, path);
         }
         return out;
+    }
+
+    boolean matchesEdition(String baseId, String program1) {
+        return program == 1 && application.equals(baseId) && titleId.equals(program1);
+    }
+
+    static String archiveRow(File game, int index, String row) {
+        String suffix = "/program/" + index + "/romfs";
+        if (!row.endsWith(suffix)) return row;
+        String version = row.substring(0, row.length() - suffix.length());
+        String selector;
+        if (version.equals("base")) selector = "base";
+        else if (version.matches("updates/[0-9]+")) selector = "update/" + version.substring(8);
+        else return row;
+        if (index != 0) selector = "program" + index + "/" + selector;
+        return Nup.spec(game, selector, "romfs");
     }
 
     private static boolean hasCombinedXenobladeRomfs(String path, boolean archive) throws IOException {

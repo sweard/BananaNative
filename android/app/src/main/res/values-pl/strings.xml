@@ -61,6 +61,12 @@
     <string name="common_muted">Wyciszony</string>
     <string name="common_not_in_this_app_version">Niedostępne w tej wersji aplikacji</string>
     <string name="common_on_screen_controls">Sterowanie na ekranie</string>
+    <string name="game_touch_input">Wejście dotykowe</string>
+    <string name="game_mouse_position">Pozycja myszy</string>
+    <string name="game_mouse_drag">Przeciąganie i upuszczanie</string>
+    <string name="game_mouse_window">Czas przeciągania</string>
+    <string name="game_mouse_window_ms">Czas przeciągania %1$d ms</string>
+    <string name="game_n_ms">%1$d ms</string>
     <string name="common_open_settings">Otwórz ustawienia</string>
     <string name="common_open_the_in_game_panel">Otwórz panel w grze kontrolerem</string>
     <string name="common_play">Graj</string>
@@ -754,6 +760,19 @@
         <item>Włączone</item>
         <item>Wyłączone</item>
     </string-array>
+    <string-array name="arr_touch_input">
+        <item>Wirtualny pad</item>
+        <item>Mysz</item>
+        <item>Wyłączone</item>
+    </string-array>
+    <string-array name="arr_mouse_position">
+        <item>Przeskocz do dotyku</item>
+        <item>Zachowaj ostatnią pozycję</item>
+    </string-array>
+    <string-array name="arr_mouse_drag">
+        <item>Dotknij dwa razy i przeciągnij</item>
+        <item>Dotknij i przytrzymaj</item>
+    </string-array>
     <string-array name="arr_pad_open">
         <item>Home lub przytrzymaj − i + (pół sekundy)</item>
         <item>Tylko przycisk Home</item>
@@ -821,6 +840,15 @@
         <item quantity="other">%1$d linii: %2$s</item>
     </plurals>
     <string name="game_experimental">Eksperymentalne</string>
+    <string name="experimental_warning">Gra może się zawiesić, wyświetlać błędy graficzne lub uniemożliwić dalszą rozgrywkę. Przed grą wykonaj kopię zapisów.</string>
+    <string name="experimental_remember">Nie ostrzegaj ponownie dla tej gry</string>
+    <string name="experimental_show">Pokaż gry eksperymentalne</string>
+    <string name="experimental_hidden">Gry eksperymentalne są ukryte. Możesz je wyświetlić w ustawieniach.</string>
+    <string name="compat_report">Zgłoś zgodność</string>
+    <string name="compat_invite">Napisz w repozytorium projektu, jak działa gra, nawet jeśli działa dobrze. W razie problemów dołącz dziennik gry.</string>
+    <string name="compat_copy_open">Kopiuj i otwórz</string>
+    <string name="compat_instructions">Wklej raport do nowego zgłoszenia. Sprawdź raport i dziennik przed publikacją. Dziennik udostępnia się osobno.</string>
+    <string name="compat_template">Gra · %1$s · %2$s\nBanana Native · %3$s\nUrządzenie · %4$s · Android %5$s\nOstatni test GPU · %6$s\n\nCzy gra się uruchamia? Jak daleko udało się dotrzeć? Co działa, a co zawodzi?</string>
     <string name="game_never_drops_to_30_less">Nie spada do 30; poniżej 60 mniej płynnie</string>
     <string name="game_drops_to_30_when_60">Spada do 30, gdy 60 się nie utrzymuje</string>
     <string name="game_keep_gpu_clock_up">Utrzymuj wysokie taktowanie GPU</string>
@@ -1601,4 +1629,6 @@
     <string name="vela_fg">Vela NPU 2× (%1$s)</string>
     <string name="vela_fg_experimental">Vela NPU 2× (%1$s, eksperymentalne)</string>
     <string name="vela_sr">FSR 4 (NPU)</string>
+    <string name="game_console_mode">Tryb konsoli</string>
+    <string name="game_console_mode_note">Zmiana zadziała przy następnym uruchomieniu. Tryb automatyczny zależy od profilu gry i rozdzielczości. Ręczny wybór zachowuje rozdzielczość.</string>
 </resources>

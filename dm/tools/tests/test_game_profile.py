@@ -5,6 +5,7 @@
 # low_ram_app_pool_mb from 1024 MiB to below the profile's app_pool; rt_pool (a render target pool's movz, loader.c) takes a checked word and needs render_cfg and a low-RAM key
 from pathlib import Path
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -244,11 +245,20 @@ class WindowTable(unittest.TestCase):   # window_table (loader.c window_table_ap
     def test_none(self):
         self.assertEqual(self.macros(''), [])   # every other game's header is unchanged
 
-    def test_shipped(self):   # no in-tree profile has the row yet: every shipped game's header is unchanged
+    def test_shipped(self):   # the one profile with the row: Xenoblade Chronicles 3 - Nintendo Switch 2 Edition; every other shipped game's header is unchanged
         sys.path.insert(0, str(REPO / 'dm/games'))
         import game
-        for p in sorted((REPO / 'dm/games').glob('*/game.tsv')):
-            self.assertEqual(game.load(p.parent.name).values('window_table'), [], p.parent.name)
+        on = [p.parent.name for p in sorted((REPO / 'dm/games').glob('*/game.tsv')) if game.load(p.parent.name).values('window_table')]
+        self.assertEqual(on, ['040074F013262001'])
+        g = game.load('040074F013262001')
+        self.assertEqual(len(g.values('window_table')), 1)
+        self.assertEqual(g.get('graphics_scale', ''), '')
+        self.assertEqual(g.get('android_window', ''), '')   # the quality rows take no Game resolution default (Prefs.render: an unset Resolution is the row's default)
+        row = g.values('window_table')[0]
+        self.assertIn('res=720,864,1080,1440,1800', row)
+        self.assertEqual([x for x in row if x[:1] == 'q' and x[1:2].isdigit()], ['q7=6/12@67', 'q3=8/12@50', 'q0=10/12@40'])
+        self.assertEqual([x for x in row if x[:1] == 'r' and x[1:2].isdigit()], ['r100=7,3', 'r75=7,3', 'r67=3'])
+        self.assertNotIn('dlss', ' '.join(row))
 
     def test_slot_rows(self):   # the slot form: q<idx>=<num>/<den>@<slot>, r<slot>=<idx>,…[%<pct>] (window_table.h fr, wtab_slot_pick; Profile.wtPick)
         base = WT.replace('\tdlss=0xfbb4b0:7,3:0xfb8e84', '\tres=720,864,1080,1440,1800\tq7=6/12@67\tq3=8/12@50\tq0=10/12@40'
@@ -485,6 +495,16 @@ class FrameGen(unittest.TestCase):   # the fg_* rows (the motion-vector frame ge
         self.assertEqual((rc, out), (0, ''))
         self.assertIn('#define DM_GAME_FG_FEATURES 0x10', h)
 
+    def test_ui_src_ndsr(self):   # fg_ui_src ndsr / fg_ui_alpha 1: their lines only with their rows (no line for keys / 0, so other headers are unchanged)
+        rc, out, h = self.text('dlss_standin\t1\nfg_mv\ton\nfg_ui_src\tndsr\nfg_ui_alpha\t1\n')
+        self.assertEqual((rc, out), (0, ''))
+        for line in ('#define DM_GAME_FG_MV 1', '#define DM_GAME_FG_UI_PRE 0x0ull', '#define DM_GAME_FG_UI_SRC 1', '#define DM_GAME_FG_UI_ALPHA 1'):
+            self.assertIn(line, h)
+        rc, out, h = self.text('dlss_standin\t1\nfg_mv\ton\nfg_ui_src\tkeys\nfg_ui_alpha\t0\n')
+        self.assertEqual((rc, out), (0, ''))
+        self.assertNotIn('DM_GAME_FG_UI_SRC', h)
+        self.assertNotIn('DM_GAME_FG_UI_ALPHA', h)
+
     def test_fefw_profile(self):   # the game's rows are what the engine ran on before they moved out of the code
         sys.path.insert(0, str(REPO / 'dm/games'))
         import game
@@ -501,6 +521,8 @@ class FrameGen(unittest.TestCase):   # the fg_* rows (the motion-vector frame ge
                           (self.PRE + self.LAY + 'fg_feature\tuiflow\nfg_feature\tuismall\n', 'uismall is a rule of uigate'),
                           ('fg_feature\tstaticz\n', 'staticz is a rule of static'), ('fg_feature\tstfix\n', 'stfix is a rule of static'), ('fg_feature\tonespill\n', 'onespill is a rule of bothu'), ('fg_feature\tcut\nfg_feature\tcut\n', 'cut twice'),
                           ('fg_tune\tratio=0.05\n', 'fg_tune takes <name> <value>'), ('fg_tune\tfill\t7\n', 'fg_tune fill takes a whole number from 0 to 6'),
+                          ('fg_ui_src\twindow\n', 'fg_ui_src must be keys or ndsr'), ('fg_ui_src\tndsr\n' + self.PRE + self.LAY, 'no fg_ui_pre / fg_ui_layer rows'),
+                          ('fg_ui_alpha\t2\nfg_ui_src\tndsr\n', 'fg_ui_alpha must be 0 or 1'), ('fg_ui_alpha\t1\n', 'needs fg_ui_src ndsr'), ('fg_ui_src\tndsr\nfg_ui_src\tkeys\n', 'one row at most'),
                           ('fg_tune\tuisinteg\t1\n', '(0 or 2)'), ('fg_tune\ttol\t40\nfg_tune\ttol\t41\n', 'fg_tune tol twice'), ('fg_mv\ton\nfg_mv\toff\n', 'one row at most')):
             rc, out, _ = self.text(rows)
             self.assertNotEqual(rc, 0, rows)
@@ -625,6 +647,12 @@ class DlssInputRange(unittest.TestCase):   # dlss_input_range (hle_nvn.c, nvn_dl
             self.assertNotEqual(rc, 0, rows)
             self.assertIn('dlss_input_range takes', out, rows)
 
+    def test_xc3(self):   # Xenoblade Chronicles 3 - Nintendo Switch 2 Edition: output/4 to output
+        on = sorted(p.parent.name for p in (REPO / 'dm/games').glob('*/game.tsv') if re.search(r'^dlss_input_range\t', p.read_text(encoding='utf-8'), re.M))
+        self.assertIn('040074F013262001', on)
+        sys.path.insert(0, str(REPO / 'dm/games')); import game
+        self.assertEqual(game.load('040074F013262001').words('dlss_input_range', ''), ['4', '1'])
+
 
 class PlacePartMb(unittest.TestCase):   # place_part_mb (vka_mem.c part_min, vka_lowram.h vklr_part_mb): MiB on any device, 0 when unset
     def test_rows(self):
@@ -667,15 +695,40 @@ class TiledWbTarget(unittest.TestCase):   # tiled_wb_target (vka_tex.c g_twb_tgt
             self.assertNotEqual(rc, 0, rows)
             self.assertIn('tiled_wb_target: one row', out, rows)
 
-    def test_shipped(self):   # no in-tree profile has the row yet: every shipped game's header is unchanged
+    def test_shipped(self):   # Xenoblade Chronicles 3 - Nintendo Switch 2 Edition: the save thumbnail (320x180, format 0x25, IMAGE only); every other shipped game none (its header unchanged)
         sys.path.insert(0, str(REPO / 'dm/games'))
         import game
+        self.assertEqual(game.twb_rows(game.load('040074F013262001')), ['#define DM_GAME_TWB_TARGET_W 320', '#define DM_GAME_TWB_TARGET_H 180',
+                                                                        '#define DM_GAME_TWB_TARGET_FORMAT 0x25', '#define DM_GAME_TWB_TARGET_FLAGS 0x4'])
         for p in sorted((REPO / 'dm/games').glob('*/game.tsv')):
-            self.assertEqual(game.twb_rows(game.load(p.parent.name)), [], p.parent.name)
+            if p.parent.name != '040074F013262001': self.assertEqual(game.twb_rows(game.load(p.parent.name)), [], p.parent.name)
         src = (REPO / 'dm/gfx/vk_android').glob('*.c')   # one read; its default is 1 only with the row
         reads = [l for p in src for l in p.read_text(encoding='utf-8').splitlines() if 'VKA_ENV("DM_VK_TILED_WB_TARGET"' in l]
         self.assertEqual(len(reads), 1)
         self.assertIn('.w ? 1 : 0)', reads[0])
+
+
+class XfbGs(unittest.TestCase):   # xfb_gs (vka_tf.c): on or off (the default); no line when unset
+    def test_rows(self):
+        for rows, want in (('', None), ('xfb_gs\ton\n', '1'), ('xfb_gs\toff\n', '0')):
+            with tempfile.TemporaryDirectory() as d:
+                Path(d, ID).mkdir()
+                (Path(d, ID) / 'game.tsv').write_text(TSV + rows)
+                r = subprocess.run([sys.executable, str(GAME), 'header', ID, str(Path(d, ID) / 'game.h')], env={**os.environ, 'DM_GAMES_DIR': d}, capture_output=True, text=True)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                h = (Path(d, ID) / 'game.h').read_text()
+                if want is None: self.assertNotIn('DM_GAME_XFB_GS', h)   # no key, no line (vka_tf.c: off): other games' headers unchanged
+                else: self.assertIn('#define DM_GAME_XFB_GS ' + want + '\n', h, rows)
+
+    def test_rejected(self):
+        for rows in ('xfb_gs\tyes\n', 'xfb_gs\tOn\n', 'xfb_gs\t1\n'):
+            rc, out = header(rows)
+            self.assertNotEqual(rc, 0, rows)
+            self.assertIn('xfb_gs must be', out, rows)
+
+    def test_xc3(self):   # the one profile with the key on (Xenoblade Chronicles 3 - Nintendo Switch 2 Edition)
+        on = sorted(p.parent.name for p in (REPO / 'dm/games').glob('*/game.tsv') if re.search(r'^xfb_gs\ton$', p.read_text(encoding='utf-8'), re.M))
+        self.assertEqual(on, ['040074F013262001'])
 
 
 class TurnipEnv(unittest.TestCase):   # turnip_env (vka_driver.c turnip_env): Mesa variables as NAME=value words, the header's string
@@ -697,6 +750,19 @@ class TurnipEnv(unittest.TestCase):   # turnip_env (vka_driver.c turnip_env): Me
             rc, out = header(rows)
             self.assertNotEqual(rc, 0, rows)
             self.assertIn('turnip_env takes', out, rows)
+
+
+class NdsrInput(unittest.TestCase):
+    def test_network_formats(self):
+        row = 'ndsr_input\t0123456789abcdef\t'
+        valid = row + 'rgb10_sqrt\n'
+        for rows in ('', valid, valid + 'ndsr_input\tfedcba9876543210\trgba_linear\n'):
+            rc, out = header(rows)
+            self.assertEqual(rc, 0, out)
+        for rows in (valid * 2, row + 'linear\n', 'ndsr_input\t123\trgb10_sqrt\n'):
+            rc, out = header(rows)
+            self.assertNotEqual(rc, 0)
+            self.assertIn('ndsr_input takes', out)
 
 
 class VrsPasses(unittest.TestCase):   # vrs_passes (vka_draw.c vrs_pass): pass shapes, the header's string

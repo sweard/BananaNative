@@ -4,7 +4,7 @@ A Switch 2 game: update v65536 over the base game, SDK 22.2.10 built for the Swi
 
 **Runs on the Mac** (M6, macOS 27.2, 2026-11-12): from the safety and strap screens through the title, Select User, the sport menu and Tennis's settings into a doubles match, at 60 fps; a second start from its save. Scripted input cannot serve, so no point was played here ([Motion controls](#motion-controls)). bymaxmarc played matches with motion from a Joy-Con 2 and a DualSense on an M2 Max in a 37-minute session ([PR #2387](https://github.com/seedds/nxnative/pull/2387), with that pull request's versions of the host changes). Not run on an iPhone or iPad.
 
-**Android qualification.** On the AYN Thor, update v65536 initialized NVN and aborted on both the Qualcomm system driver and Turnip v27.0.0-R3 before its first rendered screen. The guest called `nn::diag` with result `0x202` from `main+0x414dbc` after mounting device save data. The cause is open. This build stays outside the default Android roster.
+**Android qualification (2026-12-22).** The boot abort is resolved on the AYN Thor with update v65536. Qualcomm reached the safety and strap screens. Turnip v27.0.0 R4 reached the airplane intro. Both logged warnings about conditional rendering and mesh per-primitive outputs. Motion gameplay remains unverified on Android. This build stays outside the default roster.
 
 ## What it needs
 
@@ -46,7 +46,7 @@ There is no game-specific patch and no rewriter cut. Everything else it needed i
 
 ## Motion controls
 
-- The game reads motion through the SDK's sensor fusion (`hid::UpdateSensorFusion` → `GetNpadImuSamples`) and supports Handheld | JoyDual only, so the keyboard, a DualSense or a single Joy-Con is shown to it as a Joy-Con pair (The Npad IMU sample holds the acceleration first; [A game that takes no full-key controller](../../../docs/reference/services.md#a-game-that-takes-no-full-key-controller), on Android since that entry; not run on Android).
+- The game reads motion through the SDK's sensor fusion (`hid::UpdateSensorFusion` → `GetNpadImuSamples`) and supports Handheld | JoyDual only, so the keyboard, a DualSense or a single Joy-Con is shown to it as a Joy-Con pair (The Npad IMU sample holds the acceleration first; [A game that takes no full-key controller](../../../docs/reference/services.md#a-game-that-takes-no-full-key-controller), on Android since that entry, motion untested).
 - Without a motion controller a point cannot be played. `Shake` does not serve; nor did any of ten scripted moves of bymaxmarc's [PR #2386](https://github.com/seedds/nxnative/pull/2386) (swings about ±x, ±y, ±z and a lift, in one 60 s and one 90 s run): the racket follows them, and the serve prompt stays.
 
 ## Miis
@@ -67,7 +67,13 @@ The work folder `04008E001F098000-work` beside the dump has `run/boot.sh <log> <
 - The 6 refused mesh shaders, above.
 - iPhone and iPad: no IPA built.
 
+## Fast Prepare
+
+On the Thor, the v65536 full scan found 11,057 keys and 4,277 pairs. The profile includes another 49 pairs. The targeted scan read [513 files](shader_files.tsv) out of 48,577 and matched the four [full scan tables](shader_full.tsv) exactly.
+
 ## Found on this game
+
+- **Resolved on Android.** The VoiceText copy to `vtapi:/VoiceText` aborted at `main+0x414dbc` with result `0x202`. [File calls on a mount in the SDK's own table](../../../docs/reference/services.md#file-calls-on-a-mount-in-the-sdks-own-table) now reach the RAM disk.
 
 - [A control section's words read as a BAHS entry](../../../docs/reference/shaders.md#a-control-sections-words-read-as-a-bahs-entry): payload outside the binary record slots (upstream PR #2943). Vertex `16d1e80284e796bd` at `Lib/agl/agl_resource.Nin_Ounce_NVN2.release.sarc.zs/agl_technique_pfx.sharcb#BAHS@0x1c78d4` was removed from the map on 2026-11-19 (rows renumbered; no facts, pairs, pipeline pairs or other table named it), because the same key, the same control and code bytes, is the false entry the fixed split drops in [Wonder - Nintendo Switch 2 Edition](../040015100B514001/README.md#found-on-this-game)'s add-on (`agl_technique_pfx.sharcb#BAHS@0x10eda4`) and in [Splatoon Raiders](../0400380020056000/README.md#found-on-this-game) (debug `agl_technique_pfx.sharcb#BAHS@0x10eda4`). A second one, vertex `1c90215ef8a46302` at `agl_technique_pfx.sharcb#BAHS@0x23a21c`, inside compute shader 190's record (`@0x23a0b0`..`0x23a298`), was removed on 2026-11-25, with the 86 `vs_agl.bin` rows after it renumbered (no other table named it): with it in the map a fresh pack stopped with "the dump's shaders lack 1 of the 11058 in the profile's shader_map.tsv (e.g. 1c90215ef8a46302)". Both are checked against this tree's split of update 65536 (2026-11-25): it finds neither, and its keys are exactly the map's remaining 11,057, with the same `vs_agl.bin` numbering. Earlier libraries were built from a split package made without that check, so they lacked the phantom too.
 

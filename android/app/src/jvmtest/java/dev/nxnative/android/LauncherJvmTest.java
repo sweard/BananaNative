@@ -91,10 +91,34 @@ public final class LauncherJvmTest {
         // Game resolution (build.gradle resolutionOf, the 10th column): the window size for a window_fn game, the graphics scale and operation mode for a graphics_scale one
         check(!l.get(0).hasResolution() && l.get(0).resolutionEnv("1920x1080").isEmpty(), "no column: no Game resolution");
         Profile win = Profile.parse("040074A01BF12000\tD\t0\tx\t\t\t\t\t\twindow").get(0);
+        String[] sizes = {"original", "2560x1440", "1920x1080", "1280x720"};
+        check(Profile.displayMode(0, 1, false) == 0 && Profile.displayMode(4, 1, true) == 0
+                && Profile.displayMode(2, 2, true) == 1 && Profile.displayMode(3, -1, true) == 1, "active display type");
+        check(win.displayWindow(1080, 2400, sizes, "original").equals("1920x1080")
+                && win.displayWindow(1280, 720, sizes, "original").equals("1280x720")
+                && win.displayWindow(3840, 2160, sizes, "original").equals("2560x1440"), "fit available window sizes");
+        check(win.followsDisplay(false, -1) && !win.followsDisplay(true, -1)
+                && !win.followsDisplay(false, 0) && !win.followsDisplay(false, 1), "explicit resolution or mode wins");
+        win.profileMode = true;
+        check(!win.followsDisplay(false, -1), "required profile mode");
+        win.profileMode = false;
         check(win.hasResolution() && win.resolutionEnv("1280x720").equals(List.of("DM_WINDOW_SIZE=1280x720"))
                 && win.resolutionEnv("original").equals(List.of("DM_WINDOW_SIZE=original")), "window_fn: DM_WINDOW_SIZE as before: " + win.resolutionEnv("original"));
         String[] all = {"original", "2560x1440", "1920x1080", "1600x900", "1280x720", "960x540", "848x480"};
+        Profile ue = Profile.parse("0400245021D2C000\tY\t0\tx\t\t\t\t\t\tue:1536x864,1280x720,960x540,854x480,768x432").get(0);
+        check(ue.hasResolution() && !ue.resolutionLive() && java.util.Arrays.equals(ue.windowChoices(all),
+                new String[]{"original", "1536x864", "1280x720", "960x540", "854x480", "768x432"}), "Unreal scene sizes");
+        check(ue.resolutionEnv("original").isEmpty() && ue.resolutionEnv("1920x1080").isEmpty()
+                && ue.resolutionEnv("1536x864").equals(List.of("DM_UE_RES_1536X864=1"))
+                && ue.resolutionEnv("848x480").equals(List.of("DM_UE_RES_854X480=1"))
+                && ue.resolutionEnv("854x480").equals(List.of("DM_UE_RES_854X480=1"))
+                && ue.resolutionEnv("768x432").equals(List.of("DM_UE_RES_768X432=1"))
+                && ue.resolutionEnv("1280x720").equals(List.of("DM_UE_RES_1280X720=1"))
+                && ue.resolutionEnv("960x540").equals(List.of("DM_UE_RES_960X540=1")), "Unreal scene switches");
         Profile disp = Profile.parse("0400E88025B1A000\tS\t0\tx\t\t\t\t\t\tdisplay").get(0);
+        disp.window = "original";
+        check(disp.followsDisplay(false, -1) && !disp.autoPanel(true)
+                && disp.resolutionEnv("2560x1440").equals(List.of("DM_DISPLAY_RES=1440")), "manual display tier wins");
         check(disp.hasResolution() && java.util.Arrays.equals(disp.windowChoices(all),
                 new String[]{"original", "2560x1440", "1920x1080", "1280x720"}), "display tiers only");
         for (String size : new String[]{"2560x1440", "1920x1080", "1280x720"})
@@ -113,6 +137,9 @@ public final class LauncherJvmTest {
         check(lv.windowLabel("1920x1080", "n").equals("Up to 1728x972 (dynamic, the game's own)") && lv.windowLabel("1600x900", "n").equals("Up to 1600x900 (dynamic)"),
                 "res_choice labels: " + lv.windowLabel("1920x1080", "n"));
         Profile sc = Profile.parse("0400C3F00006E000\tM\t0\tx\t\t\t\t\t\tscale:1920x1080=0/handheld,1280x720=2/handheld").get(0);
+        check(l.get(0).consoleChoice() && l.get(0).resolutionEnv("original", 0).equals(List.of("DM_OPMODE=0")), "handheld without resolution rows");
+        check(win.resolutionEnv("1280x720", 1).equals(List.of("DM_WINDOW_SIZE=1280x720", "DM_OPMODE=1")), "docked with a window");
+        check(sc.resolutionEnv("1280x720", 1).equals(List.of("DM_GRAPHICS_SCALE=2", "DM_OPMODE=1")), "explicit mode overrides only operation mode");
         check(sc.hasResolution() && sc.resolutionEnv("1920x1080").equals(List.of("DM_GRAPHICS_SCALE=0", "DM_OPMODE=0"))
                 && sc.resolutionEnv("1280x720").equals(List.of("DM_GRAPHICS_SCALE=2", "DM_OPMODE=0")), "graphics_scale rows: " + sc.resolutionEnv("1280x720"));
         check(sc.resolutionEnv("original").isEmpty(), "Original without a row: the game's own");
@@ -210,6 +237,45 @@ public final class LauncherJvmTest {
         // The DLSS stand-in's Upscaler row (build.gradle dlssOf, the 17th column, after fps_limit): only with "1"
         check(!l.get(0).dlss && !lim.dlss && Profile.parse("04007EF01F8AE000\tF\t0\tx\t\t\t\t\t\t\t\t\t\t\t\t\t1").get(0).dlss
                 && !Profile.parse("04007EF01F8AE000\tF\t0\tx\t\t\t\t\t\t\t\t\t\t\t\t1\t").get(0).dlss, "dlss column");
+        // guest_vk high_rate (build.gradle highRateOf, the 37th column): only with "1"; its frame limit list adds 120 and 90 where the display's fastest mode reaches them
+        check(Profile.parse("0400FFFF00000001\tM\t0\tx" + "\t".repeat(33) + "1").get(0).highRate && !Profile.parse("0400FFFF00000001\tM\t0\tx" + "\t".repeat(32) + "1\t").get(0).highRate
+                && !l.get(0).highRate, "high_rate column");
+        int[] pace = {0, 45, 40, 30, 20};
+        check(java.util.Arrays.equals(Profile.paceCaps(pace, false, 120f), pace) && java.util.Arrays.equals(Profile.paceCaps(pace, true, 60f), pace)
+                && java.util.Arrays.equals(Profile.paceCaps(pace, true, 0f), pace), "no high_rate, or a 60 Hz / unknown display: the list as before");
+        check(java.util.Arrays.equals(Profile.paceCaps(pace, true, 120.00001f), new int[] {120, 90, 0, 45, 40, 30, 20}) && java.util.Arrays.equals(Profile.paceCaps(pace, true, 119.5f), new int[] {120, 90, 0, 45, 40, 30, 20})
+                && java.util.Arrays.equals(Profile.paceCaps(pace, true, 90f), new int[] {90, 0, 45, 40, 30, 20}), "high_rate: 120 and 90 up to the display's fastest mode");
+        // The frame limit that applies (Prefs.effectivePaceCap: launch, Game settings and the in-game panel), from the saved limit, fake display mode lists and Android's
+        // peak refresh setting (Prefs.maxHz = PanelRates.maxHz: the fastest mode held to the setting; 0 = unset or not readable)
+        float[] hz60 = {60f}, hz60120 = {60.000004f, 120.00001f}, hz6090120 = {59.94f, 90f, 120f}, hz6090 = {60f, 90f};
+        int[] only60 = Profile.paceCaps(pace, true, PanelRates.maxHz(hz60, 0f)), with120 = Profile.paceCaps(pace, true, PanelRates.maxHz(hz60120, 0f)),
+              with90 = Profile.paceCaps(pace, true, PanelRates.maxHz(hz6090120, 0f)), to90 = Profile.paceCaps(pace, true, PanelRates.maxHz(hz6090, 0f));
+        check(Profile.effectiveCap(120, only60) == 0 && Profile.effectiveCap(90, only60) == 0, "a saved 120 or 90 on a 60 Hz display: 60");
+        check(Profile.effectiveCap(120, with120) == 120 && Profile.effectiveCap(90, with120) == 90, "a saved 120 or 90 on a 60/120 Hz display: kept");
+        check(Profile.effectiveCap(120, with90) == 120 && Profile.effectiveCap(90, with90) == 90, "a saved 120 or 90 on a 60/90/120 Hz display: kept");
+        check(Profile.effectiveCap(120, to90) == 0 && Profile.effectiveCap(90, to90) == 90, "a saved 120 on a 60/90 Hz display: 60; a saved 90: kept");
+        boolean low = true;
+        for (int[] l2 : new int[][] {only60, with120, with90, to90}) for (int v : pace) low &= Profile.effectiveCap(v, l2) == v;
+        check(low, "60 and below: always the saved value");
+        // Android's refresh setting. (i) A display that rests at 60 Hz with a 120 Hz mode in its list, no setting (or one at 120, or none at all): 120 and 90 are still
+        // offered and a saved 120 applies (the current mode is not read, so the window's 120 request is still made)
+        for (float peak : new float[] {0f, 120.00001f, Float.POSITIVE_INFINITY, 240f}) {
+            int[] l2 = Profile.paceCaps(pace, true, PanelRates.maxHz(hz60120, peak));
+            check(java.util.Arrays.equals(l2, new int[] {120, 90, 0, 45, 40, 30, 20}) && Profile.effectiveCap(120, l2) == 120 && Profile.effectiveCap(90, l2) == 90, "a 60/120 Hz display, setting " + peak + ": 120 offered and applied");
+        }
+        // (ii) the setting at 60 (the AYN Thor's 60 Hz, whose mode list still has 120): the list of a 60 Hz display, and a saved 120 or 90 is 60 at launch, in Game
+        // settings, in the in-game panel and on the Recommended row alike
+        int[] set60 = Profile.paceCaps(pace, true, PanelRates.maxHz(hz60120, 60.000004f));
+        check(java.util.Arrays.equals(set60, pace) && Profile.effectiveCap(120, set60) == 0 && Profile.effectiveCap(90, set60) == 0 && Profile.paceName(120, set60).equals("60")
+                && Profile.effectiveCap(45, set60) == 45, "a 60/120 Hz display set to 60: 60");
+        // (iii) a 60/90/120 Hz display set to 90: as a 60/90 Hz display, a saved 120 is 60 (not 90) and a saved 90 is kept
+        int[] set90 = Profile.paceCaps(pace, true, PanelRates.maxHz(hz6090120, 90f));
+        check(java.util.Arrays.equals(set90, to90) && Profile.effectiveCap(120, set90) == 0 && Profile.effectiveCap(90, set90) == 90 && Profile.paceName(120, set90).equals("60"),
+                "a 60/90/120 Hz display set to 90: a saved 120 is 60, a saved 90 kept");
+        // The Recommended settings row (Prefs.recStates) shows that limit too, not the saved one
+        check(Profile.paceName(120, only60).equals("60") && Profile.paceName(90, only60).equals("60") && Profile.paceName(120, to90).equals("60"), "the Recommended row: a saved 120 or 90 the display has no mode for shows 60");
+        check(Profile.paceName(120, with120).equals("120") && Profile.paceName(90, with90).equals("90") && Profile.paceName(90, to90).equals("90"), "the Recommended row: a saved 120 or 90 the display has shows it");
+        check(Profile.paceName(0, only60).equals("60") && Profile.paceName(45, only60).equals("45") && Profile.paceName(20, with120).equals("20"), "the Recommended row: 60 and below as saved (0 is 60)");
         check(Profile.versionName(0).equals("the base game") && Profile.versionName(458752).equals("update 458752"), "versionName");
         check(Profile.of("040074A01BF12000") != null && Profile.of("0100000000010000") == null, "Profile.of over BuildConfig.NX_PROFILES");
         check(Profile.missing("0100000000010000", "Mario").startsWith("This app version does not include Mario (0100000000010000).") && Profile.missing("040074A01BF12000", null) == null, "Profile.missing");

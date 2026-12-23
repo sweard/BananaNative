@@ -45,6 +45,8 @@ static void *reader(void *unused) {
 }
 
 int main(void) {
+    // The no-step case needs the uncapped baseline even on profiles with a 30 fps present cap.
+    setenv("DM_FPS_TARGET", "0", 1);
     target(60);
     const char *enabled = getenv("DM_THERMAL_CAP");
     if (enabled && !strcmp(enabled, "0")) {

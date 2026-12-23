@@ -103,6 +103,7 @@ NXHOST_API unsigned nxhost_program_open_users(void);
 NXHOST_API void nxhost_lifecycle(int event);
 // Whether the game is paused (4 until 5), whatever the screen: a game screen created again while the game runs (the activity recreated) shows the pause it finds
 NXHOST_API int nxhost_paused(void);
+NXHOST_API int nxhost_request_exit(int timeout_ms);
 NXHOST_API void nxhost_audio_interrupt(bool on);
 // The audio device changed (AudioDeviceCallback: headphones in or out); the streams are opened again on the new route. The host also notices a disconnected stream by itself
 NXHOST_API void nxhost_audio_route_changed(void);

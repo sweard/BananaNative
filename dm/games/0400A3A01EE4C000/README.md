@@ -24,6 +24,8 @@ A Switch 2 game: update v655360 (the title screen says Ver. 2.0.1) and update v7
 
 ## Rendering
 
+- **Open, [#1082](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative/issues/1082).** On a Retroid Pocket 5 (Adreno 650, Turnip, 0.4.0 preview), the tree canopy shimmers while the HUD stays steady. The log reports version 0 but the main build ID starts with `24b7f2793553d9d2` (3.0.0). Around frame 2330, texture ID 20405 exhausted all eight texel buffer warnings. Earlier AYN Thor runs on December 11 also reported null texel buffers with different IDs. The warning alone does not identify a regression. Match the shader and binding from a new log to the affected draw before attributing the flicker to it.
+
 - Frames take about 16.7 ms. A cold file cache, as after a reboot, keeps the game on the loading icon for over a minute, and a clean run there says nothing: check that `[nvn] frame N: … calls` reached about 3,500.
 - The lit HDR target is RG11B10, exposure a 2x1 RGBA32F image, tone map `075fd7285c64b798` with a 32³ LUT, final `ed5f4c6386ca621d`, the luminance histogram compute `2118ab534fac88c6`.
 - `texraw` pads rows: an RG11B10 dump has a 16-byte stride with 4-byte pixels at the head of each row. It returns one slice of a 3D texture, and serials shift between runs.
@@ -48,6 +50,7 @@ Measured on the phone (Honor PNM-N49, Android, the test app; runs p1a-p8 of 2026
 - Pools (census at present 1): 3,500 MiB `0x0a2` (`CPU_UNCACHED | GPU_CACHED | COMPRESSIBLE`; the general GPU heap: at present 300, 978 buffers over 8.8 MiB and 551 textures over 932 MiB of it), 500 and 400 MiB `0x022`, 332 MiB `0x022`, 256 MiB `0x062` (7,739 address queries). Placed whole, the 3.5 GiB pool took 3.5 GiB of committed driver memory at its first buffer and the low-memory killer ended the game 28 s in, before its first frame (current: [Large pools placed whole for one buffer in them](../../../docs/reference/memory.md#large-pools-placed-whole-for-one-buffer-in-them-android), resolved by placing it by parts). Placed pools at the first frame 4,088 → 652 MiB; in the opening 2.9 GiB in all (1.3 GiB of the large pool, in 16 MiB parts).
 - Files: its RomFS has a 2.38 GiB `0x38f972af.fdata` and three files of 700-900 MiB. From a `.nup` whose files are zstd frames each was decompressed into memory, 2.4 GiB resident for the big one (resolved: [Large compressed NUP files decompressed into memory](../../../docs/reference/memory.md#large-compressed-nup-files-decompressed-into-memory-android)).
 - At frame 7,500 of the opening (147 s): RSS 9.1 GB (counting the files' page cache), `MemAvailable` 1.7 GB of 16 GB, swap 11.8 GB free.
+- **Low-RAM pool placement (`low_ram_place_part_mb 256`):** issue #699 measured `DM_VK_PLACE_PART_MB=256` on an 8 GB Retroid Pocket Duo Lite Plus (`MemTotal 7,399 MiB`, Turnip `v4.6-sw` and Duo `v5.1`, Strong RAM saver). At the default 1024 MiB threshold (and at 512 MiB), the `500 / 400 / 332 / 332 / 256 MiB` pools stayed whole-placed; at 256 MiB all six pools are placed in 16 MiB parts, raising post-load `MemAvailable` from `~520 MiB` to `~1,100 MiB` and cold-boot save-load success from `3/10` to `13/13` (512 MiB: `0/1`). Sustained 8 GB gameplay past later memory spikes (issue #945) remains open.
 
 ## Android
 
@@ -133,6 +136,10 @@ The first boot shows the language list: `A`, `LUp`, `A` picks English. The chara
 - Only the first area has been played on this build. A new save written through the game has not been checked: the 31-minute playtest wrote none.
 - An IPA has not been built. A full iOS shader build would be needed first.
 - Android (2026-11-05, the test app at `f9b4b6f1`, the selected library `v-31b81e5c07ac`): plays at about 60 fps on the Qualcomm driver and Turnip; the user's run got past the Poké Ball and through a text prompt (the keyboard dialog). Resolved (2026-11-07): **the sky was black** on Android, because the Android replay had no CPU texel read (`android_stub.c` left the game's buffer of `nvnTextureReadTexels` unwritten) and the game builds its sky from textures it reads back. PR #60 (b1b45d3b) reads them in `vka_tex.c` from guest storage, or from the Vulkan image when the GPU wrote them, as the Mac does (`DM_VK_READTEXELS=0` turns it off). Checked on an AYN Thor (Adreno 740, Turnip) by the PR's author and on the user's phone (2026-11-07): the sky is correct and the Pokédex has its images. (The shader forms another emulator's report named, a guarded ULEA and a UISETP with OR, were not the cause: this translator decodes both.)
+
+## Fast Prepare
+
+The v720896 full scan found 131,505 shader keys. All [13 absent keys](shader_optional.tsv) have v655360 sources in the combined map. The targeted split of [five files](shader_files.tsv) out of 45 reproduced all four tables.
 
 ## Found on this game
 

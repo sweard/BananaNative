@@ -72,6 +72,12 @@
     <string name="common_muted">Muted</string>
     <string name="common_not_in_this_app_version">Not in this app version</string>
     <string name="common_on_screen_controls">On-screen controls</string>
+    <string name="game_touch_input">Touch input</string>
+    <string name="game_mouse_position">Mouse position</string>
+    <string name="game_mouse_drag">Drag and drop action</string>
+    <string name="game_mouse_window">Drag and drop window</string>
+    <string name="game_mouse_window_ms">Drag and drop window %1$d ms</string>
+    <string name="game_n_ms">%1$d ms</string>
     <string name="common_open_settings">Open settings</string>
     <string name="common_open_the_in_game_panel">Open the in-game panel with a controller</string>
     <string name="common_play">Play</string>
@@ -793,6 +799,19 @@
         <item>On</item>
         <item>Off</item>
     </string-array>
+    <string-array name="arr_touch_input">
+        <item>Virtual gamepad</item>
+        <item>Mouse</item>
+        <item>Off</item>
+    </string-array>
+    <string-array name="arr_mouse_position">
+        <item>Snap to touch</item>
+        <item>Keep last position</item>
+    </string-array>
+    <string-array name="arr_mouse_drag">
+        <item>Double tap then drag</item>
+        <item>Tap and hold</item>
+    </string-array>
     <string-array name="arr_pad_open">
         <item>Home, or hold − and + (half a second)</item>
         <item>Home button only</item>
@@ -862,6 +881,15 @@
 
     <!-- second sweep: the in-game panel, hints, tags -->
     <string name="game_experimental">Experimental</string>
+    <string name="experimental_warning">This game may crash, display graphics incorrectly or block progress. Back up your saves before playing.</string>
+    <string name="experimental_remember">Do not warn me again for this game</string>
+    <string name="experimental_show">Show experimental games</string>
+    <string name="experimental_hidden">Experimental games are hidden. Show them in Settings.</string>
+    <string name="compat_report">Report compatibility</string>
+    <string name="compat_invite">Tell us on the project’s issue tracker how the game runs, even if it works well. Please attach a game log for problems.</string>
+    <string name="compat_copy_open">Copy and open</string>
+    <string name="compat_instructions">Paste the report into a new issue. Review it and any log before posting publicly. Logs are shared separately.</string>
+    <string name="compat_template">Game · %1$s · %2$s\nBanana Native · %3$s\nDevice · %4$s · Android %5$s\nLast GPU check · %6$s\n\nDoes it start? How far did you get? What worked or went wrong?</string>
     <string name="game_never_drops_to_30_less">Never drops to 30; less even under 60</string>
     <string name="game_drops_to_30_when_60">Drops to 30 when 60 does not hold</string>
     <string name="game_keep_gpu_clock_up">Keep GPU clock up</string>
@@ -921,6 +949,8 @@
     <string name="prepare_preparing_was_not_finished_tap">Preparing was not finished. Tap Continue to go on where it stopped.</string>
     <string name="game_the_base_game_version_0">the base game, version 0</string>
     <string name="game_the_base_game">the base game</string>
+    <string name="game_console_mode">Console mode</string>
+    <string name="game_console_mode_note">Auto follows the active screen where supported. Built-in screens use Handheld and external screens use Docked. Game requirements and your resolution choices take priority. Manual mode changes apply at next start.</string>
     <string name="game_handheld">Handheld</string>
     <string name="game_phone_optimized">Phone optimized</string>
     <string name="game_fsr4_sgsr">1080p + SGSR 1</string>

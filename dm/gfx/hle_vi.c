@@ -153,17 +153,55 @@ HLE_FORCE("_ZN2nn2vi32GetDefaultDisplayPanelIdentifierEPNS0_15PanelIdentifierE",
 __attribute__((weak)) int dm_render_max_res(void) { return -1; }
 #endif
 static const uint32_t vi_tiers[][2] = {{1280, 720}, {1920, 1080}, {2560, 1440}, {3840, 2160}};
+// DM_DISPLAY_RES=auto: the smallest tier that covers a 16:9 picture on the phone's screen (DM_PANEL_SIZE, the launcher's display size, long x short side), as a Switch 2 docked to a TV of that size
+// would report; 2160p when the size is unknown. A game that sizes its render target from this tier renders no more pixels than the screen shows (Star Fox: 1536x864 upscaled
+// to 3072x1728 for a 2160p tier, then shown on a 1080p panel; 768x432 for the 1080p tier)
+static _Atomic int live_panel_tier = -1;
+static uint32_t vi_size_tier(unsigned w, unsigned h) {
+    if (h > w) { unsigned t = w; w = h; h = t; }
+    unsigned shown = h < w * 9 / 16 ? h : w * 9 / 16;
+    for (uint32_t i = 0; i < 3; i++) if (vi_tiers[i][1] >= shown) return i;
+    return 3;
+}
+static uint32_t vi_panel_tier(void) {
+    int live = atomic_load(&live_panel_tier);
+    if (live >= 0) return (uint32_t)live;
+    unsigned w = 0, h = 0;
+    const char *p = getenv("DM_PANEL_SIZE");
+    if (!p || sscanf(p, "%ux%u", &w, &h) != 2 || !w || !h) return 3;
+    return vi_size_tier(w, h);
+}
 static uint32_t vi_max_tier(void) {
     int tier = dm_render_max_res();
     if (tier >= 0 && (unsigned)tier < sizeof vi_tiers / sizeof vi_tiers[0]) return (uint32_t)tier;
     if (dm_opmode() != 1) return 1;
     const char *e = getenv("DM_DISPLAY_RES");
-    if (!e || !*e || !strcmp(e, "auto")) return 3;
+    if (!e || !*e || !strcmp(e, "auto")) return vi_panel_tier();
     static const char *const names[] = {"720", "1080", "1440", "2160"};
     for (uint32_t i = 0; i < sizeof names / sizeof names[0]; i++) if (!strcmp(e, names[i])) return i;
     static atomic_int warned;
     if (!atomic_exchange(&warned, 1)) LOG("[RED] DM_DISPLAY_RES: expected auto, 720, 1080, 1440 or 2160; using 2160p");
     return 3;
+}
+
+// Publish the new tier before notifying the game. A mode change already signals
+// the resolution event and updates the controller. A monitor resize only needs the event.
+__attribute__((visibility("default"))) void nxhost_display_changed(int w, int h, int mode) {
+    if (w <= 0 || h <= 0) return;
+    uint32_t old = vi_max_tier();
+    atomic_store(&live_panel_tier, (int)vi_size_tier((unsigned)w, (unsigned)h));
+    if ((mode == 0 || mode == 1) && mode != dm_opmode()) dm_set_opmode(mode);
+    else if (old != vi_max_tier()) dm_display_resolution_changed();
+    LOG("vi: active display %dx%d, operation mode %d, tier %u", w, h, dm_opmode(), vi_max_tier());
+}
+
+// The Switch 2 Vulkan surface follows the handheld panel or the docked TV tier.
+// oe still reports the standard handheld application resolution on both systems.
+void dm_vi_resolution(int vulkan, int *w, int *h) {
+    int docked = dm_opmode() == 1;
+    unsigned tier = dm_sdk_ounce() ? (docked ? vi_max_tier() : (unsigned)!!vulkan) : (unsigned)docked;
+    if (w) *w = (int)vi_tiers[tier][0];
+    if (h) *h = (int)vi_tiers[tier][1];
 }
 
 // The Great Ace Attorney Chronicles (SDK 10) lists up to 10 displays before opening the default one (main+0x808f08) and does not read the list. DisplayInfo is 0x60 bytes:

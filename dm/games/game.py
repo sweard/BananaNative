@@ -129,7 +129,7 @@ def scene_args(g):
 
 # guest_vk words: fixes of the guest Vulkan layer (dm/gfx/vk_android/vka_guest.c) a game that renders with Vulkan itself gets only when its profile names them; each emits
 # DM_GAME_GVK_<WORD> 0 / 1, which a DM_VK_GUEST_* switch overrides
-GUEST_VK = ('mailbox',)
+GUEST_VK = ('mailbox', 'resolve_again', 'align_uploads', 'pcache', 'pdedup', 'high_rate')
 # nn::settings::LanguageCode of the console's 18 languages (hle_oe.c dm_lang_code; the launcher's GameLanguage.CODES)
 LANGUAGE_CODES = ('ja', 'en-US', 'en-GB', 'fr', 'fr-CA', 'de', 'it', 'es', 'es-419', 'nl', 'pt', 'pt-BR', 'ru', 'ko', 'zh-Hans', 'zh-Hant', 'pl', 'th')
 
@@ -159,11 +159,11 @@ def twb_rows(g):
 def fg_rows(g):
     """the fg_* rows as game_profile.h lines (validated): none of them, no lines (the core defaults, vka_fgprof.c)"""
     rows = [(k, v) for k, v in g.rows if k.startswith('fg_')]
-    known = ('fg_mv', 'fg_ui_pre', 'fg_ui_layer', 'fg_feature', 'fg_tune')
+    known = ('fg_mv', 'fg_ui_pre', 'fg_ui_layer', 'fg_ui_src', 'fg_ui_alpha', 'fg_feature', 'fg_tune')
     for k, v in rows:
         if k not in known: sys.exit(f'{g.id}: unknown frame generation key {k} (one of {", ".join(known)})')
     if not rows: return []
-    for k in ('fg_mv', 'fg_ui_pre', 'fg_ui_layer'):
+    for k in ('fg_mv', 'fg_ui_pre', 'fg_ui_layer', 'fg_ui_src', 'fg_ui_alpha'):
         if len(g.values(k)) > 1: sys.exit(f'{g.id}: {k}: one row at most')
     mv = g.get('fg_mv', 'off')
     if mv not in ('on', 'off'): sys.exit(f'{g.id}: fg_mv must be on or off: {mv}')
@@ -174,6 +174,11 @@ def fg_rows(g):
         if r and (len(r[0]) != 1 or not re.fullmatch(r'[0-9a-f]{16}', r[0][0])): sys.exit(f'{g.id}: {k} takes one fragment shader key of 16 lowercase hex digits: {r[0]}')
         keys[k] = r[0][0] if r else ''
     if bool(keys['fg_ui_pre']) != bool(keys['fg_ui_layer']): sys.exit(f'{g.id}: fg_ui_pre and fg_ui_layer go together (the picture without UI and the UI layer put over it)')
+    src, alpha = g.get('fg_ui_src', 'keys'), g.get('fg_ui_alpha', '0')   # fg_ui_src ndsr: the picture without UI at the NDSR stand-in (vka_fgui.c); fg_ui_alpha 1: the layer's alpha from the window's
+    if src not in ('keys', 'ndsr'): sys.exit(f'{g.id}: fg_ui_src must be keys or ndsr: {src}')
+    if src == 'ndsr' and keys['fg_ui_pre']: sys.exit(f'{g.id}: fg_ui_src ndsr takes the picture without UI at the NDSR stand-in: no fg_ui_pre / fg_ui_layer rows')
+    if alpha not in ('0', '1'): sys.exit(f'{g.id}: fg_ui_alpha must be 0 or 1: {alpha}')
+    if alpha == '1' and src != 'ndsr': sys.exit(f'{g.id}: fg_ui_alpha 1 needs fg_ui_src ndsr (the window\'s alpha written at the NDSR stand-in)')
     feat = 0
     for r in g.values('fg_feature'):
         if len(r) != 1 or r[0] not in FG_FEATURES: sys.exit(f'{g.id}: fg_feature takes one of {", ".join(FG_FEATURES)}: {r}')
@@ -189,6 +194,8 @@ def fg_rows(g):
     if feat & (1 << 14) and not feat & (1 << 13): sys.exit(f'{g.id}: fg_feature onespill is a rule of bothu: add fg_feature bothu')
     L = [f'#define DM_GAME_FG_MV {int(mv == "on")}', f'#define DM_GAME_FG_UI_PRE 0x{keys["fg_ui_pre"] or "0"}ull', f'#define DM_GAME_FG_UI_LAYER 0x{keys["fg_ui_layer"] or "0"}ull',
          f'#define DM_GAME_FG_FEATURES {feat:#x}']
+    if src == 'ndsr': L.append('#define DM_GAME_FG_UI_SRC 1')   # (only with the row: every other profile's header is unchanged)
+    if alpha == '1': L.append('#define DM_GAME_FG_UI_ALPHA 1')
     seen = set()
     for r in g.values('fg_tune'):
         if len(r) != 2 or r[0] not in FG_TUNE: sys.exit(f'{g.id}: fg_tune takes <name> <value>, the name one of {", ".join(FG_TUNE)}: {r}')
@@ -419,12 +426,22 @@ def header_one(g):
         sys.exit(f"{g.id}: low_ram_app_pool_mb must be 0 (not set) or 1024 MiB to below the profile's app_pool ({g.int('app_pool') >> 20} MiB): {lap}")
     lan = g.get('low_ram_addr_noplace', 'off')   # a pool placed by parts not placed whole for the pool's own address, only the parts its uses touch (vka_mem.c mtl_addr_noplace; DM_VK_ADDR_NOPLACE overrides)
     if lan not in ('on', 'off'): sys.exit(f'{g.id}: low_ram_addr_noplace must be on or off: {lan}')
+    xgs = g.get('xfb_gs', 'off')   # transform feedback captured from a geometry shader, with NVN2 control-section layouts (vka_tf.c; DM_VK_XFB_GS overrides): on / off
+    if xgs not in ('on', 'off'): sys.exit(f'{g.id}: xfb_gs must be on or off: {xgs}')
     vcr = g.get('vconv_range', 'off')   # vertex attributes converted on the CPU only over the vertices each draw reads (nvn_mtl.m vc_draw_range): on / off
     if vcr not in ('on', 'off'): sys.exit(f'{g.id}: vconv_range must be on or off: {vcr}')
     mml = g.get('mem_map_limit', 'on')   # MapPhysicalMemory refused beyond the application pool, as on Horizon (hle_svc.c): on / off
     if mml not in ('on', 'off'): sys.exit(f'{g.id}: mem_map_limit must be on or off: {mml}')
     gts = g.get('gpu_timestamps', 'submission')   # counter timestamps (nvn_mtl.m rep_ticks): submission = one time per submission, segment = the GPU start / end of the segment holding the report
     if gts not in ('submission', 'segment'): sys.exit(f'{g.id}: gpu_timestamps must be submission or segment: {gts}')
+    # Ambiguous input encodings, keyed by the network. vka_draw.c also checks the texture formats.
+    ndsr = {}
+    for r in g.values('ndsr_input'):
+        if (len(r) != 2 or not re.fullmatch('[0-9a-f]{16}', r[0]) or r[0] in ndsr
+                or r[1] not in ('rgb10_sqrt', 'rgba_linear')):
+            sys.exit(f'{g.id}: ndsr_input takes a unique compute key and rgb10_sqrt or rgba_linear: {r}')
+        ndsr[r[0]] = 1 if r[1] == 'rgb10_sqrt' else 2
+    networks = ', '.join(f'{{0x{k}ull, {v}}}' for k, v in ndsr.items())
     # vrs_passes: the passes a coarser fragment shading rate may take (vka_draw.c vrs_pass; DM_VK_VRS_PASSES overrides): shapes as the GPU profile prints them, ',' between
     vrsp = ','.join(x.strip() for x in g.get('vrs_passes', '').split(',') if x.strip())
     if any(not re.fullmatch(r'(c[0-7]:\d+ )*(c[0-7]:\d+|d:\d+)', w) for w in vrsp.split(',') if vrsp) or len(vrsp) > 200:
@@ -438,6 +455,8 @@ def header_one(g):
     om = g.get('op_mode', 'console')   # the operation mode reported at start (hle_oe.c dm_opmode; DM_OPMODE overrides): console = docked, handheld = touch screen in use (Super Mario Galaxy's pointer)
     if om not in ('console', 'handheld'): sys.exit(f'{g.id}: op_mode must be console or handheld: {om}')
     if pl == 'touch' and om != 'handheld': sys.exit(f'{g.id}: pad_layout touch needs op_mode handheld (the touch screen reaches the game only in handheld mode)')
+    tpm = re.fullmatch(r'([1-9][0-9]{2,3})x([1-9][0-9]{2,3})', g.get('touch_panel', '1280x720'))   # the touch screen's coordinate size the game expects (hle_touch.c): Switch 1's 1280x720, or a Switch 2 game's 1920x1080
+    if not tpm: sys.exit(f'{g.id}: touch_panel takes <width>x<height>, such as 1920x1080: {g.get("touch_panel")}')
     gvk = g.words('guest_vk', '')   # Android, a game that renders with Vulkan itself: the guest Vulkan layer's fixes it gets (vka_guest.c; GUEST_VK, each with a DM_VK_GUEST_* switch). None = none
     if [w for w in gvk if w not in GUEST_VK] or len(set(gvk)) != len(gvk): sys.exit(f'{g.id}: guest_vk takes words of {" ".join(GUEST_VK)}, each once: {" ".join(gvk)}')
     langs = g.words('languages', '')   # the console languages the game ships (hle_oe.c dm_lang_limit): the language it is given is one of them, as on a console, where the system gives a game only a language its control data lists. None = no limit
@@ -783,6 +802,7 @@ def header_one(g):
          f'#define DM_GAME_PROGRAM_ID 0x{int(g.get("program_id"), 16):016X}ull',
          f'#define DM_GAME_MODULES {{{", ".join(map(q, mods))}}}',
          f'#define DM_GAME_NMOD {len(mods)}',
+         f'#define DM_GAME_ROMFS_PROGRAM_FILE {q(g.get("romfs_program_file", ""))}',
          f'#define DM_GAME_ROMFS_MARKER {q(g.get("romfs_marker"))}',
          *(['#define DM_GAME_LOCAL_BCAT {' + ', '.join(bcat) + '}'] if bcat else []),
          f'#define DM_GAME_MEM_RESERVE {g.int("mem_reserve"):#x}ull',
@@ -819,6 +839,7 @@ def header_one(g):
          *([f'#define DM_GAME_SHARED_FONT_TTF {int(sf == "ttf")}'] if g.get('shared_font', '') else []),   # without the key the host decides by the SDK version (hle_sdk16.c)
          f'#define DM_GAME_PAD_LAYOUT {("simple", "full", "touch").index(pl)}',
          f'#define DM_GAME_OPMODE {int(om == "console")}',
+         f'#define DM_GAME_TOUCH_PANEL_W {int(tpm[1])}', f'#define DM_GAME_TOUCH_PANEL_H {int(tpm[2])}',
          *[f'#define DM_GAME_GVK_{w.upper()} {int(w in gvk)}' for w in GUEST_VK],
          f'#define DM_GAME_PERF_BOOST {int(pm == "boost")}',
          f'#define DM_GAME_LANGUAGES {q(" ".join(langs))}',
@@ -840,6 +861,7 @@ def header_one(g):
          f'#define DM_GAME_GPU_TS_SEGMENT {int(gts == "segment")}',
          f'#define DM_GAME_DRAW_BARRIERS_GAME {int(dbr == "game")}',
          f'#define DM_GAME_VCONV_RANGE {int(vcr == "on")}',
+         *([f'#define DM_GAME_XFB_GS {int(xgs == "on")}'] if g.get('xfb_gs', '') else []),   # without the key no line (vka_tf.c: off)
          f'#define DM_GAME_AV1_DAV1D {int(av1 == "dav1d")}',
          f'#define DM_GAME_PLACE_COALESCE_PCT {int(pcp) if pcp else -1}',
          *([f'#define DM_GAME_PLACE_PART_MB {int(ppm)}'] if g.get('place_part_mb', '') else []),   # without the key no line (vka_mem.c: 0, not set)
@@ -855,6 +877,7 @@ def header_one(g):
          '#define DM_GAME_SUBGROUP_ONE_LANE {' + (', '.join(sol) or '0') + '}', f'#define DM_GAME_NSUBGROUP_ONE_LANE {len(sol)}',
          '#define DM_GAME_MESH_VEGETATION_CUT {' + (', '.join(f'0x{k}ull' for k in vegetation) or '0') + '}',
          f'#define DM_GAME_NMESH_VEGETATION_CUT {len(vegetation)}',
+         '#define DM_GAME_NDSR_INPUT {' + (networks or '{0, 0}') + '}', f'#define DM_GAME_NNDSR_INPUT {len(ndsr)}',
          '#define DM_GAME_MESH_PREPASS_CUT {' + (', '.join(mpc) or '{0, 0, 0, 0}') + '}', f'#define DM_GAME_NMESH_PREPASS_CUT {len(mpc)}',
 
          '#define DM_GAME_FPS_STEPS {' + (', '.join(fst) or '{"", 0, 0, 0, 0, {0}}') + '}', f'#define DM_GAME_NFPS_STEPS {len(fst)}',

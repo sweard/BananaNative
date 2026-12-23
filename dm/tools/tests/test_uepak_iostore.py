@@ -158,11 +158,13 @@ class IoStore(unittest.TestCase):
 
     def test_framed_oodle_minimum_is_checked_before_decode(self):
         import shader_split as split
-        stream = b'\x8c\x06' + bytes(8)
+        stream = b'\x8c\x06\0\0\4' + bytes(5)
         short = struct.pack('<QI', 217, len(stream)) + stream
         plausible = struct.pack('<QI', uepak.LSLG_MIN_SIZE, len(stream)) + stream
+        material = struct.pack('<QI', 2048, 256) + b'\x8c\x0c' + bytes(254)
+        invalid = struct.pack('<QI', 16776960, 27392) + b'\x8c\x06\xff\xff\xff' + bytes(27387)
         with patch.object(split, '_OODLE', object()), patch.object(split, 'oodle_supposed', return_value=None) as decode:
-            split.ue_inline_shaders(short + plausible, 'fixture', [])
+            split.ue_inline_shaders(short + material + invalid + plausible, 'fixture', [])
         decode.assert_called_once_with(stream, uepak.LSLG_MIN_SIZE)
 
     def test_single_container_and_finish(self):

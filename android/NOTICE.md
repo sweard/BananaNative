@@ -5,13 +5,18 @@ which is MIT-licensed ([LICENSE](../LICENSE)).
 
 **The Android build that includes LSFG is GPL-3.0-or-later.** By default the host links Lossless Scaling frame generation, a C port of
 [Eden](https://git.eden-emu.dev/eden-emu/eden)'s implementation (itself based on [lsfg-vk](https://github.com/PancakeTAS/lsfg-vk)), in
-[`dm/gfx/vk_android/lsfg`](../dm/gfx/vk_android/lsfg/LICENSE.md), licensed GPL-3.0-or-later. An APK or `libnxhost.so` built with it is therefore distributed as a
+[`dm/gfx/vk_android/lsfg`](../dm/gfx/vk_android/lsfg/LICENSE.md), licensed GPL-3.0-or-later. To support Lossless Scaling 4 DLLs that ship DXBC
+compute shaders without precompiled FP16 SPIR-V twins, it also links [`dm/gfx/vk_android/lsfg/dxbc`](../dm/gfx/vk_android/lsfg/dxbc/LICENSE.md), an
+unmodified copy of [GameNative/dxbc](https://github.com/GameNative/dxbc) at commit `78ab59a8aaeb43cd1b0a5e91ba86722433a10b78` (a standalone
+extraction of [DXVK](https://github.com/doitsujin/dxvk) 2.6.2 under the zlib/libpng license, Copyright 2017–2023 Philip Rebohle, Joshua Ashton,
+Robin Kertels, Jeffrey Ellison) together with its bundled Khronos SPIR-V headers (`spirv.hpp` and `GLSL.std.450.h`, Copyright 2014–2024 The Khronos
+Group Inc., MIT-style Khronos license preserved in each header), through the thin GPL-3.0-or-later bridge `lsfg_dxbc.{h,cpp}`. An APK or
+`libnxhost.so` built with it is therefore distributed as a
 whole under the GNU General Public License, version 3 or later ([COPYING](../dm/gfx/vk_android/lsfg/COPYING)); whoever passes such an APK on must offer its
 complete source (this repository at the commit in the build tag). The MIT files keep their MIT license on their own; the rest of nxnative (the Mac and iPhone
-builds) stays MIT. `./gradlew apk -PnxLsfg=false` builds an APK without LSFG; it is still GPL-3.0-or-later as a whole when it carries the on-device packer, whose translator is GPL too (below).
+builds) stays MIT. `./gradlew apk -PnxLsfg=false` builds an APK without LSFG or `dxbc`; it is still GPL-3.0-or-later as a whole when it carries the on-device packer, whose translator is GPL too (below).
 
 The LSFG 4.0 Vulkan graph adapts [LSFG4-Android](https://github.com/snoozeGG/LSFG4-Android/tree/96e093c4d303dbb9634bbaca802ef9d0e1792471/LSFG-Android-Application/app/src/main/cpp/lsfg4) and [MAKO](https://github.com/eugeniosegala/MAKO) under GPL-3.0-or-later.
-LSFG builds also link the [standalone DXVK DXBC translator](https://github.com/snoozeGG/LSFG4-Android/tree/96e093c4d303dbb9634bbaca802ef9d0e1792471/lsfg-vk-android/thirdparty/dxbc) under the [zlib/libpng license](https://github.com/snoozeGG/LSFG4-Android/blob/96e093c4d303dbb9634bbaca802ef9d0e1792471/lsfg-vk-android/thirdparty/dxbc/LICENSE.md). Include that pinned source with the corresponding source for LSFG builds.
 
 The in-host online services link [Mbed TLS 4.3.0 and its bundled TF-PSA-Crypto](https://github.com/Mbed-TLS/mbedtls/releases/tag/mbedtls-4.3.0) under the Apache-2.0 option and [nghttp2 1.71.0](https://github.com/nghttp2/nghttp2/releases/tag/v1.71.0) under MIT. The release archives verified by `scripts/fetch_online_deps.py` carry their license and copyright notices.
 
@@ -99,8 +104,8 @@ headers (MIT, [dm/third_party/fidelityfx-fsr1](../dm/third_party/fidelityfx-fsr1
 Super Resolution 3.1's upscaler passes from the FidelityFX SDK 1.1.4, compiled to SPIR-V (`dm/gfx/vk_android/fsr3/*.h`): Copyright (c) Advanced Micro Devices, Inc., under the MIT
 license in [dm/third_party/fidelityfx-fsr3](../dm/third_party/fidelityfx-fsr3/LICENSE.txt).
 
-`Lossless.dll` belongs to Lossless Scaling (proprietary, sold separately). It is never in this repository or in an APK: the user supplies their own copy, which the
-launcher finds on the phone or lets the user pick, and copies into the app's private files.
+`Lossless.dll` belongs to Lossless Scaling (proprietary, sold separately). Neither the DLL nor any SPIR-V translated from it is ever in this repository or in an APK: the user supplies their own local copy, which the
+launcher finds on the phone or lets the user pick and copies into the app's private files, and DXBC shaders from Lossless Scaling 4 are translated in memory on load.
 
 Custom GPU drivers are never in this repository or in an APK either. The launcher's **Download…** (`DriverFetch.java`) fetches a driver zip only when the user
 taps it, from the public GitHub release pages of [MrPurple666/purple-turnip](https://github.com/MrPurple666/purple-turnip),

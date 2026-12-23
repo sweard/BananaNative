@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'dm/games'))
 import game  # noqa: E402
 
-TABLES = ('DRS_CTL FPS_HALF_DRAW FPS_STEPS FPS_VMODE MESH_PREPASS_CUT MESH_VEGETATION_CUT MONOLITH_DISPLAY '
+TABLES = ('DRS_CTL FPS_HALF_DRAW FPS_STEPS FPS_VMODE MESH_PREPASS_CUT MESH_VEGETATION_CUT MONOLITH_DISPLAY NDSR_INPUT '
           'RENDER_CFG RENDER_QUALITY RES_LEVELS RT_POOL SHAPE_TABLE SUBGROUP_ONE_LANE WINDOW_FN WINDOW_ROW '
           'WINDOW_TABLE LOCAL_BCAT UE_SET').split()
 STRINGS = ('MODULES', 'DISPLAY_VERSIONS')
@@ -32,7 +32,7 @@ def generate(ids, out):
                 'PLACE_PART_MB': '0', 'LOW_RAM_ADDR_NOPLACE': '0',
                 'TWB_TARGET_W': '0', 'TWB_TARGET_H': '0', 'TWB_TARGET_FORMAT': '0', 'TWB_TARGET_FLAGS': '0',
                 'WINDOW_TABLE': '{{"", 0, 0, {0}, {0}, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, {{0, 0, 0, 0}}, 0, {0}, 0, 0, {{0, 0, 0, {0}}}}}',
-                'NWINDOW_TABLE': '0'}
+                'NWINDOW_TABLE': '0', 'XFB_GS': '0'}
     fg = ROOT / 'dm/gfx/vk_android/vka_fgprof.c'
     defaults.update(re.findall(r'^#define DM_GAME_(FG_\w+) (\S+)', fg.read_text(), re.M))
     for title in ids:

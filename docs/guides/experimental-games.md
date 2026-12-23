@@ -56,6 +56,12 @@ Back to the [guides](README.md).
   checked by ear.
 - Details for contributors: [its game note](../../dm/games/040032B023CA4000/README.md).
 
+## Persona 3 Reload (Nintendo Switch 2) (`040091C0232EE000`)
+
+- Update **262144** reached Iwatodai Station on both drivers with a prebuilt opening shader library. Movement ran at about 30 fps on Turnip and 5 fps on the Qualcomm system driver.
+- With only runtime shader compilation, the HUD appeared over a broken background. Turnip can show excessive bloom and incorrect lighting even with the opening library.
+- See [the game note](../../dm/games/040091C0232EE000/README.md) for test conditions and missing shaders.
+
 ## How to help
 
 - **Play and report.** Open an issue ([Troubleshooting](troubleshooting.md#opening-an-issue)) with the log (**Share

@@ -5,6 +5,7 @@
 // geometry shader gets a degenerate primitive where a run emits nothing (vka_spv_gs_fill)
 #include "../../gfx/vk_android/vka_spvpatch.h"
 #include "../../gfx/vk_android/vka_selftest_spv.h"
+#include "../../gfx/vk_android/vka_depthcopy_spv.h"
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -516,6 +517,21 @@ static const uint32_t SPV_QUAD_FRAG[] = {
 int main(void) {
     int val = have_val();
     size_t n = sizeof SPV_TRI_VERT / 4, on = 0; char err[200] = "";
+    {   // A screen triangle copying depth has just one output, gl_FragDepth.
+        size_t words = sizeof vka_depthcopy_frag / 4, count = 0;
+        uint32_t *aux = vka_spv_depth_color(vka_depthcopy_frag, words, &count);
+        CHECK(aux && count == words + 12, "depth-only shader gets a scalar colour output");
+        if (aux) {
+            unsigned mirrored = 0;
+            for (size_t i = 5; i + 5 < count; i += aux[i] >> 16)
+                if (aux[i] == 0x3003e && aux[i+3] == 0x3003e && aux[i+1] == vka_depthcopy_frag[3] && aux[i+2] == aux[i+5]) mirrored++;
+            CHECK(mirrored == 1, "depth and colour stores share the same SSA value");
+            CHECK(!vka_spv_depth_color(aux, count, &words), "leave shaders with another output alone");
+            if (val) CHECK(validate(aux, count, "depth colour"), "valid depth and colour SPIR-V");
+            free(aux);
+        }
+        CHECK(!vka_spv_depth_color(SPV_TRI_VERT, n, &count), "no colour workaround for vertex shaders");
+    }
     {   // depth = fma(product, k, product) + k, with a precise product and a separate colour add.
         static const uint32_t shader[] = {
             0x07230203, 0x00010000, 0x00070000, 0x00000010, 0x00000000, 0x00020011, 0x00000001, 0x0006000b,

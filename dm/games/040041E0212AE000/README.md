@@ -80,6 +80,10 @@ Regression level: moderate, because shared shader extraction and translation cha
 
 The v262144 targeted scan now reads 445 of 3,355 files. Its tables and shader package match the full scan, including the 31 mesh-to-pixel pairs in the shader facts.
 
+## Fast Prepare
+
+The v262144 full scan on the AYN Thor matched the profile and found [555 shader source files](shader_files.tsv).
+
 ## Found on this game
 
 - [Targeted scan fell back on legacy mesh pairs](../../../docs/reference/packing.md#legacy-mesh-pairs-trigger-a-full-shader-scan-android).

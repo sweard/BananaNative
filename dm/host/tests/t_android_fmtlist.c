@@ -52,6 +52,13 @@ int main(void) {
     packed.nx = 1;
     CHECK(!vkfl_rgb9e5_storage(&packed, B10G11R11, u), "no integer view");
     CHECK(vkfl_rgb9e5_storage(&packed, R32_UINT, u), "integer base, RGB9E5 view");
+    const uint32_t gpu = 0x43050a01, depth = 0x20;
+    CHECK(vkfl_turnip_depth_array(gpu, 124, 3, 0x37), "sampled D16 array on the affected GPU");
+    CHECK(!vkfl_turnip_depth_array(gpu, 124, 1, 0x37), "single-layer D16 keeps compression");
+    CHECK(!vkfl_turnip_depth_array(gpu, 126, 3, 0x37), "D32 array keeps compression");
+    CHECK(!vkfl_turnip_depth_array(gpu, 124, 3, depth), "depth only");
+    CHECK(!vkfl_turnip_depth_array(gpu, 124, 3, SAMPLED), "no depth writes");
+    CHECK(!vkfl_turnip_depth_array(0, 124, 3, 0x37), "other GPU");
     printf("t_android_fmtlist: %s\n", fails ? "FAILED" : "ok");
     return fails != 0;
 }

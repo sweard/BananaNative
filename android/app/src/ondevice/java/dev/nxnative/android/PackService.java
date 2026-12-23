@@ -779,7 +779,7 @@ public final class PackService extends Service {
                 }
                 // Try anyway: the split need not be the profile's list byte for byte; vk_android_build.py still finds each shader by its key, and with DMSH_VK_REQUIRE_ALL=0 (below)
                 // writes the library without the shaders this build of the game lacks, counted in one [RED] line of shaders.log
-                String bad = j.tryAnyway() ? null : splitMatchesProfile(j, split);
+                String bad = splitMatchesProfile(j, split);
                 if (bad != null) return bad;
                 tool = "dm/gfx/tools/vk_android_build.py";
                 argv = new String[] {"--target", "vulkan", new File(split, "pkg").getPath(), lib.getPath()};
@@ -988,10 +988,16 @@ public final class PackService extends Service {
     private String splitMatchesProfile(Job j, File split) {
         if (engine.simulated()) return null;
         File have = new File(split, "shader_map.tsv");
+        boolean empty;
         try {
             File want = new File(PackNative.repo(), "dm/games/" + j.titleId() + "/shader_map.tsv");
-            if (ShaderLibs.sameMap(want, have)) return null;   // row by row: the comment lines are the split tool's wording, which changed (ShaderLibs.tableRows)
-            if (ShaderLibs.absentOptional(want.getParentFile(), have, j.version()) != null) return null;   // a registered build that lacks only the profile's optional shaders, or only what another listed version of the game has (the shaders step leaves them out)
+            // Try anyway relaxes the comparison, not the requirement that the split found shaders (pack_android.py empty_split).
+            empty = !ShaderLibs.noShaderStep(j.titleId()) && !ShaderLibs.hasShaderEntry(have);
+            if (!empty) {
+                if (!want.isFile() || j.tryAnyway()) return null;
+                if (ShaderLibs.sameMap(want, have)) return null;   // compare rows, ignoring the split tool's header comments
+                if (ShaderLibs.absentOptional(want.getParentFile(), have, j.version()) != null) return null;
+            }
         } catch (IOException | RuntimeException | UnsatisfiedLinkError e) {
             // the app's own list is missing (work() refuses a game this APK does not include, so this is an app built without the profile's tables) or the split's
             String why = "cannot compare the dump's shaders with the app's list: " + e.getMessage();
@@ -1027,6 +1033,12 @@ public final class PackService extends Service {
                     + "dump the game again, then tap Retry.", "Not read: " + String.join("\n", skipped) + "\n" + log, PrepareText.FIX_RETRY);
             return "the split could not read " + skipped.size() + (skipped.size() == 1 ? " file" : " files") + " of the dump (" + skipped.get(0)
                     + "), so its shaders are not the ones this app knows for " + j.name() + ". The file may be damaged: dump the game again, then Retry";
+        }
+        if (empty) {
+            String why = "The split found no usable NVN shaders in shader_map.tsv for " + j.name() + ". Check the dump and retry.";
+            failure = new PrepareText.Failure(PrepareText.failedText(Tx.s(R.string.prepare_step_finding_the_shaders), "", false),
+                    why + "\n" + log, PrepareText.FIX_RETRY);
+            return why;
         }
         failure = PrepareText.shadersDiffer(j.name(), Profile.versionName(j.version()), "The split's " + have.getName() + " differs from the app's dm/games/" + j.titleId()
                 + "/shader_map.tsv.\n" + log);

@@ -46,6 +46,10 @@ The exhibits use the Joy-Con 2's features: the mouse sensor, the Joy-Con 2 npad 
 - RAM saver is not enough on its own: a run with it (2026-11-16, 20:35) was killed by the low-memory killer 10 s in at 4.9 GB resident, while the player's run lived; a smaller reported total (`DM_APP_POOL_MB=6144`) made the game map more (6.75 GB, killed at 5.2 GB resident), so it does not size its memory from that total.
 - Upstream also logged `[RED] nn::codec H.264: a packet refused with 12 pictures waiting for a released buffer` a few times in the videos, and `[RED] stage 0 cb7 has no uniform buffer bound` once.
 
+## Fast Prepare
+
+The v262144 full scan on the AYN Thor matched the profile and found [59 shader source files](shader_files.tsv).
+
 ## Found on this game
 
 - [Targeted scan fell back on legacy mesh pairs](../../../docs/reference/packing.md#legacy-mesh-pairs-trigger-a-full-shader-scan-android).

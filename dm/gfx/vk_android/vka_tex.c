@@ -339,7 +339,7 @@ static vka_img *g_lrz_prev;   // the depth image of the last pass that had one (
 // finalizes and makes again its half- and quarter-resolution targets' texture objects: one 960x540 target was made 118 times in 30 s, and 1.5-3 GiB of images were made
 // per 30 s, most of them made before. Only the Finalize path parks (g_park_ok); an eviction, a pool's drop or the expiry lets the image go at once
 enum { PARK_N = 256 };
-static struct { vka_img *im; uint64_t frame; } g_park[PARK_N];
+static struct { vka_img *im; uint64_t frame; int frame_only; } g_park[PARK_N];
 static int g_npark, g_park_ok; static uint64_t g_park_n, g_park_revived, g_park_expired;   // (under g_tmu)
 static uint64_t g_sup_n, g_sup_ev;   // DM_VK_IMG_SUPERSEDE: GPU-written images marked superseded, and evicted so (under g_tmu)
 static int park_frames(const vka_img *im, int configured) {
@@ -348,15 +348,24 @@ static int park_frames(const vka_img *im, int configured) {
 }
 static int park_add(vka_img *im) {
     int configured = VKA_ENV("DM_VK_IMG_PARK", -1);
-    if (!park_frames(im, configured) || g_npark >= (configured < 0 ? 32 : PARK_N)) return 0;
-    im->refs = 1;   // the parking list owns this reference until it expires or a new texture takes it
-    g_park[g_npark].im = im; g_park[g_npark].frame = vka_frame(); g_npark++; g_park_n++; return 1;
+    if (!park_frames(im, configured) || g_npark >= PARK_N) return 0;
+    uint64_t frame = vka_frame();
+    // A resolution change can retire a full set of targets while the replay still reads this frame's draws.
+    // Keep the 32-entry reuse budget across frames. Beyond it, retain only GPU storage touched in the current
+    // frame, until the next frame's first prune. Otherwise a later sample can recreate the same target empty.
+    int frame_only = configured < 0 && g_npark >= 32;
+    if (frame_only && (!frame || im->last_frame != frame)) return 0;
+    g_park[g_npark].frame_only = frame_only;
+    // The parking list takes the texture reference as it stands. A concurrent view keeps its own reference.
+    g_park[g_npark].im = im; g_park[g_npark].frame = frame; g_npark++; g_park_n++; return 1;
 }
 static int park_del(vka_img *im) { for (int i = 0; i < g_npark; i++) if (g_park[i].im == im) { g_park[i] = g_park[--g_npark]; return 1; } return 0; }
 static void unref_locked(vka_img *im) {
     atomic_fetch_add_explicit(&g_tgen, 1, memory_order_release);
+    // Finalize may run while the recording thread holds a view. Transfer the last texture reference before dropping it,
+    // or release_view_locked will destroy the GPU content when it drops the temporary hold. Other serials still own their references.
+    if (g_park_ok && !im->smap_n && im->refs == im->holds + 1 && !im->par && !im->nkids && !im->is_video && park_add(im)) return;
     if (--im->refs) return;
-    if (g_park_ok && !im->par && !im->nkids && !im->holds && !im->is_video && park_add(im)) { map_del_im(im); return; }
     if (g_lrz_prev == im) g_lrz_prev = NULL;   // (vka_lrz_touch)
     map_del_im(im);
     if (im->par) {   // a level child: destroyed after its last use, then its reference on the parent let go (the parent's image outlives the child's views' use)
@@ -375,7 +384,7 @@ static void park_expire(uint64_t cur) {   // caller holds g_tmu: parked images p
     int configured = VKA_ENV("DM_VK_IMG_PARK", -1);
     for (int i = 0; i < g_npark; ) {
         vka_img *im = g_park[i].im;
-        if (cur - g_park[i].frame >= (uint64_t)park_frames(im, configured)) { g_park[i] = g_park[--g_npark]; g_park_expired++; unref_locked(im); }
+        if ((g_park[i].frame_only && cur != g_park[i].frame) || cur - g_park[i].frame >= (uint64_t)park_frames(im, configured)) { g_park[i] = g_park[--g_npark]; g_park_expired++; unref_locked(im); }
         else i++;
     }
 }
@@ -749,7 +758,11 @@ static vka_img *img_create_(const tex_t *t, const vka_fmt *f, uint32_t base, int
     _Static_assert(VKFL_RGB9E5 == VK_FORMAT_E5B9G9R9_UFLOAT_PACK32 && VKFL_R32_UINT == VK_FORMAT_R32_UINT, "vka_fmtlist.h packed views");
     VkImageCompressionControlEXT compression = {VK_STRUCTURE_TYPE_IMAGE_COMPRESSION_CONTROL_EXT,
         .pNext = (void *)ci.pNext, .flags = VK_IMAGE_COMPRESSION_DISABLED_EXT};
-    if (V.image_compression_control && vkfl_rgb9e5_storage(&im->fl, f->vk, u)) ci.pNext = &compression;
+    // Driver workaround: the Turnip-only feature also covers sampled D16 depth arrays (docs/reference/rendering.md).
+    _Static_assert(VKFL_D16 == VK_FORMAT_D16_UNORM && VKFL_USAGE_SAMPLED == VK_IMAGE_USAGE_SAMPLED_BIT &&
+                   VKFL_USAGE_DEPTH == VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, "vka_fmtlist.h depth arrays");
+    if (V.image_compression_control && (vkfl_rgb9e5_storage(&im->fl, f->vk, u) ||
+        vkfl_turnip_depth_array(V.props.deviceID, f->vk, im->layers, u))) ci.pNext = &compression;
     VkResult r = vk.vkCreateImage(V.dev, &ci, NULL, &im->img);
     if (r && res) { VRED_ONCE("sparse residency image of serial %llu: vkCreateImage %d: dense images instead", (unsigned long long)t->serial, r); *why = 2; free(im); return NULL; }
     if (r) { VRED("texture serial %llu %ux%ux%u format %#x (VkFormat %d) levels %u layers %u samples %u: vkCreateImage %d", (unsigned long long)t->serial, im->w, im->h, im->depth, d->format, f->vk, im->levels, im->layers, im->samples, r); free(im); return NULL; }
@@ -1656,11 +1669,14 @@ static int g_gpu_end;   // highest representable Vulkan pool slot registered, pl
 // are written again at this submission (vka_tex_prepare); then everything is uploaded
 static uint64_t g_rebase;
 static unsigned redirty_ids(vka_img *im) {   // the texture IDs registered with im's texture, written again at this submission (caller holds g_tmu)
+    if (!im->smap_n) return 0;
+    smap_ent *only = vksm_single(&g_smap, im);
     unsigned nid = 0;
     for (int i = 0; i < g_ntreg; i++) {
         const treg_ent *t = treg_at(i); int id = treg_id(i);
         if (!t->t.serial || id >= TREG_GPU) continue;
-        smap_ent *e = map_get(t->t.serial);
+        if (only && t->t.serial != only->serial) continue;
+        smap_ent *e = only ? only : map_get(t->t.serial);
         if (e && e->im == im) { dirty(&g_tdirty, &g_ntd, &g_tdcap, &g_tdflag, TREG_GPU, id); nid++; }
     }
     return nid;
@@ -2509,7 +2525,14 @@ static vka_img *level_child(const tex_t *t, const vka_fmt *f) {
     return NULL;
 }
 
-vka_img *vka_tex_get(const tex_t *t, VkCommandBuffer cb) {
+static void hold_view_locked(vka_img *im, uint64_t fence) {
+    im->refs++;
+    im->holds++;
+    if (im->last_fence < fence) im->last_fence = fence;
+}
+// A descriptor must take its hold in the same critical section that finds or makes the image. Finalize on the game
+// thread can remove the serial as soon as g_tmu is released, even while the replay is still recording that draw.
+static vka_img *tex_get(const tex_t *t, VkCommandBuffer cb, uint64_t view_fence) {
     if (!t || !t->serial || !vka_ok()) return NULL;
     pthread_mutex_lock(&g_tmu);
     smap_ent *e = map_get(t->serial);
@@ -2535,6 +2558,7 @@ vka_img *vka_tex_get(const tex_t *t, VkCommandBuffer cb) {
                 VLOG("texture serial %llu: late video pool detection, marked linear (stride %u)", (unsigned long long)im->serial, im->d.stride);
             }
         }
+        if (im && view_fence) hold_view_locked(im, view_fence);
         pthread_mutex_unlock(&g_tmu);
         return im;
     }
@@ -2606,10 +2630,12 @@ vka_img *vka_tex_get(const tex_t *t, VkCommandBuffer cb) {
     }
     if (im) { im->last_frame = vka_frame(); touch_fence_locked(im); }
     map_put(t->serial, im);
+    if (im && view_fence) hold_view_locked(im, view_fence);
     pthread_mutex_unlock(&g_tmu);
     if (throttle) vka_up_throttle();
     return im;
 }
+vka_img *vka_tex_get(const tex_t *t, VkCommandBuffer cb) { return tex_get(t, cb, 0); }
 vka_img *vka_tex_acquire(uint64_t serial) {
     pthread_mutex_lock(&g_tmu); smap_ent *e = map_get(serial); vka_img *im = e ? e->im : NULL; if (im) { im->refs++; im->holds++; im->last_frame = vka_frame(); touch_fence_locked(im); } pthread_mutex_unlock(&g_tmu); return im;
 }
@@ -2845,18 +2871,19 @@ static int tex_obj_holds(uintptr_t obj, uint64_t serial) {   // read through the
     return seen.magic == MAGIC('T', 'E', 'X', 0) && seen.serial == serial;
 }
 void mtl_tex_init(const tex_t *t) { if (!t || !t->serial) return; pthread_mutex_lock(&g_tmu); vto_own(&g_tex_own, t->serial, t); pthread_mutex_unlock(&g_tmu); }
-void mtl_tex_release(tex_t *t) {
+int mtl_tex_release(tex_t *t) {
     pthread_mutex_lock(&g_tmu);
     if (!vto_release(&g_tex_own, t->serial, t, tex_obj_holds)) {
         static _Atomic uint64_t n; uint64_t k = atomic_fetch_add(&n, 1) + 1;
         if (k <= 4 || !(k & (k - 1))) VLOG("texture serial %llu: Finalize of a copy of its texture object, the original still holds it: its image stays (%llu so far)", (unsigned long long)t->serial, (unsigned long long)k);
-        pthread_mutex_unlock(&g_tmu); return;
+        pthread_mutex_unlock(&g_tmu); return 0;
     }
     smap_ent *e = map_get(t->serial); vka_img *im = e ? e->im : NULL;
     if (e) map_del(t->serial);
     cpuw_take(t->serial, 0);
     if (im) { g_park_ok = 1; unref_locked(im); g_park_ok = 0; }   // (DM_VK_IMG_PARK: the image may wait for a texture object of the same storage and shape)
     pthread_mutex_unlock(&g_tmu);
+    return 1;
 }
 // Textures the GPU wrote in this submission whose content is copied back into their storage. Metal makes a linear texture on the pool buffer, so what the GPU renders there
 // is in guest memory for the CPU to read (agl reads small linear render targets back on the CPU, such as a 1x1 R16F one in Donkey Kong Bananza's level); here the image is
@@ -3347,8 +3374,8 @@ static int *g_sdirty; static int g_nsd, g_sdcap;
 static uint8_t *g_sdflag;
 static VkDescriptorSetLayout g_dsl; static VkDescriptorPool g_dpool; static VkDescriptorSet g_set;
 static uint32_t g_ntex_slots, g_nsamp_slots, g_nimg_slots;
-typedef struct { samp_par p; VkSampler s[2]; } samp_ent; static samp_ent *g_samp; static int g_nsamp;
-static VkSampler (*g_sres)[2]; static int g_nsres;   // the sampler of each registered ID, found once per registration (sampler_of searches every distinct sampler)
+typedef struct { samp_par p; VkSampler s[3]; } samp_ent; static samp_ent *g_samp; static int g_nsamp;
+static VkSampler (*g_sres)[3]; static int g_nsres;   // the sampler of each registered ID, found once per registration (sampler_of searches every distinct sampler)
 static VkImageView g_null_view;
 
 // ---------- Texture pool reads (DM_VK_POOL_FB) ----------
@@ -3566,7 +3593,7 @@ void mtl_reg_samp(int id, const samp_par *p) {
     if (id < 0 || id >= 4096 * 4) return;
     pthread_mutex_lock(&g_tmu);
     if (id >= g_nsreg) { int n = g_nsreg ? g_nsreg : 256; while (n <= id) n *= 2; g_sreg = realloc(g_sreg, (size_t)n * sizeof *g_sreg); memset(g_sreg + g_nsreg, 0, (size_t)(n - g_nsreg) * sizeof *g_sreg); g_nsreg = n; }
-    if (id < g_nsres) g_sres[id][0] = g_sres[id][1] = VK_NULL_HANDLE;
+    if (id < g_nsres) g_sres[id][0] = g_sres[id][1] = g_sres[id][2] = VK_NULL_HANDLE;
     g_sreg[id] = *p; dirty(&g_sdirty, &g_nsd, &g_sdcap, &g_sdflag, 4096 * 4, id);
     if (!g_sver) g_sver = calloc(4096 * 4, sizeof *g_sver);
     if (g_sver) atomic_fetch_add_explicit(&g_sver[id], 1, memory_order_release);
@@ -3594,10 +3621,10 @@ static int sampler_equal(const samp_par *a, const samp_par *b) {
     memcpy(ka, a, sizeof ka); memcpy(kb, b, sizeof kb);
     return !memcmp(ka, kb, sizeof ka);
 }
-static VkSampler sampler_of(const samp_par *p, int integer) {
+static VkSampler sampler_of(const samp_par *p, int variant) {
     int i = 0;
     for (; i < g_nsamp; i++) if (sampler_equal(&g_samp[i].p, p)) break;
-    if (i < g_nsamp && g_samp[i].s[integer]) return g_samp[i].s[integer];
+    if (i < g_nsamp && g_samp[i].s[variant]) return g_samp[i].s[variant];
     if (i == g_nsamp && g_nsamp >= (int)g_nsamp_slots) { VRED_ONCE("more than %u distinct samplers", g_nsamp_slots); return VK_NULL_HANDLE; }
     int mip = p->minf >= NVN_MIN_FILTER_NEAREST_MIPMAP_NEAREST;
     float lod_min, lod_max; sampler_lod(p, &lod_min, &lod_max);
@@ -3620,7 +3647,14 @@ static VkSampler sampler_of(const samp_par *p, int integer) {
         if (V.minmax) ci.pNext = &red;
         else VRED_ONCE("sampler reduction mode %d not applied: the device has no samplerFilterMinmax", p->reduction);
     } else if (p->reduction) VRED_ONCE("sampler reduction mode %d not applied: not an NVN reduction mode", p->reduction);
-    if (integer) {   // Integer image views cannot use linear filtering. Keep the sampler's addressing and LOD range.
+    // A non-filterable float view still needs float borders and the original
+    // address modes. Comparison and min/max reduction have separate rules.
+    if (variant == 2 && !ci.compareEnable && !ci.pNext) {
+        ci.magFilter = ci.minFilter = VK_FILTER_NEAREST;
+        ci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+        ci.anisotropyEnable = VK_FALSE;
+    }
+    if (variant == 1) {   // Integer image views cannot use linear filtering. Keep the sampler's addressing and LOD range.
         ci.magFilter = ci.minFilter = VK_FILTER_NEAREST;
         ci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
         ci.anisotropyEnable = ci.compareEnable = VK_FALSE;
@@ -3633,7 +3667,7 @@ static VkSampler sampler_of(const samp_par *p, int integer) {
         g_samp = realloc(g_samp, (size_t)(g_nsamp + 1) * sizeof *g_samp);
         g_samp[g_nsamp++] = (samp_ent){.p = *p};
     }
-    g_samp[i].s[integer] = s;
+    g_samp[i].s[variant] = s;
     return s;
 }
 static VkComponentSwizzle swz1(int n) { return n >= 0 && n <= 5 ? (VkComponentSwizzle)(n + 1) : VK_COMPONENT_SWIZZLE_IDENTITY; }   // NVN ZERO ONE R G B A = Vulkan's minus 1
@@ -3789,18 +3823,6 @@ static int treg_dead(int id, const treg_ent *e) {
     if (dead) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VLOG("texture ID %d (serial %llu, storage %p): its pool %p was finalized after the registration: null view", id, (unsigned long long)e->t.serial, (void *)e->t.mem, (const void *)e->t.pool); }
     return dead;
 }
-static vka_img *hold_view_locked(uint64_t serial, uint64_t fence) {
-    smap_ent *entry = serial ? map_get(serial) : NULL;
-    vka_img *im = entry ? entry->im : NULL;
-    if (im) {
-        // Finalize can remove the map reference during view creation. Once
-        // resolved, the view remains live through the submission using it.
-        im->refs++;
-        im->holds++;
-        if (im->last_fence < fence) im->last_fence = fence;
-    }
-    return im;
-}
 static void release_view_locked(vka_img *im) {
     if (!im) return;
     im_unhold_locked(im);
@@ -3819,17 +3841,20 @@ static void write_tex(int id, VkCommandBuffer cb, uint64_t fence, VkWriteDescrip
     // A slot the GPU read through the pool while it held the null view (PFB_WANT, "Texture pool reads") is made here as a first use: the image the read asked for
     int want = g_pfb_st && (g_pfb_st[id] & PFB_WANT), eager = want || VKA_ENV("DM_VK_EAGER_TEX", 0);
     if (want) g_pfb_st[id] &= (uint8_t)~PFB_WANT;
+    vka_img *im;
     if (eager) {
         pthread_mutex_unlock(&g_tmu);
         nvn_pool_use(1);
         g_first_sampled = !e->img;   // (a texture ID in the sampled table: a first use here is a sample, storage_sampled_content)
-        if (!treg_dead(id, e)) vka_tex_get(&e->t, cb);
+        im = treg_dead(id, e) ? NULL : tex_get(&e->t, cb, fence ? fence : vka_fence_last() + 1);
         g_first_sampled = 0;
         nvn_pool_use(0);
-        pthread_mutex_lock(&g_tmu);
+    } else {
+        smap_ent *entry = e->t.serial ? map_get(e->t.serial) : NULL;
+        im = entry ? entry->im : NULL;
+        if (im) hold_view_locked(im, fence);
+        pthread_mutex_unlock(&g_tmu);
     }
-    vka_img *im = hold_view_locked(e->t.serial, fence);
-    pthread_mutex_unlock(&g_tmu);
     // (img_storage_upgrade runs without nvn_pool_use: it copies image to image and never reads the storage)
     int writable = !e->img || vka_tex_own(im, cb);
     if (im && e->img && writable && !(im->usage & VK_IMAGE_USAGE_STORAGE_BIT)) { pthread_mutex_lock(&g_tmu); img_storage_upgrade(im, cb, VK_FORMAT_UNDEFINED); pthread_mutex_unlock(&g_tmu); }
@@ -3884,11 +3909,11 @@ static int dim_view_type(uint8_t dim) {
     default: return -1;
     }
 }
-typedef struct { int id; uint8_t dim, single; uint32_t ver, gen; vka_img *im; VkImageView v; uint64_t fence; } vmemo;
-static VkImageView id_view(int id, VkCommandBuffer cb, uint8_t dim, int storage, vmemo *memo, VkFormat force);
+typedef struct { int id; uint8_t dim, single; uint32_t ver, gen; vka_img *im; VkImageView v; uint64_t fence; int nearest; } vmemo;
+static VkImageView id_view(int id, VkCommandBuffer cb, uint8_t dim, int storage, vmemo *memo, VkFormat force, int *nearest);
 VkImageView vka_tex_id_view(int id, VkCommandBuffer cb, uint8_t dim, int storage, VkImageLayout *layout) {
     if (layout) *layout = VK_IMAGE_LAYOUT_GENERAL;
-    return id_view(id, cb, dim, storage, NULL, VK_FORMAT_UNDEFINED);
+    return id_view(id, cb, dim, storage, NULL, VK_FORMAT_UNDEFINED, NULL);
 }
 static int in_fb(const vka_img *im) { for (int i = 0; i < g_nfb; i++) if (g_fb_im[i] == im) return 1; return 0; }   // (a view of a pass's own target is cut to its other levels: view_of)
 // Texture ID id stands for an image the open pass draws into (any level): 1 = colour attachment, 2 = depth / stencil attachment, 0 = neither. A draw sampling it after a
@@ -3917,7 +3942,7 @@ int vka_tex_id_ds_planes(int id) {
     pthread_mutex_unlock(&g_tmu);
     return r;
 }
-static vmemo g_vm[2048]; static struct { int id; uint32_t ver; VkSampler s; } g_sm[2][512];
+static vmemo g_vm[2048]; static struct { int id; uint32_t ver; VkSampler s; } g_sm[3][512];
 static inline vmemo *vm_slot(int id, uint8_t dim) { return &g_vm[((unsigned)id * 7u + dim) & 2047]; }
 // A one-level image always gives the same sampled view, even as an attachment (fb_view_levels).
 // Capture this while the image is held. The pass hazard checks still test the actual attachment.
@@ -3940,12 +3965,12 @@ int vka_tex_id_in_pass_rec(int id, uint8_t dim) {
     return vka_tex_id_in_pass(id);
 }
 // vka_tex_id_view for the recording thread (one thread at a time: the replay worker, or the submitting thread inline), with the memo; storage images take the full path
-VkImageView vka_tex_id_view_rec(int id, VkCommandBuffer cb, uint8_t dim, int storage, VkImageLayout *layout) {
+static VkImageView view_rec(int id, VkCommandBuffer cb, uint8_t dim, int storage, VkImageLayout *layout, int *nearest) {
     if (layout) *layout = VK_IMAGE_LAYOUT_GENERAL;
-    if (storage || id <= 0 || id >= (1 << 20) || !VKA_ENV("DM_VK_TEX_MEMO", 1)) return id_view(id, cb, dim, storage, NULL, VK_FORMAT_UNDEFINED);
+    if (storage || id <= 0 || id >= (1 << 20) || !VKA_ENV("DM_VK_TEX_MEMO", 1)) return id_view(id, cb, dim, storage, NULL, VK_FORMAT_UNDEFINED, nearest);
     vmemo *m = vm_slot(id, dim);
     if (vm_hit(m, id, dim)) {
-        if (g_tex_fence && m->fence == g_tex_fence) return m->v;
+        if (g_tex_fence && m->fence == g_tex_fence) { *nearest = m->nearest; return m->v; }
         // The previous fence may already have retired the image. Recheck
         // the memo under the lock before borrowing it for a new submission.
         pthread_mutex_lock(&g_tmu);
@@ -3955,33 +3980,37 @@ VkImageView vka_tex_id_view_rec(int id, VkCommandBuffer cb, uint8_t dim, int sto
             if (m->im->last_fence < fence) m->im->last_fence = fence;
             m->fence = fence;
             pthread_mutex_unlock(&g_tmu);
-            return m->v;
+            *nearest = m->nearest; return m->v;
         }
         pthread_mutex_unlock(&g_tmu);
     }
     uint32_t gen = atomic_load_explicit(&g_tgen, memory_order_acquire), ver = g_tver ? atomic_load_explicit(&g_tver[id], memory_order_acquire) : 0;
     vmemo next = {.id = id, .dim = dim, .ver = ver, .gen = gen, .fence = g_tex_fence};
-    next.v = id_view(id, cb, dim, 0, &next, VK_FORMAT_UNDEFINED);
+    next.v = id_view(id, cb, dim, 0, &next, VK_FORMAT_UNDEFINED, nearest);
+    next.nearest = *nearest;
     if (next.v && next.im && g_tver && vm_usable(&next)) *m = next;
     return next.v;
 }
+VkImageView vka_tex_id_view_rec(int id, VkCommandBuffer cb, uint8_t dim, int storage, VkImageLayout *layout) {
+    int nearest = 0; return view_rec(id, cb, dim, storage, layout, &nearest);
+}
 // the same read through sampler ID sid (0: not known), whose pinned level a view of the open pass's own target follows (fb_view_levels).
 // Multi-level attachments bypass the memo, so the memo needs no sampler
-VkImageView vka_tex_id_view_samp_rec(int id, int sid, VkCommandBuffer cb, uint8_t dim, int storage, VkImageLayout *layout) {
-    t_view_sid = sid; VkImageView v = vka_tex_id_view_rec(id, cb, dim, storage, layout); t_view_sid = 0;
+VkImageView vka_tex_id_view_samp_rec(int id, int sid, VkCommandBuffer cb, uint8_t dim, int storage, VkImageLayout *layout, int *nearest) {
+    t_view_sid = sid; VkImageView v = view_rec(id, cb, dim, storage, layout, nearest); t_view_sid = 0;
     return v;
 }
 int vka_tex_id_pending_rec(int id, uint8_t dim) {   // 0 at once when the memo holds the ID (its image was made)
     if (id > 0 && id < (1 << 20) && VKA_ENV("DM_VK_TEX_MEMO", 1) && vm_hit(vm_slot(id, dim), id, dim)) return 0;
     return vka_tex_id_pending(id);
 }
-static VkSampler samp_id(int id, int integer);
-VkSampler vka_samp_id_rec(int id, int integer) {
-    if (id <= 0 || id >= 4096 * 4 || !g_sver || !VKA_ENV("DM_VK_TEX_MEMO", 1)) return samp_id(id, integer);
+static VkSampler samp_id(int id, int variant);
+VkSampler vka_samp_id_rec(int id, int variant) {
+    if (id <= 0 || id >= 4096 * 4 || !g_sver || !VKA_ENV("DM_VK_TEX_MEMO", 1)) return samp_id(id, variant);
     uint32_t ver = atomic_load_explicit(&g_sver[id], memory_order_acquire);
-    typeof(g_sm[0][0]) *m = &g_sm[integer][id & 511];
+    typeof(g_sm[0][0]) *m = &g_sm[variant][id & 511];
     if (m->id == id && m->ver == ver && m->s) return m->s;
-    VkSampler sp = samp_id(id, integer);
+    VkSampler sp = samp_id(id, variant);
     m->id = id; m->ver = ver; m->s = sp;
     return sp;
 }
@@ -4042,9 +4071,9 @@ int vka_tex_id_class_rec(int id) {
 // view); the bindless table is not written. VK_NULL_HANDLE when the format is not of 4-byte texels or the view cannot be made
 VkImageView vka_tex_id_view_bits(int id, VkCommandBuffer cb, VkImageLayout *layout) {
     if (layout) *layout = VK_IMAGE_LAYOUT_GENERAL;
-    return id_view(id, cb, 1, 1, NULL, VK_FORMAT_R32_UINT);   // (dim 1: 2D)
+    return id_view(id, cb, 1, 1, NULL, VK_FORMAT_R32_UINT, NULL);   // (dim 1: 2D)
 }
-static VkImageView id_view(int id, VkCommandBuffer cb, uint8_t dim, int storage, vmemo *memo, VkFormat force) {
+static VkImageView id_view(int id, VkCommandBuffer cb, uint8_t dim, int storage, vmemo *memo, VkFormat force, int *nearest) {
     int writes = wbf_view_writes(storage); storage &= VKA_VIEW_STORAGE;   // (VKA_VIEW_RO: a shader image the shader only reads)
     pthread_mutex_lock(&g_tmu);
     const treg_ent *te = treg_lookup(id);
@@ -4054,14 +4083,10 @@ static VkImageView id_view(int id, VkCommandBuffer cb, uint8_t dim, int storage,
     pthread_mutex_unlock(&g_tmu);
     nvn_pool_use(1);
     g_first_sampled = !storage;
-    int dead = treg_dead(id, &e);
-    if (!dead) vka_tex_get(&e.t, cb);
+    uint64_t fence = g_tex_fence ? g_tex_fence : vka_fence_last() + 1;
+    vka_img *im = treg_dead(id, &e) ? NULL : tex_get(&e.t, cb, fence);
     g_first_sampled = 0;
     nvn_pool_use(0);
-    pthread_mutex_lock(&g_tmu);
-    uint64_t fence = g_tex_fence ? g_tex_fence : vka_fence_last() + 1;
-    vka_img *im = dead ? NULL : hold_view_locked(e.t.serial, fence);
-    pthread_mutex_unlock(&g_tmu);
     if (!im) return VK_NULL_HANDLE;
     int vt = dim_view_type(dim);
     if (vt < 0 || (((dim & DMSH_VK_DIM_MS) != 0) != (im->samples > 1))) goto unbound;
@@ -4098,6 +4123,13 @@ static VkImageView id_view(int id, VkCommandBuffer cb, uint8_t dim, int storage,
     VkImageView sv = VK_NULL_HANDLE; int bind_view = VKA_ENV("DM_VK_POOL_SLOT_BIND", 0) != 0;
     if (g_set && vw && !force && id > 0 && id < (int)(e0.img ? g_nimg_slots : g_ntex_slots)) sv = bind_view ? vw : treg_dead(id, &e0) ? VK_NULL_HANDLE : view_of(&e0, im, -1, 0, VK_FORMAT_UNDEFINED);
     pthread_mutex_lock(&g_tmu);
+    // Resolve the actual view after format reinterpretation and fallback.
+    if (nearest && vw && !storage)
+        for (view_ent *ve = VIEWS(im); ve; ve = ve->next)
+            if (ve->v == vw) {
+                *nearest = !(feats(ve->f) & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT);
+                break;
+            }
     int put = sv && slot_put_locked(e0.img ? 2 : 0, id, sv, im->serial, 1);
     if (put && !e0.img && g_pfb_st && sv != g_null_view) g_pfb_st[id] &= (uint8_t)~PFB_NULL;
     if (bind_view && sv) g_slot_bindw++;
@@ -4257,12 +4289,12 @@ int vka_tex_id_pending(int id) {
     pthread_mutex_unlock(&g_tmu);
     return r;
 }
-static VkSampler samp_id(int id, int integer) {
+static VkSampler samp_id(int id, int variant) {
     pthread_mutex_lock(&g_tmu);
     VkSampler s = VK_NULL_HANDLE;
     if (id > 0 && id < g_nsreg) {
         if (id >= g_nsres) { int n = g_nsreg; g_sres = realloc(g_sres, (size_t)n * sizeof *g_sres); memset(g_sres + g_nsres, 0, (size_t)(n - g_nsres) * sizeof *g_sres); g_nsres = n; }
-        if (!(s = g_sres[id][integer])) s = g_sres[id][integer] = sampler_of(&g_sreg[id], integer);
+        if (!(s = g_sres[id][variant])) s = g_sres[id][variant] = sampler_of(&g_sreg[id], variant);
     }
     pthread_mutex_unlock(&g_tmu);
     return s;

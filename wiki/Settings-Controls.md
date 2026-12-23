@@ -11,6 +11,16 @@ How you play: the on-screen controls, a controller, rumble, button mapping and m
 - **Show / hide button** (a switch): the small button at the top centre that hides the on-screen controls. Default on. A long press on it opens the in-game panel.
 - In the in-game panel (Controls tab): **Opacity**, **Size** (60 to 150 %), **Vibrate on press**, **Show the log over the game**, **Show / hide button (top centre)**, **Reset the controls**, **Edit the controls layout…** (drag a group to move it; a second finger resizes it, 50 to 200 %; tap a single button, stick or D-pad to hide it, for example the L3 / R3 clicks or the shoulder buttons, and tap it again to bring it back, a hidden one shows faint with a stroke through it in the editor and is not drawn in play; the last visible control cannot be hidden, and **Reset the controls** shows them all; the layout and the hidden controls are kept per screen shape, so a foldable keeps one layout per screen) and **Position (this screen)** for the picture: Top, Centre, Bottom.
 
+## Touch input
+
+- **What it does:** only for a game that reads a mouse (Mewgenics). On the game page (Game tab, Controls) and in the in-game panel (Controls tab): **Virtual gamepad** (default) keeps the on-screen controls as set above; **Mouse** hides them and turns the touch screen into the game's mouse; **Off** hides them and leaves touches to the game's touch screen. A change applies at once while the game runs. A controller works in all three.
+- **Mouse:** touch and slide to point (hover, no click), a quick tap is a left click, tap then touch again near it within the drag and drop window and hold or move to drag (that first tap does not click), two quick taps are a double click, a quick two-finger tap is a right click. A single tap's click comes one window after the finger lifts: the time a second touch has to make it a drag or a double click.
+- **Mouse settings** (shown only while Touch input is Mouse; in the in-game panel they take the place of the on-screen controls' rows):
+  - **Mouse position:** **Snap to touch** (default) moves the pointer to the finger; **Keep last position** leaves it where it is and moves it by the finger's movement, like a trackpad, and taps click where the pointer is.
+  - **Drag and drop action:** **Double tap then drag** (default, as above) or **Tap and hold**: keep the finger still for the window to press the button, then move to drag; lifting sooner is a click at once.
+  - **Drag and drop window:** 100 to 500 ms (default 150 ms): the time for the second tap, or the hold, and the delay of a single click with Double tap then drag.
+- **Switching back:** Mouse and Off draw no panel handle; open the in-game panel with Back or the controller's buttons (Controller panel, below).
+
 ## Screen rotation
 - **What it does:** **Landscape** (default) or **Automatic**, for the game screen.
 

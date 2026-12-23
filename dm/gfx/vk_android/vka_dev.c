@@ -274,6 +274,11 @@ static int init_once(void) {
     if (x_xfb) dext[ndext++] = VK_EXT_TRANSFORM_FEEDBACK_EXTENSION_NAME;
     int x_comp = pdr0.driverID == VK_DRIVER_ID_MESA_TURNIP && has_ext(de, nde, VK_EXT_IMAGE_COMPRESSION_CONTROL_EXTENSION_NAME);
     if (x_comp) dext[ndext++] = VK_EXT_IMAGE_COMPRESSION_CONTROL_EXTENSION_NAME;
+    int x_ray = has_ext(de, nde, VK_KHR_RAY_QUERY_EXTENSION_NAME) &&
+                has_ext(de, nde, VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) &&
+                has_ext(de, nde, VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME);
+    VkPhysicalDeviceAccelerationStructureFeaturesKHR fas = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR};
+    VkPhysicalDeviceRayQueryFeaturesKHR frq = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR};
     free(de);
 
     // Every feature the device has, but robustness and capture-replay (they cost and nothing needs them); the shader side takes what it needs from the same device
@@ -301,8 +306,25 @@ static int init_once(void) {
     VkPhysicalDeviceVulkan12Features f12 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, .pNext = &f13};
     VkPhysicalDeviceVulkan11Features f11 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES, .pNext = &f12};
     VkPhysicalDeviceFeatures2 f2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &f11};
+    if (x_ray) { fas.pNext = f13.pNext; frq.pNext = &fas; f13.pNext = &frq; }
     vk.vkGetPhysicalDeviceFeatures2(V.pd, &f2);
     V.image_compression_control = x_comp && comp.imageCompressionControl;
+    V.rt_store = f2.features.shaderStorageImageWriteWithoutFormat;
+    V.ray_query = x_ray && fas.accelerationStructure && frq.rayQuery && f12.bufferDeviceAddress && VKA_ENV("DM_VK_RT", 0);
+    if (V.ray_query) {
+        dext[ndext++] = VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME;
+        dext[ndext++] = VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME;
+        dext[ndext++] = VK_KHR_RAY_QUERY_EXTENSION_NAME;
+        fas.accelerationStructureCaptureReplay = fas.accelerationStructureIndirectBuild = fas.accelerationStructureHostCommands = VK_FALSE;
+        fas.descriptorBindingAccelerationStructureUpdateAfterBind = VK_FALSE;
+        VkPhysicalDeviceAccelerationStructurePropertiesKHR as = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR};
+        VkPhysicalDeviceProperties2 props = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &as};
+        vk.vkGetPhysicalDeviceProperties2(V.pd, &props);
+        V.as_scratch_alignment = as.minAccelerationStructureScratchOffsetAlignment;
+    } else if (x_ray) f13.pNext = fas.pNext;
+    VLOG("ray queries: extensions %d AS %u query %u BDA %u int64 %u float64 %u scratch alignment %u enabled %d",
+         x_ray, fas.accelerationStructure, frq.rayQuery, f12.bufferDeviceAddress, f2.features.shaderInt64,
+         f2.features.shaderFloat64, V.as_scratch_alignment, V.ray_query);
     f2.features.robustBufferAccess = VK_FALSE; f13.robustImageAccess = VK_FALSE;
     f12.bufferDeviceAddressCaptureReplay = VK_FALSE; f12.bufferDeviceAddressMultiDevice = VK_FALSE;
     frob.robustBufferAccess2 = VK_FALSE; frob.robustImageAccess2 = VK_FALSE;   // only nullDescriptor: unbound slots read a null descriptor
@@ -341,6 +363,12 @@ static int init_once(void) {
 #define D(f) vk.f = (PFN_##f)vk.vkGetDeviceProcAddr(V.dev, #f);
     VKA_DEVICE_FNS(D)
 #undef D
+    if (V.ray_query && !(vk.vkCreateAccelerationStructureKHR && vk.vkDestroyAccelerationStructureKHR &&
+        vk.vkGetAccelerationStructureDeviceAddressKHR && vk.vkGetAccelerationStructureBuildSizesKHR &&
+        vk.vkCmdBuildAccelerationStructuresKHR && vk.vkCmdCopyAccelerationStructureKHR && V.as_scratch_alignment)) {
+        VRED("ray queries disabled: missing acceleration structure entry point or scratch alignment");
+        V.ray_query = 0;
+    }
     void vka_hostmem_install(void); vka_hostmem_install();   // the live objects counted (vka_hostmem.c): first, so the wrappers below call through it
     if (V.xfb && !(vk.vkCmdBindTransformFeedbackBuffersEXT && vk.vkCmdBeginTransformFeedbackEXT && vk.vkCmdEndTransformFeedbackEXT)) V.xfb = 0;   // transform feedback (vka_tf.c)
     fp_wrap_compiles();
@@ -1079,11 +1107,14 @@ static sblk *sblk_new(VkDeviceSize n) {
     b->size = n;
     VkBufferCreateInfo bi = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = n, .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
                                                                          VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT};
+    if (V.ray_query) bi.usage |= VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
     if (vk.vkCreateBuffer(V.dev, &bi, NULL, &b->buf)) { free(b); return NULL; }
     VkMemoryRequirements mr; vk.vkGetBufferMemoryRequirements(V.dev, b->buf, &mr);
     uint32_t t = vka_mem_type(mr.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT, 0);
     if (t == UINT32_MAX) t = vka_mem_type(mr.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, 0);
     VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = mr.size, .memoryTypeIndex = t};
+    VkMemoryAllocateFlagsInfo flags = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO, .flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT};
+    if (V.ray_query) ai.pNext = &flags;
     void *p = NULL;
     if (t == UINT32_MAX || vk.vkAllocateMemory(V.dev, &ai, NULL, &b->mem) || vk.vkBindBufferMemory(V.dev, b->buf, b->mem, 0) || vk.vkMapMemory(V.dev, b->mem, 0, VK_WHOLE_SIZE, 0, &p)) {
         VRED("scratch block of %llu bytes not allocated", (unsigned long long)n); if (b->mem) vk.vkFreeMemory(V.dev, b->mem, NULL); vk.vkDestroyBuffer(V.dev, b->buf, NULL); free(b); return NULL; }

@@ -14,6 +14,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 enum { VKPG_CAP = 4,                // DM_VK_PSO_SLOTS default: compiles at once at most (vkpg_cap_default: 1 on Turnip)
@@ -220,33 +221,38 @@ static inline void vkpg_lib_known(vkpg_lib_stamp *s, const void *txt, size_t len
     s->valid = txt != NULL; s->hash = txt ? vkpg_hash64(txt, len) : 0;
 }
 
+typedef struct { uint64_t write, sync; } vkpg_write_ns;   // time spent by the writer below, added up: writing (close and rename included), and waiting for the storage
 // Forward declaration: the atomic writer below
-static inline int vkpg_write_atomic(const char *path, const char *tmp, const void *data, size_t len);
+static inline int vkpg_write_atomic(const char *path, const char *tmp, const void *data, size_t len, int sync, vkpg_write_ns *t);
 
-// The stamp text txt (len bytes) to path through tmp unless it is the one already there: 1 written, 0 already there, -1 not written (its removal attempted: a run that cannot
-// trust its stamp starts empty, as before). txt NULL (no library known, or the text could not be made) is not written: path is removed, as the save before did
-static inline int vkpg_lib_sync(vkpg_lib_stamp *s, const char *path, const char *tmp, const void *txt, size_t len) {
+// The stamp text txt (len bytes) to path through tmp unless it is the one already there: 1 written, 0 already there, -1 not written (the stamp there stays: it still names
+// the cache file there, which is not replaced then, vka_pcfile.h). txt NULL (no library known, or the text could not be made) is not written: path is removed
+static inline int vkpg_lib_sync(vkpg_lib_stamp *s, const char *path, const char *tmp, const void *txt, size_t len, int sync, vkpg_write_ns *t) {
     if (!s || !path || !tmp) return -1;
     if (!txt) { unlink(path); s->valid = 0; s->hash = 0; return -1; }
     uint64_t h = vkpg_hash64(txt, len);
     if (s->valid && s->hash == h) return 0;
-    if (vkpg_write_atomic(path, tmp, txt, len)) { s->valid = 1; s->hash = h; return 1; }
-    unlink(path); s->valid = 0; s->hash = 0;
+    if (vkpg_write_atomic(path, tmp, txt, len, sync, t)) { s->valid = 1; s->hash = h; return 1; }
     return -1;
 }
 
-// Replace path with len bytes through tmp and rename (1 on success; tmp removed on failure, the file path held before kept). Sync the file before
-// replacing the old cache. The directory entry itself is not synced.
-static inline int vkpg_write_atomic(const char *path, const char *tmp, const void *data, size_t len) {
+// Replace path with len bytes through tmp and rename (1 on success; tmp removed on failure, the file path held before kept). sync: the
+// file's data reaches the storage before it replaces the old one (fsync: seconds on a slow card). Without it a power loss can leave a cut or empty file under path, so
+// the reader must check what it reads (vka_pcfile.h, vka_pwlist.h vka_pw_sum). The directory entry itself is not synced. t (may be NULL): the time it took is added
+static inline uint64_t vkpg_now_ns_(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec; }
+static inline int vkpg_write_atomic(const char *path, const char *tmp, const void *data, size_t len, int sync, vkpg_write_ns *t) {
+    uint64_t t0 = vkpg_now_ns_(), waited = 0; int done = 0;
     FILE *f = (path && tmp && data) ? fopen(tmp, "wb") : NULL;
     if (f) {
         int ok = len == 0 || fwrite(data, 1, len, f) == len;
-        if (ok && (fflush(f) || fsync(fileno(f)))) ok = 0;
+        if (ok && fflush(f)) ok = 0;
+        if (ok && sync) { uint64_t s0 = vkpg_now_ns_(); if (fsync(fileno(f))) ok = 0; waited = vkpg_now_ns_() - s0; }
         if (fclose(f)) ok = 0;
-        if (ok && !rename(tmp, path)) return 1;
+        done = ok && !rename(tmp, path);
     }
-    if (tmp) unlink(tmp);
-    return 0;
+    if (tmp && !done) unlink(tmp);
+    if (t) { t->sync += waited; t->write += vkpg_now_ns_() - t0 - waited; }
+    return done;
 }
 // A burst counts new keys only. Rebuilding an evicted handle must not
 // cause another one-frame trim of the same scene.

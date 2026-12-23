@@ -16,6 +16,7 @@ sys.path.insert(0, str(REPO / 'dm/tools')); sys.path.insert(0, str(REPO / 'dm/ga
 import vk_prewarm  # noqa: E402
 
 GSZ, LAYOUT = 1048, 0x1234abcd
+C_SUM = 0x279b44e9   # vka_pw_sum of test_checksum's list
 
 
 def rec(kind, keys, klen=0, fill=0):
@@ -37,7 +38,7 @@ class Formats(unittest.TestCase):
         self.assertEqual(vk_prewarm.HDR2.size, 24)
         h = (REPO / 'dm/gfx/vk_android/vka_pwlist.h').read_text()
         self.assertIn('typedef struct { uint8_t kind, bad, inst[2]; uint32_t klen; uint64_t key[5]; } pwrec;', h)
-        self.assertIn('typedef struct { char magic[8]; uint32_t gkey_size, n, layout, pad; } pwhdr2;', h)
+        self.assertIn('typedef struct { char magic[8]; uint32_t gkey_size, n, layout, sum; } pwhdr2;', h)
         kinds = dict((int(v), k) for k, v in re.findall(r'VKA_PW_(GFX|CS|MESH) = (\d)', h))
         self.assertEqual(kinds, {0: 'GFX', 1: 'CS', 2: 'MESH'})
 
@@ -66,6 +67,22 @@ class Formats(unittest.TestCase):
             for missing in (1, len(good)):
                 with self.subTest(magic=magic, missing=missing), self.assertRaisesRegex(vk_prewarm.Error, 'header for record 2 of 2'):
                     vk_prewarm.parse(lst([bad, good], magic=magic)[:-missing])
+
+    def test_checksum(self):
+        # XXH64's reference values, then a list and its checksum as vka_pw_sum (C) gives it
+        self.assertEqual(vk_prewarm.xxh64(b''), 0xEF46DB3751D8E999)
+        self.assertEqual(vk_prewarm.xxh64(b'abc'), 0x44BC2CF5AD770999)
+        self.assertEqual(vk_prewarm.xxh64(b'Nobody inspects the spammish repetition'), 0xFBCEA83C8A378BF1)
+        plain = lst([rec(0, [1, 2], 152, 7), rec(1, [3]), rec(2, [6, 7, 8], 13, 1)])
+        self.assertEqual(vk_prewarm.checksum(plain), C_SUM)
+        good = plain[:20] + struct.pack('<I', vk_prewarm.checksum(plain)) + plain[24:]
+        self.assertEqual(vk_prewarm.parse(good), vk_prewarm.parse(plain), 'the same records with and without a checksum')
+        for at in (12, 16, 24 + 8, len(good) - 9):   # record count, layout, a key, a state byte
+            bad = bytearray(good); bad[at] ^= 1
+            with self.subTest(at=at), self.assertRaisesRegex(vk_prewarm.Error, 'two: damaged'):
+                vk_prewarm.merge([('one', plain), ('two', bytes(bad))])
+        with self.assertRaisesRegex(vk_prewarm.Error, 'damaged'):
+            vk_prewarm.parse(good + bytes(8))
 
     def test_refusals(self):
         a = rec(0, [1], 16)

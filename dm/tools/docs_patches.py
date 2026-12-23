@@ -19,7 +19,7 @@ HOST_EXT = ('.c', '.m', '.mm', '.h', '.inc', '.swift')
 # What a build-keyed host table does (the table's name in the source; a row of another table is listed under its own name)
 TABLES = {'k_locks': 'engine frame limit set to fps_target', 'k_ue': "Unreal's allocator on a host malloc zone", 'k_nier_dr': 'frame interval and dynamic-resolution floor'}
 # Profile keys that are not behaviour switches: per-game data or controls, not something the host does differently
-NOT_SWITCHES = {'pad_layout', 'depth_mode', 'mem_used', 'sys_resource', 'core_mask', 'fastboot_env', 'devtools', 'romfs_substitute', 'shader_versions', 'shader_covers'}   # fastboot_env: a test-run preset (DM_FASTBOOT), not a change to how the game runs
+NOT_SWITCHES = {'pad_layout', 'depth_mode', 'mem_used', 'sys_resource', 'core_mask', 'fastboot_env', 'devtools', 'romfs_substitute', 'romfs_program_file', 'shader_versions', 'shader_covers'}   # fastboot_env: a test-run preset (DM_FASTBOOT), not a change to how the game runs
 
 # ---- Binding: what a patch's correctness is anchored to, from the loosest (GitHub issue #635). A patch is at its goal when its binding is the loosest it could have; the gap between the two
 # is the work list. A patch file's BINDING is a list of {'what', 'now', 'goal', 'purpose', 'why'} with an optional 'blocked' (why the gap cannot close yet) or 'kept' (why it stays
@@ -80,6 +80,9 @@ HOST_BINDING = [
     ('', '', '250a510a934129cb38e930c9a29082b6', {'what': 'Mario Tennis Fever scene size callback (Phone 540p), frame skip callback and camera and 2D layer aspect callback in nro0 1.1.1', 'now': 'build', 'goal': 'game', 'purpose': 'rendering',
      'why': "the size callback writes the scene's size record the game's own size function fills, the frame skip callback the game's draw flag after reading its job table, and the aspect callback the camera aspect its display layout setter stores, the fovy its projection builders load and the layout projection its setup copies; all are layouts of this build at fixed gate addresses (the two nn::ui2d sites are SDK code)",
      'blocked': 'one build on hand; the join of the size function (the 4/5 and 2/3 multiplies after GetCurrentGraphicsScale) and the layout setter (its two aspect stores into the camera array) could be found by function fingerprint'}),
+    ('', '', '2b5b50dd34e74ff21c7488a7507523bd', {'what': 'Mewgenics game clock callback in main 2b5b50dd (real-time frame length at every frame limit)', 'now': 'build', 'goal': 'game', 'purpose': 'frame rate',
+     'why': "the callback writes the rate of the game's vsync clock and reads its timer at fixed offsets of this build, and checks the clock's GOT slot and the gate's x9",
+     'blocked': 'one build on hand; the frame-time function could be found by fingerprint (fmov d1,#0.75, scvtf d1,x14,#2 and the unsigned csinc after fcvtas)'}),
     ('', '', '39adb54619956c8e93d3a37777f32ece', {'what': 'DRAGON BALL FighterZ window, camera and UI picture-shape callback in main 1.33', 'now': 'build', 'goal': 'engine', 'purpose': 'rendering',
      'why': "the callback writes the width r.SetRes's sink just parsed and the view info's aspect fields at fixed offsets, and its two gates sit at fixed addresses of this build; the UI part keys on Slate's vertex shaders, not on the build",
      'blocked': "one build on hand; the sink and CalculateProjectionMatrixGivenView are plain Unreal Engine 4 code a function fingerprint could find in other Unreal Engine 4 games"}),
@@ -147,6 +150,8 @@ SWITCH_BINDING = [
      'why': 'the game supplies the DLSS inputs; its profile exposes the supported upscalers in the launcher'}),
     ('vela_fg', '1', {'what': 'optional 2× NPU frame interpolation', 'now': 'game', 'goal': 'game', 'purpose': 'frame rate',
      'why': 'the profile records on-device validation of the optional backend; other NVN profiles can offer it as experimental'}),
+    ('game_args', '-setvar r_rhirenderfamily nvn', {'what': 'KEX renderer selection', 'now': 'game', 'goal': 'game', 'purpose': 'runtime',
+     'why': 'PowerSlave ships an alternate NVN renderer. The argument selects its shaders for the host geometry compute path.'}),
     ('render_cond', '', {'what': 'NVN conditional rendering', 'now': 'game', 'goal': 'host', 'purpose': 'rendering',
      'why': f'what the GPU does; off by default only because other games drew everything before: {DEFAULT_SOON}'}),
     ('vrs_passes', '', {'what': 'the passes a coarser fragment shading rate may take (the Lighter shading option)', 'now': 'game', 'goal': 'game', 'purpose': 'frame rate',
@@ -198,6 +203,8 @@ SWITCH_BINDING = [
      'why': "the total the game's SDK sizes its cache of freed pages from, measured on the game; the pool and the map limit stay the profile's"}),
     ('low_ram_addr_noplace', 'on', {'what': "memory pools placed by parts left unplaced for the pool's own address on a device of 12 GB or less", 'now': 'game', 'goal': 'host', 'purpose': 'memory',
      'why': "texture heaps the game takes the address of hold placed memory only where their buffers and textures lie; the rule for every game once the per-part placement's cost and raw reads into unplaced parts are checked on other games"}),
+    ('xfb_gs', 'on', {'what': 'transform feedback captured from geometry shaders (NVN2 layouts, GPU byte counts)', 'now': 'game', 'goal': 'host', 'purpose': 'rendering',
+     'why': "generic for any game whose geometry shaders write transform feedback; on per game until other games' geometry captures are checked"}),
     ('tex_soft', '', {'what': 'large block-compressed textures kept without their finest level', 'now': 'game', 'goal': 'game', 'purpose': 'memory',
      'why': 'a loss of detail chosen for a game that does not fit a device otherwise'}),
     ('occlusion_split_pass', 'on', {'what': 'split Qualcomm depth passes after counted occlusion queries', 'now': 'game', 'goal': 'host', 'purpose': 'rendering',
@@ -279,6 +286,7 @@ SWITCH_BINDING = [
     ('guest_vk', '', {'what': "the guest Vulkan layer's fixes for a game that renders with Vulkan itself, on where the profile names them", 'now': 'game', 'goal': 'host', 'purpose': 'rendering',
      'why': "each makes the game's Vulkan valid on the phone's driver or saves driver work, but was run on one game only",
      'kept': 'per game until the other games that render with Vulkan themselves (Super Mario 3D All-Stars, Super Mario Galaxy 1 and 2, Hades) are run with them on the phone'}),
+    ('touch_panel', '', {'what': "the touch screen's coordinate size", 'now': 'game', 'goal': 'game', 'purpose': 'runtime', 'why': "the panel size the game's own touch code divides by (a Switch 2 game's 1920x1080)"}),
 ]
 
 
@@ -459,6 +467,9 @@ def page():
             for p, n, what, _ in host.get(bid, []): lines.append(f'  - host {link(p, n)}: {what}')
         for module, rules in mc.items():
             for r in rules:
+                if 'locate' in r:
+                    lines.append(f'- **structural cut** (`{module}` of builds without CUTS) for {r["name"]}')
+                    continue
                 fns = r.get('functions', [r]); ncut = sum(len(f['cuts']) for f in fns)
                 lines.append(f'- **function-matched** (`{module}` of builds without CUTS): {r["name"]}: {len(fns)} function{"s" * (len(fns) > 1)}, {ncut} cut{"s" * (ncut > 1)}')
         for module, rules in mfs.items():
@@ -486,6 +497,12 @@ def page():
                              + (f'; launcher capabilities: {", ".join(fs_caps)}' if fs_caps else ''))
         for module, rules in mst.items():
             for i, r in enumerate(rules):
+                if 'locate' in r:
+                    sites, _, extra, _ = frame_step_sites(r['stub'], others=r['others'], found=r['reviewed'][0])
+                    count = len(sites) + sum(map(len, extra.values()))
+                    n_fs += count
+                    lines.append(f'- **anchored stub** (`{module}` build `{r["build_id"]}`) for {r["name"]} checks {count} sites via {r["anchor"]}.')
+                    continue
                 if 'calls' in r:
                     got = [frame_step_sites(r['stub'], found=f) for f in r['reviewed']]
                     n_fs += len(got[0][0]) * (i == 0)

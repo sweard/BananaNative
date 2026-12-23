@@ -61,6 +61,12 @@
     <string name="common_muted">静音</string>
     <string name="common_not_in_this_app_version">此应用版本不包含</string>
     <string name="common_on_screen_controls">屏幕控制</string>
+    <string name="game_touch_input">触摸输入</string>
+    <string name="game_mouse_position">鼠标位置</string>
+    <string name="game_mouse_drag">拖放操作</string>
+    <string name="game_mouse_window">拖放时间窗口</string>
+    <string name="game_mouse_window_ms">拖放时间窗口 %1$d 毫秒</string>
+    <string name="game_n_ms">%1$d 毫秒</string>
     <string name="common_open_settings">打开设置</string>
     <string name="common_open_the_in_game_panel">使用手柄打开游戏内面板</string>
     <string name="common_play">开始游戏</string>
@@ -742,6 +748,19 @@
         <item>开</item>
         <item>关</item>
     </string-array>
+    <string-array name="arr_touch_input">
+        <item>虚拟手柄</item>
+        <item>鼠标</item>
+        <item>关</item>
+    </string-array>
+    <string-array name="arr_mouse_position">
+        <item>跳到触摸点</item>
+        <item>保持上次位置</item>
+    </string-array>
+    <string-array name="arr_mouse_drag">
+        <item>双击后拖动</item>
+        <item>长按</item>
+    </string-array>
     <string-array name="arr_pad_open">
         <item>Home 键，或按住 − 和 +（半秒）</item>
         <item>仅 Home 键</item>
@@ -806,6 +825,15 @@
         <item quantity="other">%1$d 行：%2$s</item>
     </plurals>
     <string name="game_experimental">实验性</string>
+    <string name="experimental_warning">此游戏可能会崩溃、出现画面错误或无法继续推进。请在游玩前备份存档。</string>
+    <string name="experimental_remember">不再提醒此游戏</string>
+    <string name="experimental_show">显示实验性游戏</string>
+    <string name="experimental_hidden">实验性游戏已隐藏。可在设置中显示。</string>
+    <string name="compat_report">反馈兼容性</string>
+    <string name="compat_invite">即使游戏运行良好，也欢迎在项目仓库反馈体验。遇到问题时请附上游戏日志。</string>
+    <string name="compat_copy_open">复制并打开</string>
+    <string name="compat_instructions">将报告粘贴到新议题中。公开发布前请检查报告和日志。日志需单独分享。</string>
+    <string name="compat_template">游戏 · %1$s · %2$s\nBanana Native · %3$s\n设备 · %4$s · Android %5$s\n上次 GPU 检测 · %6$s\n\n能否启动？玩到了哪里？哪些部分正常，哪些有问题？</string>
     <string name="game_never_drops_to_30_less">不会降到 30；60 以下时更不均匀</string>
     <string name="game_drops_to_30_when_60">无法稳定 60 时降到 30</string>
     <string name="game_keep_gpu_clock_up">保持 GPU 高频</string>
@@ -1568,4 +1596,6 @@
     <string name="res_preset_scene_own">游戏自带的动态分辨率</string>
     <string name="res_preset_scene_floor">动态，至少 %1$s</string>
     <string name="res_preset_detail">窗口 %1$s · 3D %2$s</string>
+    <string name="game_console_mode">主机模式</string>
+    <string name="game_console_mode_note">下次启动时生效。自动模式跟随游戏配置和分辨率。手动选择会保留当前分辨率设置。</string>
 </resources>

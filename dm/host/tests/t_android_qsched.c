@@ -269,6 +269,27 @@ static void test_valves(void) {
     CHECK(sc.n_force[QS_WHY_SLOTS] == 1 && !qs_parked(&sc), "released for the command buffers (%llu)", (unsigned long long)sc.n_force[QS_WHY_SLOTS]);
     int maxdef = 0, run = 0; for (int i = 0; i < g_ncommit; i++) { run = g_commit[i].signal ? 0 : run + 1; if (run > maxdef) maxdef = run; }
     CHECK(maxdef <= QS_DEFER_MAX, "at most %d commits in a row without a signal (%d)", QS_DEFER_MAX, maxdef);
+    // While pipeline preparation holds the CPU producer, the event remains
+    // pending. The first submissions must resume in dependency order.
+    reset(); g_fence = 0; e = f = 0;
+    g_now = qs_active_ns(50000000, 0, 0);
+    submit1(5, &c);
+    g_now = qs_active_ns(120000000, 100000000, 0);
+    submit1(6, &d);
+    g_now = qs_active_ns(900000000, 100000000, 0);
+    qs_poll(&sc);
+    CHECK(sc.n_release == 0 && !g_timeouts, "no early release during preparation");
+    g_now = qs_active_ns(1010000000, 100000000, 1000000000);
+    f = 1; qs_poll(&sc);
+    CHECK(sc.n_release == 1 && qs_parked(&sc) && !g_timeouts, "the CPU signal releases its own queue");
+    e = 1; qs_poll(&sc);
+    CHECK(sc.n_release == 2 && !qs_parked(&sc) && !g_timeouts, "the dependent queue resumes on signal");
+    // Active time before the hold still counts against a genuinely missing producer.
+    reset(); g_fence = 0; e = 0;
+    submit1(5, &c);
+    g_now = qs_active_ns(1100000001, 100000000, 1000000000);
+    qs_poll(&sc);
+    CHECK(g_timeouts == 1 && !qs_parked(&sc), "the timeout still fires after 200 ms of active time");
     // The park time
     reset(); g_fence = 0; e = 0;
     submit1(5, &c); g_now = 100000000; qs_poll(&sc); CHECK(qs_parked(&sc) && !g_timeouts, "within the park time");

@@ -695,6 +695,19 @@ final class ShaderLibs {
         return keys;
     }
 
+    /** A split with no profile map to compare against still needs a package record and a shader key. Stop at the first one. */
+    static boolean hasShaderEntry(File map) throws IOException {
+        if (!map.isFile()) return false;
+        try (java.io.BufferedReader in = Files.newBufferedReader(map.toPath(), StandardCharsets.UTF_8)) {
+            for (String line; (line = in.readLine()) != null; ) {
+                if (line.startsWith("#")) continue;
+                String[] c = line.split("\t", 6);
+                if (c.length > 4 && c[0].endsWith(".bin") && c[1].matches("[0-9]+") && c[3].matches("[0-9a-f]{16}")) return true;
+            }
+        }
+        return false;
+    }
+
     /** A table's rows without its comment lines ("#"): the header prose is the tool's wording at the time, not the dump's (shader_split.py's changed to "no PC shader
      *  pairing supplied", and the profiles split before still carry the older line), so two maps of the same shaders differ only there */
     static List<String> tableRows(File f) throws IOException {

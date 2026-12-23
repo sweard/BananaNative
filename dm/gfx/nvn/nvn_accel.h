@@ -25,6 +25,17 @@ typedef struct {
 } nvn_as_build;
 typedef struct { uint32_t type, _pad; uint64_t address; } nvn_as_post;
 typedef struct { uint64_t count; const nvn_as_build *builds; uint64_t post_count; const nvn_as_post *post; } p_as_build;
+typedef struct { uint64_t source, destination; uint32_t compact, pad; } p_as_copy;
+typedef struct { uint32_t stage, slot; uint64_t address; } p_bind_as;
+typedef struct { uint64_t address, size, stride; } nvn_rt_table;
+typedef struct { int32_t indices[3]; } nvn_rt_group;
+typedef struct {
+    uint64_t raygen;
+    nvn_rt_table miss, hit, callable;
+    uint32_t width, height, depth, pad;
+} p_rt_dispatch;
+typedef struct { uint8_t key[8], metadata[32]; uint32_t length; } nvn_rt_identity;
+_Static_assert(sizeof(p_rt_dispatch) == 96 && sizeof(nvn_rt_group) == 12, "NVN2 direct launch ABI");
 _Static_assert(sizeof(nvn_as_geometry) == 64 && sizeof(nvn_as_build) == 64 && sizeof(nvn_as_post) == 16, "NVN2 AS descriptor ABI");
 _Static_assert(offsetof(nvn_as_build,geometries)==8 && offsetof(nvn_as_build,count)==0x10 &&
                offsetof(nvn_as_build,source)==0x18 && offsetof(nvn_as_build,destination)==0x20 &&

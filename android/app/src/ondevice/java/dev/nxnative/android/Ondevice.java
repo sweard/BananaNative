@@ -57,6 +57,12 @@ final class Ondevice {
 
     static void prepareShaders(MainActivity a, File dump, boolean again) { prepare(a, dump, again); }
 
+    /** Play already asked about shaders. Keep the normal prompts for resuming jobs or rebuilding code. */
+    static void prepareConfirmedShaders(MainActivity a, Game game) {
+        if (panel != null && panel.a == a)
+            panel.picked(new File(game.gameDir), false, null, false, false, false, game);
+    }
+
     /** Shaders a delta update of this pack translates (the profile's manifest rows for the pack's older libraries, ShaderLibs.toTranslate), -1 when the manifest has none of them */
     static int deltaShaders(File packDir, String titleId) { return Pack.deltaShaders(packDir, titleId); }
 
@@ -529,6 +535,9 @@ final class Ondevice {
         return j != null && GameList.samePath(g.gameDir, j.dump().getPath()) && GameList.samePath(g.packDir, j.pack().getPath());
     }
 
+    /** Android's answer to the notification question (MainActivity.onRequestPermissionsResult), yes or no: a Prepare whose start was lost as the question came up starts now */
+    static void permissionResult(MainActivity a, int request) { if (request == ASK_NOTIFY && panel != null && panel.a == a) panel.startAgain("the notification question answered"); }
+
     static boolean activityResult(MainActivity a, int request, int result, Intent data) {
         if (request != PICK_DUMP) return false;
         if (result != MainActivity.RESULT_OK || data == null || data.getData() == null || panel == null || panel.a != a) return true;
@@ -550,6 +559,86 @@ final class Ondevice {
         if (dump != null && panel != null) panel.picked(new File(dump), i.getBooleanExtra("ondevice_start", false), pack == null ? null : new File(pack));
         if (i.getBooleanExtra("ondevice_pause", false) && panel != null) panel.pauseJob("adb");
         if (i.getBooleanExtra("ondevice_go_on", false) && panel != null) panel.goOnAnyway("adb");
+    }
+
+    /**
+     * The Prepare jobs whose start was sent as Android's notification question came up (Panel.startService), each with its state and its job file's save time (Job.updated)
+     * then, and how many times it was sent again. Each one stays outstanding until the service shows that it has the job: the job file was saved after the start was sent
+     * (PackService saves it as "queued" when it takes a start, then as it runs; a pause, a failure or the player's own change also saves it). A job whose file is gone is
+     * dropped too. A state saved before the start ("queued" from an earlier start) is no sign: the service may have stopped since.
+     * Every outstanding job is sent again at each resume and at the answer (Panel.startAgain), so a second start before the answer does not replace the first one, and a start
+     * that was lost after the answer goes out again. The service takes a start for a job it has queued already only once (PackService.onStartCommand), and saves no job file
+     * then; so a job sent again MAX_SENT times with no new save is dropped: the service has it, or did not take it and the player can still start it. Kept in a small file in
+     * the app's files folder, so a launcher made again (a rotation, a process the system ended) still has them. Plain Java (test_android_prepare_start.py runs it on the JVM
+     * with a fake job state)
+     */
+    static final class StartAwaited {
+        static final int MAX_SENT = 5;   // sends again with no sign that the service took the start, then it is dropped
+        private final File store;
+        private final java.util.LinkedHashMap<String, String> jobs = new java.util.LinkedHashMap<>();   // job file path -> "state\tupdated" when the start was sent
+        private final java.util.HashMap<String, Integer> sent = new java.util.HashMap<>();   // job file path -> times sent again
+
+        StartAwaited(File store) {
+            this.store = store;
+            try {
+                for (String l : java.nio.file.Files.readAllLines(store.toPath(), java.nio.charset.StandardCharsets.UTF_8)) {
+                    String[] f = l.split("\t", 4);   // state, updated, times sent again, path (a file of an older app has no count: 0)
+                    boolean counted = f.length == 4 && f[2].matches("[0-9]{1,9}");
+                    String path = counted ? f[3] : f.length == 4 ? f[2] + "\t" + f[3] : f.length == 3 ? f[2] : "";
+                    if (f.length >= 3 && !f[0].isEmpty() && !f[1].isEmpty() && !path.isEmpty()) { jobs.put(path, key(f[0], f[1])); sent.put(path, counted ? Integer.parseInt(f[2]) : 0); }
+                }
+            } catch (IOException e) { /* none yet, or unreadable: nothing outstanding */ }
+        }
+
+        /** The job file's state and save time as one value (again's key) */
+        static String key(String state, long updated) { return key(state, String.valueOf(updated)); }
+
+        private static String key(String state, String updated) { return state + "\t" + updated; }
+
+        /** The key to keep for a start about to be sent for the job at path: its job file's own (now, as in again), read just before the start. The launcher's copy of the job
+         *  (state, updated) is used only when the file cannot be read: the copy can be older than the file (a progress save the service did not tell the launcher of) */
+        static String keyNow(String path, java.util.function.Function<String, String> now, String state, long updated) {
+            String k = now.apply(path);
+            return k != null ? k : key(state, updated);
+        }
+
+        /** A start sent for the job at path, with key(state, updated) of its job file then (keyNow) */
+        void add(String path, String key) { jobs.put(path, key); sent.put(path, 0); save(); }
+
+        java.util.Set<String> paths() { return java.util.Collections.unmodifiableSet(jobs.keySet()); }
+
+        /** How many times the job at path was sent again (0 when it is not outstanding) */
+        int sent(String path) { return sent.getOrDefault(path, 0); }
+
+        /** The jobs to start again, path -> state, each counted as sent once more (now: a job's key(state, updated) now, null when it cannot be read). The others are dropped:
+         *  their job file was saved since the start (the service took it, or the job moved on) or is gone, or they were sent again MAX_SENT times */
+        java.util.Map<String, String> again(java.util.function.Function<String, String> now) {
+            java.util.Map<String, String> out = new java.util.LinkedHashMap<>();
+            boolean changed = false;
+            for (java.util.Iterator<java.util.Map.Entry<String, String>> it = jobs.entrySet().iterator(); it.hasNext(); ) {
+                java.util.Map.Entry<String, String> e = it.next();
+                String k = now.apply(e.getKey());
+                int n = sent(e.getKey());
+                boolean taken = k == null || !k.equals(e.getValue());
+                if (!taken && n >= MAX_SENT) android.util.Log.w("nxpack", "Prepare: the start was sent again " + n + " times with no new save of the job file: no more (" + e.getKey() + ")");
+                if (taken || n >= MAX_SENT) { it.remove(); sent.remove(e.getKey()); }
+                else { out.put(e.getKey(), k.substring(0, k.indexOf('\t'))); sent.put(e.getKey(), n + 1); }
+                changed = true;
+            }
+            if (changed) save();
+            return out;
+        }
+
+        private void save() {
+            if (jobs.isEmpty()) { if (store.exists() && !store.delete()) android.util.Log.w("nxpack", "Prepare: cannot delete " + store); return; }
+            StringBuilder b = new StringBuilder();
+            for (java.util.Map.Entry<String, String> e : jobs.entrySet()) b.append(e.getValue()).append('\t').append(sent(e.getKey())).append('\t').append(e.getKey()).append('\n');
+            File tmp = new File(store.getPath() + ".tmp");
+            try {
+                java.nio.file.Files.write(tmp.toPath(), b.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                java.nio.file.Files.move(tmp.toPath(), store.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } catch (IOException e) { android.util.Log.w("nxpack", "Prepare: saving the jobs whose start is awaited", e); }
+        }
     }
 
     private static final class Panel implements ServiceConnection {
@@ -576,6 +665,7 @@ final class Ondevice {
 
         Panel(MainActivity a) {
             this.a = a;
+            awaited = new StartAwaited(new File(a.getFilesDir(), "prepare_start_awaited.tsv"));
             // A card while there is a job: its heading, a line on what preparing is, then the job in a soft inner card: its name and ⋯ Manage at the top right,
             // the state, the progress, then Pause / Resume / Retry and Play. Forget and the deletes are in Manage, never beside Play. No job, no card: "+ Add game"
             // is where preparing starts
@@ -660,6 +750,8 @@ final class Ondevice {
             resumedAt = SystemClock.elapsedRealtime();
             if (!bound) bound = a.bindService(new Intent(a, PackService.class), this, 0);   // 0: only while the service runs; never starts it
             tick();
+            startAgain("the launcher is back");
+            if (askPending) askNotify();   // the question pause() dropped before it was asked
         }
 
         void pause() {
@@ -975,10 +1067,10 @@ final class Ondevice {
         void picked(File dump, boolean start, File packOverride, boolean again) { picked(dump, start, packOverride, again, false); }
 
         /** card: an automatic update of a game card's pack (autoUpdate): packOverride is that pack, checked as the pack to keep; nothing else is started or asked */
-        void picked(File dump, boolean start, File packOverride, boolean again, boolean card) { picked(dump, start, packOverride, again, card, false); }
+        void picked(File dump, boolean start, File packOverride, boolean again, boolean card) { picked(dump, start, packOverride, again, card, false, null); }
 
         /** anyBuild: Try anyway for a dump of a build this app does not list (asked first: untested); a job beside the dump that was tried anyway keeps it */
-        void picked(File dump, boolean start, File packOverride, boolean again, boolean card, boolean anyBuild) {
+        void picked(File dump, boolean start, File packOverride, boolean again, boolean card, boolean anyBuild, Game confirmedShaders) {
             if (a.needAccess(dump)) return;
             userAsked = !card;
             android.widget.Toast.makeText(a, Tx.s(R.string.home_checking_name, dump.getName()), android.widget.Toast.LENGTH_SHORT).show();
@@ -1010,11 +1102,11 @@ final class Ondevice {
                         // no usable pack: the whole job
                     }
                 }
-                h.post(() -> checked(f, start, packOverride, again, card));
+                h.post(() -> checked(f, start, packOverride, again, card, confirmedShaders));
             }, "nxpack-check").start();
         }
 
-        void checked(Found f, boolean start, File packOverride, boolean again, boolean card) {
+        void checked(Found f, boolean start, File packOverride, boolean again, boolean card, Game confirmedShaders) {
             DumpCheck.Result r = f.r;
             if (!r.ok()) {
                 if (card) return;
@@ -1087,7 +1179,9 @@ final class Ondevice {
                     return;
                 }
                 Runnable redo = () -> adopt(r, pd, code, shaders);
-                if (start) { redo.run(); return; }
+                boolean confirmed = confirmedShaders != null && shaders && !code
+                        && r.titleId.equals(confirmedShaders.titleId) && pd.equals(new File(confirmedShaders.packDir));
+                if (start || confirmed) { redo.run(); return; }
                 boolean optional = need == ShaderState.Need.SHADERS_OPTIONAL;   // Prepare shaders for a pack that plays without them (code only, an older library): offered, recommended
                 String what = optional ? (delta > 0 ? shadersText(pd, r.titleId) + " " : "") + PrepareText.recommendText(minutes, builds)
                         : code && shaders ? (delta >= 0 ? Tx.s(R.string.prepare_rewriting_the_game_s_code_3) + shadersText(pd, r.titleId)
@@ -1196,7 +1290,7 @@ final class Ondevice {
         void untested(DumpCheck.Result r, boolean start, File packOverride, boolean again) {
             Profile p = Profile.of(r.titleId);
             Ui.explain(a, p != null ? Tx.s(R.string.prepare_unsupported_version_of, p.name) : Tx.s(R.string.prepare_unsupported_version), r.error + "\n\n" + PrepareText.UNSUPPORTED_WARNING(), r.detail)
-                    .setPositiveButton(Tx.s(R.string.prepare_try_anyway_3), (d, w) -> picked(r.dump, start, packOverride, again, false, true))
+                    .setPositiveButton(Tx.s(R.string.prepare_try_anyway_3), (d, w) -> picked(r.dump, start, packOverride, again, false, true, null))
                     .setNeutralButton(Tx.s(R.string.prepare_use_a_pack), (d, w) -> a.pickPackFor(r.dump, r.titleId))
                     .setNegativeButton(Tx.s(R.string.common_cancel), null).show();
         }
@@ -1205,6 +1299,8 @@ final class Ondevice {
             new PadFocus.Builder(a).setTitle(t).setMessage(msg).setPositiveButton(yes, (d, w) -> r.run()).setNegativeButton(Tx.s(R.string.common_cancel), null).show();
         }
 
+        private final StartAwaited awaited;   // the jobs whose start was sent as Android's notification question came up (startService): each sent again until the service has it
+        private boolean askPending;   // the notification question is posted and not asked yet: pause() drops it with the handler's messages, resume() posts it again
         private boolean userAsked;   // the player started this Prepare (Add game, Prepare again): its sheet opens when the job starts, an automatic update never opens it
 
         void startService(Job j) {
@@ -1214,12 +1310,49 @@ final class Ondevice {
                 userAsked = false;
             }
             if (userAsked) { userAsked = false; if (!sheetShowing()) h.post(() -> sheet(a)); }
-            // Android 13+: the progress notification needs the user's yes; the job runs either way (without it the notification shows only in the task manager)
-            if (android.os.Build.VERSION.SDK_INT >= 33 && a.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
-                a.requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, ASK_NOTIFY);
-            a.startForegroundService(new Intent(a, PackService.class).setAction(PackService.ACTION_START).putExtra(PackService.EXTRA_JOB, j.file.getPath()));
+            boolean ask = android.os.Build.VERSION.SDK_INT >= 33 && a.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED;
+            String sentKey = ask ? StartAwaited.keyNow(j.file.getPath(), Panel::fileKey, j.state(), j.updated()) : null;   // from the job file just before the start, not from j
+            a.startForegroundService(startIntent(j.file.getPath()));
             if (!bound) bound = a.bindService(new Intent(a, PackService.class), this, 0);
             resumedAt = SystemClock.elapsedRealtime();
+            // Android 13+: the progress notification needs the user's yes; the job runs either way (without it the notification shows only in the task manager). Asked after
+            // the start, not in the same tick: a start sent while the question came up was lost (the service never created, the job left "pending" until Start was tapped).
+            // The start is also sent again when the launcher is back from the question, whatever the answer, if the job has not started by then (startAgain)
+            if (ask) {
+                awaited.add(j.file.getPath(), sentKey);
+                askNotify();
+            }
+        }
+
+        /** The job file's StartAwaited.key now, null when it cannot be read */
+        private static String fileKey(String path) {
+            try { Job n = Job.read(new File(path)); return StartAwaited.key(n.state(), n.updated()); } catch (IOException x) { return null; }
+        }
+
+        private final Runnable ask = this::askNow;
+
+        private void askNow() { askPending = false; if (android.os.Build.VERSION.SDK_INT >= 33 && !a.isFinishing()) a.requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, ASK_NOTIFY); }
+
+        private void askNotify() {   // once: a question still waiting is replaced, not doubled
+            askPending = true;
+            h.removeCallbacks(ask);
+            h.postDelayed(ask, 500);
+        }
+
+        private Intent startIntent(String path) { return new Intent(a, PackService.class).setAction(PackService.ACTION_START).putExtra(PackService.EXTRA_JOB, path); }
+
+        /**
+         * Back from Android's notification question (the answer, yes or no, or the launcher resumed, also a launcher made again): every job whose start was sent as the question
+         * came up is started again until the service shows that it has it (StartAwaited.again: its job file saved since the start), at most
+         * StartAwaited.MAX_SENT times. So a second Prepare started before the answer does not replace the first, and a start lost at the answer goes out again at the next resume. The service
+         * takes a start it already has only once (PackService.onStartCommand)
+         */
+        void startAgain(String why) {
+            if (awaited.paths().isEmpty()) return;
+            for (java.util.Map.Entry<String, String> w : awaited.again(Panel::fileKey).entrySet()) {
+                android.util.Log.i("nxpack", "Prepare: the start is sent again (" + why + "): the job is still " + w.getValue() + " (" + w.getKey() + ")");
+                try { a.startForegroundService(startIntent(w.getKey())); } catch (RuntimeException e) { android.util.Log.w("nxpack", "Prepare: sending the start again", e); }
+            }
         }
 
         /** from: who asked (PackService.EXTRA_FROM: launcher or adb), for the logs */

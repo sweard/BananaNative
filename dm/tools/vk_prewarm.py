@@ -11,7 +11,7 @@ Usage:
   vk_prewarm.py merge -o <out> <list>...            the records of every list, each once, in the order of the first list, then the keys the next ones add
   vk_prewarm.py seed <id> <list>...                 merge into the profile's dm/games/<id>/vk_prewarm.bin (replaced), then show it
   vk_prewarm.py import-compute <id> <manifest> -o <out> [--nxnative-revision <commit> --main <build ID> ...]   extract Vulkan compute seed candidates from a Metal pso_manifest.tsv[.gz]
-A list of another key layout than the first is refused (exit 1): every list must come from the same host build. After a change to vka_gkey (vka_gkey.h) the profiles'
+A list of another key layout than the first is refused (exit 1): every list must come from the same host build. So is a damaged one (its header's checksum; 0: not recorded). After a change to vka_gkey (vka_gkey.h) the profiles'
 seeds no longer load (the host logs a [RED] line; dm/host/tests t_android_pwlist fails): make them again from runs of the new host.
 """
 import argparse
@@ -57,10 +57,52 @@ def import_compute(manifest: Path, shader_map: Path) -> tuple[list[str], int]:
     return matched, len(keys) - len(matched)
 
 
+def xxh64(data):
+    """XXH64 (seed 0), as vkpg_hash64 (dm/gfx/vk_android/vka_psogate.h) computes it"""
+    p1, p2, p3, p4, p5 = 0x9E3779B185EBCA87, 0xC2B2AE3D27D4EB4F, 0x165667B19E3779F9, 0x85EBCA77C2B2AE63, 0x27D4EB2F165667C5
+    mask, n = (1 << 64) - 1, len(data)
+
+    def rot(x, r):
+        return (x << r | x >> (64 - r)) & mask
+
+    def step(acc, word):
+        return rot((acc + word * p2) & mask, 31) * p1 & mask
+
+    end = n & ~31
+    if end:
+        a, b, c, d = (p1 + p2) & mask, p2, 0, -p1 & mask
+        for w0, w1, w2, w3 in struct.iter_unpack('<4Q', data[:end]):
+            a, b, c, d = step(a, w0), step(b, w1), step(c, w2), step(d, w3)
+        h = (rot(a, 1) + rot(b, 7) + rot(c, 12) + rot(d, 18)) & mask
+        for acc in (a, b, c, d):
+            h = ((h ^ step(0, acc)) * p1 + p4) & mask
+    else:
+        h = p5
+    h = (h + n) & mask
+    o = end
+    while o + 8 <= n:
+        h = (rot(h ^ step(0, int.from_bytes(data[o:o + 8], 'little')), 27) * p1 + p4) & mask; o += 8
+    if o + 4 <= n:
+        h = (rot(h ^ (int.from_bytes(data[o:o + 4], 'little') * p1 & mask), 23) * p2 + p3) & mask; o += 4
+    for byte in data[o:]:
+        h = rot(h ^ (byte * p5 & mask), 11) * p1 & mask
+    h = (h ^ h >> 33) * p2 & mask
+    h = (h ^ h >> 29) * p3 & mask
+    return h ^ h >> 32
+
+
+def checksum(data):
+    """An NXVKPW2 list's checksum, the header's last field (vka_pwlist.h vka_pw_sum): over the header with that field 0 and the records; never 0, which means not recorded"""
+    v = xxh64(struct.pack('<2Q', xxh64(data[:HDR2.size - 4] + bytes(4)), xxh64(data[HDR2.size:])))
+    return (v ^ v >> 32) & 0xffffffff or 1
+
+
 def parse(data, name='list'):
-    """(gkey_size, layout, [(record bytes with bad zeroed, kind)]) of a list's bytes"""
+    """(gkey_size, layout, [(record bytes with bad zeroed, kind)]) of a list's bytes; a list that does not match the checksum it carries is refused"""
     if data[:8] == MAGIC2 and len(data) >= HDR2.size:
-        _, gsz, n, layout, _ = HDR2.unpack_from(data); o = HDR2.size
+        _, gsz, n, layout, recorded = HDR2.unpack_from(data); o = HDR2.size
+        if recorded and recorded != checksum(data):
+            raise Error(f'{name}: damaged (its contents do not match its checksum)')
     elif data[:8] == MAGIC1 and len(data) >= HDR1.size:
         _, gsz, n = HDR1.unpack_from(data); layout = None; o = HDR1.size
     else:

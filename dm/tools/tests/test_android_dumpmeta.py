@@ -59,6 +59,17 @@ def program(d, tid=None):
     if tid is not None: (d / 'exefs/main').write_bytes(b'NSO0' + bytes(0x100))
 
 
+class HomeMetadata(unittest.TestCase):
+    def test_badges_do_not_open_archives_on_home_thread(self):
+        home = (SRC / 'MainActivity.java').read_text()
+        for method in ('private boolean experimentalCard(', 'private View gameCard(', 'private List<Game> shownGames('):
+            body = home.split(method, 1)[1].split('\n    }', 1)[0]
+            self.assertNotRegex(body, r'ExperimentalGames\.selectedId|Edition\.(offered|program1|metadataTitle)\(')
+        meta = (SRC / 'GameMeta.java').read_text()
+        worker = meta.split('Background.META_READ.execute(', 1)[1]
+        self.assertLess(worker.index('program.getAsInt()'), worker.index('if (key.equals(keptKey)) return'))
+
+
 class NacpPy(unittest.TestCase):
     def test_name_publisher_version(self):
         with tempfile.TemporaryDirectory() as t:

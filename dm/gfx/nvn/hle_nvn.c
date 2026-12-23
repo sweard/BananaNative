@@ -846,10 +846,17 @@ static void ft_add(const tex_t *t) {
     if (g_ftbits) ft_index(g_nft - 1, 1);
     pthread_mutex_unlock(&g_ft_mu);
 }
-static void ft_del(uint64_t serial) {
-    if (!DM_GAME_TEX_FLUSH_UPLOAD || !serial) return;
+// End the serial first. A copied texture can leave the original and its flush registration
+// live. Take g_ft_mu only after the backend has released its texture lock (see ft_flush).
+static void tex_release(tex_t *t) {
+    if (!mtl_tex_release(t) || !DM_GAME_TEX_FLUSH_UPLOAD || !t->serial || !t->mem) return;
     pthread_mutex_lock(&g_ft_mu);
-    for (size_t i = 0; i < g_nft; i++) if (g_ft[i].t.serial == serial) { ft_remove(i); break; }
+    if (ft_candidates((uintptr_t)t->mem, t->L.size)) {
+        for (int i = vksx_prev(g_ftbits, (int)g_nft - 1); i >= 0; i = vksx_prev(g_ftbits, i - 1))
+            if (g_ft[i].t.serial == t->serial) { ft_remove((size_t)i); break; }
+    } else {
+        for (size_t i = 0; i < g_nft; i++) if (g_ft[i].t.serial == t->serial) { ft_remove(i); break; }
+    }
     pthread_mutex_unlock(&g_ft_mu);
 }
 // Profile tex_dirty_upload: Tears of the Kingdom fills some textures from the CPU after creating them and publishes them with no NVN flush at all (os::FlushDataCache runs
@@ -975,7 +982,7 @@ NVN(nvnTextureInitialize, NVNboolean, NVNtexture *t, const NVNtextureBuilder *b)
     const tex_builder_t *s = (const tex_builder_t *)b; tex_t *o = TX(t);
     // Re-initializing a texture object that is still live (without a Finalize first): release the host texture of the old serial first. SMBW re-initializes its transient render targets on the same object every frame and never Finalizes them;
     //   previously every init created a new private MTLTexture and the old one stayed in the serial table forever, so GPU memory grew about 13 MB per frame (killed by the memory watchdog at 24 GB)
-    if (o->magic == MAGIC('T', 'E', 'X', 0) && o->serial) { static uint64_t n; if (!n++) LOG("[nvn] TextureInitialize on a texture object that is still live (no Finalize): releasing the old host texture (first case ser=%llu)", (unsigned long long)o->serial); mtl_tex_release(o); }
+    if (o->magic == MAGIC('T', 'E', 'X', 0) && o->serial) { static uint64_t n; if (!n++) LOG("[nvn] TextureInitialize on a texture object that is still live (no Finalize): releasing the old host texture (first case ser=%llu)", (unsigned long long)o->serial); tex_release(o); }
     memset(o, 0, sizeof *o);
     o->magic = MAGIC('T', 'E', 'X', 0); o->d = s->d; o->pool = s->pool; o->off = s->off;
     // NVN2 device flag bit 16 selects X1 order in CPU copies and descriptor word 2 bit 24. Keep the owning device's order in the texture snapshot.
@@ -1027,7 +1034,7 @@ NVN(nvnTextureInitialize, NVNboolean, NVNtexture *t, const NVNtextureBuilder *b)
     ft_add(o);
     return 1;
 }
-NVN(nvnTextureFinalize, void, NVNtexture *t) { ft_del(TX(t)->serial); mtl_tex_release(TX(t)); TX(t)->magic = 0; }
+NVN(nvnTextureFinalize, void, NVNtexture *t) { tex_release(TX(t)); TX(t)->magic = 0; }
 NVN(nvnTextureGetFlags, NVNtextureFlags, const NVNtexture *t) { return (NVNtextureFlags)CTX(t)->d.flags; }
 NVN(nvnTextureGetWidth, int, const NVNtexture *t) { return (int)CTX(t)->d.width; }
 NVN(nvnTextureGetHeight, int, const NVNtexture *t) { return (int)CTX(t)->d.height; }
@@ -1387,7 +1394,17 @@ NVN(nvnQueueBuilderSetCommandMemorySize, void, NVNqueueBuilder *b, size_t n) { Q
 NVN(nvnQueueBuilderSetComputeMemorySize, void, NVNqueueBuilder *b, size_t n) { QB(b)->comp_sz = n; }
 NVN(nvnQueueBuilderSetControlMemorySize, void, NVNqueueBuilder *b, size_t n) { QB(b)->ctl_sz = n; }
 NVN(nvnQueueBuilderSetCommandFlushThreshold, void, NVNqueueBuilder *b, size_t n) { QB(b)->flush = n; }
-// Queue memory: the sum of the command + compute + control blocks rounded to 4 KiB (the host does not use it; the game only needs to allocate this size)
+// NVN2 reports whether an explicit size was set, including an explicit zero.
+NVN_NOPROTO(nvnQueueBuilderSetRayTracingMemorySize, void, NVNqueueBuilder *b, size_t n) {
+    if (n > INT32_MAX) { LOG("[RED] invalid NVN ray tracing queue size"); return; }
+    QB(b)->rt_size_plus_one = (uint32_t)n + 1;
+}
+NVN_NOPROTO(nvnQueueBuilderGetRayTracingMemorySize, NVNboolean, const NVNqueueBuilder *b, int *out) {
+    unsigned size = QB(b)->rt_size_plus_one;
+    if (out) *out = size ? size - 1 : 0;
+    return !!size;
+}
+// The separate RT request is reported back but excluded from the command, compute and control arena.
 NVN(nvnQueueBuilderGetQueueMemorySize, size_t, const NVNqueueBuilder *b) {
     const queue_builder_t *o = (const queue_builder_t *)b;
     return (o->cmd_sz + o->comp_sz + o->ctl_sz + 4095) & ~(size_t)4095;
@@ -1794,6 +1811,11 @@ __attribute__((noinline)) static void rec_grow(linear_rec_block *b, size_t m) {
 static inline __attribute__((always_inline)) uint8_t *rec_free_room(linear_rec_block *b, size_t m) { if (b->n + m > b->cap) rec_grow(b, m); return b->buf + b->n; }
 static inline __attribute__((always_inline)) uint8_t *rec_room(linear_rec_block *b, size_t m) { uint8_t *p = rec_free_room(b, m); b->n += m; return p; }
 #include "nvn_accel.h"
+#ifdef __ANDROID__
+extern int vka_rt_enabled(void);
+#else
+static int vka_rt_enabled(void) { return 0; }
+#endif
 // The Vulkan replay does not yet execute ray queries. Preserve the descriptor data in guest storage
 // and report its packed size in GPU order. Never enqueue the application's short-lived CPU pointers.
 static void as_write(linear_rec_block *b, uint64_t dst, const void *data, uint64_t bytes) {
@@ -1815,6 +1837,17 @@ static void as_submit(linear_rec_block *b, const void *record) {
             LOG("[RED] invalid acceleration structure destination or geometry array"); continue;
         }
         nvn_as_build header = {.flags = a->flags, .operation = a->operation, .count = a->count, .destination_size = bytes};
+        if (vka_rt_enabled() && bytes <= UINT32_MAX - 8) {
+            // The caller can reuse both arrays as soon as QueueSubmitCommands returns.
+            uint32_t len = 8 + sizeof header + a->count * sizeof(nvn_as_geometry);
+            uint8_t *p = rec_room(b, len);
+            put_hdr(p, OP_AS_EXEC, len);
+            nvn_as_build snapshot = header;
+            snapshot.source = a->source;
+            snapshot.destination = a->destination;
+            memcpy(p + 8, &snapshot, sizeof snapshot);
+            if (a->count) memcpy(p + 8 + sizeof snapshot, a->geometries, len - 8 - sizeof snapshot);
+        }
         as_write(b, a->destination, &header, sizeof header);
         as_write(b, a->destination + sizeof header, a->geometries, a->count * sizeof(nvn_as_geometry));
         for (uint64_t j = 0; j < op.post_count; j++) {
@@ -1841,7 +1874,10 @@ static void rec_linear(linear_rec_block *b, uint64_t handle) {
             if (ok && !rec_compact(h.op) && h.op != OP_AS_BUILD) { p += h.size; continue; }
             if (p > run) memcpy(rec_room(b, (size_t)(p - run)), run, (size_t)(p - run));
             if (!ok) break;
-            if (h.op == OP_AS_BUILD) as_submit(b, p + 8);
+            if (h.op == OP_AS_BUILD) {
+                if (h.size == 8 + sizeof(p_as_build)) as_submit(b, p + 8);
+                else LOG("[RED] invalid NVN acceleration structure build record size");
+            }
             else b->n += rec_expand(p, rec_free_room(b, REC_EXPAND_MAX));
             p += h.size; run = p;
         }
@@ -1940,8 +1976,8 @@ full:;
 // NVN2 mesh draw: count task workgroups (or mesh workgroups when the program has no task shader) from first, with the bound program's task and mesh shaders. A draw like the
 // others (it opens and joins render passes the same way); the Vulkan replay draws it with vkCmdDrawMeshTasksEXT (vka_draw.c). The signature is the game's calls' (switch2mac
 // hle_nvn.c, MIT: x1 = 0, x2 = workgroups in Mario Kart World). Indirect draw: arguments (groupCountX, Y, Z) read from ind by GPU. The 3D and multi-draw variants keep the unimplemented stub.
-NVN_NOPROTO(nvnCommandBufferDrawMeshTasks, void, NVNcommandBuffer *c, int first, int count) { rec_draw(c, (p_draw){NVN_PRIM_MESH, first, count, 1, 0, 0}); }
-NVN_NOPROTO(nvnCommandBufferDrawMeshTasksIndirect, void, NVNcommandBuffer *c, NVNbufferAddress ind) { rec_draw(c, (p_draw){NVN_PRIM_MESH, 0, 0, 1, 0, ind}); }
+NVN_NOPROTO(nvnCommandBufferDrawMeshTasks, void, NVNcommandBuffer *c, int first, int count) { rec_draw(c, (p_draw){.prim = NVN_PRIM_MESH, .first = first, .count = count, .instances = 1}); }
+NVN_NOPROTO(nvnCommandBufferDrawMeshTasksIndirect, void, NVNcommandBuffer *c, NVNbufferAddress ind) { rec_draw(c, (p_draw){.prim = NVN_PRIM_MESH, .instances = 1, .ind = ind}); }
 #endif
 // A compact record's canonical records, written to out (at least REC_EXPAND_MAX bytes); returns their bytes
 static uint8_t *xrec(uint8_t *out, size_t *n, uint32_t op, size_t payload) {
@@ -2237,10 +2273,10 @@ NVN(nvnCommandBufferSetStencilRef, void, NVNcommandBuffer *c, NVNface f, int v) 
 NVN(nvnCommandBufferSetPolygonOffsetClamp, void, NVNcommandBuffer *c, float fa, float un, float cl) {
     *REC(c, OP_POLY_OFFSET, p_poly_offset) = (p_poly_offset){fa, un, cl};
 }
-NVN(nvnCommandBufferDrawArrays, void, NVNcommandBuffer *c, NVNdrawPrimitive pr, int first, int n) { rec_draw(c, (p_draw){pr, first, n, 1, 0, 0}); }
+NVN(nvnCommandBufferDrawArrays, void, NVNcommandBuffer *c, NVNdrawPrimitive pr, int first, int n) { rec_draw(c, (p_draw){.prim = pr, .first = first, .count = n, .instances = 1}); }
 // Indirect: the {count, instances, first, base instance} record at ind is usually written by the GPU earlier in the frame (Hyrule Warriors: Age of Calamity's first battle), so the replay
 // issues a Metal indirect draw from the pool buffer instead of reading it at record or replay time (nvn_mtl.m draw)
-NVN(nvnCommandBufferDrawArraysIndirect, void, NVNcommandBuffer *c, NVNdrawPrimitive pr, NVNbufferAddress ind) { rec_draw(c, (p_draw){pr, 0, 0, 1, 0, ind}); }
+NVN(nvnCommandBufferDrawArraysIndirect, void, NVNcommandBuffer *c, NVNdrawPrimitive pr, NVNbufferAddress ind) { rec_draw(c, (p_draw){.prim = pr, .instances = 1, .ind = ind}); }
 NVN(nvnCommandBufferDrawElementsInstanced, void, NVNcommandBuffer *c, NVNdrawPrimitive pr, NVNindexType it, int n, NVNbufferAddress ib,
     int bv, int bi, int inst) {
     rec_draw_idx(c, (p_draw_idx){pr, it, n, bv, bi, inst, ib});
@@ -2462,6 +2498,56 @@ void dm_gfx_suspend(int on) {
 // it without growing it: grown from 4 KB by doubling, Xenoblade Chronicles X's 700 KB took 9 reallocs a frame
 __attribute__((weak)) int mtl_sub_keep(void *block) { (void)block; return 0; }
 static size_t g_rec_hint;   // (under g_sub_mu)
+// Recycled canonical command-list buffers: avoids per-submission 500-700 KB mmap/munmap churn in Scudo
+enum { REC_POOL_N = 8 };
+static pthread_mutex_t g_rec_pool_mu = PTHREAD_MUTEX_INITIALIZER;
+static struct { uint8_t *buf; size_t cap; } g_rec_pool[REC_POOL_N];
+static int g_rec_pool_n;
+static uint8_t *rec_blk_take(size_t want, size_t *out_cap) {
+    if (!want) return NULL;
+    pthread_mutex_lock(&g_rec_pool_mu);
+    int best = -1;
+    for (int i = 0; i < g_rec_pool_n; i++) {
+        if (g_rec_pool[i].cap >= want && (best < 0 || g_rec_pool[i].cap < g_rec_pool[best].cap)) best = i;
+    }
+    if (best >= 0) {
+        uint8_t *b = g_rec_pool[best].buf;
+        *out_cap = g_rec_pool[best].cap;
+        g_rec_pool[best] = g_rec_pool[--g_rec_pool_n];
+        pthread_mutex_unlock(&g_rec_pool_mu);
+        return b;
+    }
+    pthread_mutex_unlock(&g_rec_pool_mu);
+    uint8_t *b = malloc(want);
+    if (b) *out_cap = want;
+    return b;
+}
+void nvn_rec_blk_free(void *p) {
+    if (!p) return;
+    size_t cap = plat_malloc_size(p);
+    if (cap >= 4096 && cap <= (8u << 20)) {
+        pthread_mutex_lock(&g_rec_pool_mu);
+        void *discard = NULL;
+        int slot = g_rec_pool_n;
+        if (slot < REC_POOL_N) {
+            g_rec_pool_n++;
+        } else {
+            // A pool filled by small startup submissions would otherwise miss forever on larger frames.
+            slot = 0;
+            for (int i = 1; i < REC_POOL_N; i++)
+                if (g_rec_pool[i].cap < g_rec_pool[slot].cap) slot = i;
+            if (cap > g_rec_pool[slot].cap) discard = g_rec_pool[slot].buf;
+            else discard = p;
+        }
+        if (discard != p) {
+            g_rec_pool[slot].buf = p;
+            g_rec_pool[slot].cap = cap;
+        }
+        p = discard;
+        pthread_mutex_unlock(&g_rec_pool_mu);
+    }
+    free(p);
+}
 NVN(nvnQueueSubmitCommands, void, NVNqueue *q, int n, const NVNcommandHandle *h) {
     dm_host_mutex_lock(&g_sub_mu);
     dm_host_work++; mtl_prepare(); dm_host_work--;
@@ -2469,7 +2555,7 @@ NVN(nvnQueueSubmitCommands, void, NVNqueue *q, int n, const NVNcommandHandle *h)
     uint64_t t0 = now_ns(), c0 = plat_clock_ns(CLOCK_THREAD_CPUTIME_ID), i0, y0, s0 = thr_sys_ns(); thr_counts(&i0, &y0);
     linear_rec_block blk = {0}; uint64_t lh_[16], *lh = n <= 16 ? lh_ : malloc(sizeof *lh * (size_t)n);
     if (!lh) die("NVN submit: out of memory for %d handles", n);
-    if (g_rec_hint && (blk.buf = malloc(g_rec_hint))) blk.cap = g_rec_hint;
+    if (g_rec_hint) blk.buf = rec_blk_take(g_rec_hint, &blk.cap);
     for (int i = 0; i < n; i++) {   // offsets first: the block moves while it grows
         if (!h[i]) { lh[i] = UINT64_MAX; continue; }
         if (h[i] & 7 || h[i] >= CTL_ADDR_LIMIT) { static int red; if (red++ < 8) LOG("[RED] QueueSubmitCommands: handle %#llx is no command list, not run", (unsigned long long)h[i]); lh[i] = UINT64_MAX; continue; }
@@ -2488,7 +2574,7 @@ NVN(nvnQueueSubmitCommands, void, NVNqueue *q, int n, const NVNcommandHandle *h)
     mtl_exec_rest(NULL, 0);
     int kept = blk.buf && mtl_sub_keep(blk.buf);
     mtl_sub_commit();
-    if (!kept) free(blk.buf);
+    if (!kept) nvn_rec_blk_free(blk.buf);
     if (lh != lh_) free(lh);
     pthread_mutex_unlock(&g_sub_mu);
     uint64_t dw = now_ns() - t0;
@@ -3947,7 +4033,7 @@ NVN(nvnCommandBufferPauseTransformFeedback, void, NVNcommandBuffer *c, NVNbuffer
 NVN(nvnCommandBufferResumeTransformFeedback, void, NVNcommandBuffer *c, NVNbufferAddress a) { shp_bind(SHK_XFB, a, 0); *REC(c, OP_TF_STATE, p_tf_state) = (p_tf_state){3, 0, a}; }
 NVN(nvnCommandBufferDrawTransformFeedback, void, NVNcommandBuffer *c, NVNdrawPrimitive m, NVNbufferAddress a) {
     shp_bind(SHK_XFB, a, 0);
-    *REC(c, OP_DRAW, p_draw) = (p_draw){.prim=m,.instances=1,.ind=a+16};
+    *REC(c, OP_DRAW, p_draw) = (p_draw){.prim=m,.instances=1,.xfb=1,.ind=a+16};   // marked: only this draw is drawn by a capture's byte count (vka_tf.c)
 }
 
 // Device: combined texture handle = texture id | sampler id << 20 (same encoding as the separate handles)
@@ -3965,7 +4051,18 @@ NVN_NOPROTO(nvnDeviceCalculateAccelerationStructureMemoryRequirements, void, con
     if (size) *size = nvn_as_storage(info ? info->count : 0);
     if (build_scratch) *build_scratch = 256;
     if (update_scratch) *update_scratch = 256;
-    ONCE_LOG("NVN2 acceleration structures: descriptor storage only, ray traversal unavailable");
+    ONCE_LOG("NVN2 acceleration structures: guest descriptor storage, Vulkan builds %d", vka_rt_enabled());
+}
+static void as_copy(NVNcommandBuffer *c, uint64_t src, uint64_t dst, unsigned compact) {
+    if (vka_rt_enabled()) *REC(c, OP_AS_COPY, p_as_copy) = (p_as_copy){src, dst, compact, 0};
+}
+NVN_NOPROTO(nvnCommandBufferCopyAccelerationStructure, void, NVNcommandBuffer *c, uint64_t src, uint64_t dst) { as_copy(c, src, dst, 0); }
+NVN_NOPROTO(nvnCommandBufferCompactAccelerationStructure, void, NVNcommandBuffer *c, uint64_t src, uint64_t dst) { as_copy(c, src, dst, 1); }
+NVN_NOPROTO(nvnCommandBufferBindAccelerationStructure, void, NVNcommandBuffer *c, int stage, int slot, uint64_t addr) {
+    if (vka_rt_enabled()) *REC(c, OP_BIND_AS, p_bind_as) = (p_bind_as){stage, slot, addr};
+}
+NVN_NOPROTO(nvnCommandBufferBindAccelerationStructures, void, NVNcommandBuffer *c, int stage, int first, int count, const uint64_t *addr) {
+    for (int i = 0; i < count; ++i) h_nvnCommandBufferBindAccelerationStructure(c, stage, first+i, addr[i]);
 }
 NVN_NOPROTO(nvnCommandBufferBuildAccelerationStructures, void, NVNcommandBuffer *c, uint64_t count, const nvn_as_build *builds, uint64_t npost, const nvn_as_post *post) {
     if ((count && !builds) || (npost && !post)) { LOG("[RED] missing acceleration structure descriptors"); return; }
@@ -4018,13 +4115,77 @@ NVN_NOPROTO(nvnProgramSetShadersExt, NVNboolean, NVNprogram *p, int n, const sha
 // NVN2 (Switch 2) creates programs from a builder: SetDefaults, SetDevice, SetShaders(count, NVNshaderData[]) and then nvnProgramInitializeFromBuilder (Donkey Kong Bananza). The stages are
 // 16-byte {data, control} pairs as in NVN, so initializing from the builder is nvnProgramInitialize + nvnProgramSetShaders. The builder only keeps the caller's array, which the game keeps
 // until it initializes the program (its stack frame), as other NVN builders keep their pointers
-typedef struct { NVNdevice *dev; const NVNshaderData *sd; int n; } prog_builder_t;
+typedef struct {
+    NVNdevice *dev;
+    const NVNshaderData *sd;
+    int n, nrt;
+    const NVNshaderData *rt;
+    uint32_t trace, callable, flags;
+} prog_builder_t;
+_Static_assert(sizeof(prog_builder_t) <= 0x48, "NVN2 program builder storage");
+#ifdef __ANDROID__
+extern int vka_rt_register(uint64_t tag, int count, const nvn_rt_identity *ids);
+extern int vka_rt_group(uint64_t tag, int index, uint32_t *word);
+static int rt_register(prog_t *p, const prog_builder_t *o) {
+    if (o->trace != 1 || o->callable || o->flags || o->nrt <= 0 || o->nrt > 64 || !o->rt || o->n) return 0;
+    nvn_rt_identity ids[64];
+    for (int i = 0; i < o->nrt; i++) {
+        const NVNshaderData *sd = &o->rt[i];
+        uint8_t h[0xd8], chunk[4096];
+        uintptr_t addr = (uintptr_t)sd->control;
+        if (plat_mem_read(addr, h, sizeof h) || !nvn2_ctl(h) || h[0x56] != 8) return 0;
+        uint32_t size, offset, length;
+        memcpy(&size, h+0x5c, 4); memcpy(&offset, h+0x60, 4); memcpy(&length, h+0x64, 4);
+        if (!size || size > (1u<<24) || offset < sizeof h || offset % 8 || addr > UINTPTR_MAX - offset - size ||
+            memcmp(h+0x44, &length, 4) || !keys_hash(sd, 1, ids[i].key)) return 0;
+        ids[i].length = length;
+        plat_sha256_t sha; plat_sha256_init(&sha);
+        for (addr += offset; size;) {
+            unsigned n = size > sizeof chunk ? sizeof chunk : size;
+            if (plat_mem_read(addr, chunk, n)) return 0;
+            plat_sha256_update(&sha, chunk, n); addr += n; size -= n;
+        }
+        plat_sha256_final(ids[i].metadata, &sha);
+    }
+    uint64_t tag = nvn_new_serial();
+    if (!vka_rt_register(tag, o->nrt, ids)) return 0;
+    p->serial = tag;
+    return 1;
+}
+NVN_NOPROTO(nvnProgramBuilderSetRayTracingModules, void, void *b, int n, const NVNshaderData *sd) {
+    prog_builder_t *o = b; o->nrt = n; o->rt = sd;
+}
+NVN_NOPROTO(nvnProgramBuilderSetMaxTraceRecursionDepth, void, void *b, uint32_t n) { ((prog_builder_t *)b)->trace = n; }
+NVN_NOPROTO(nvnProgramBuilderSetMaxCallableRecursionDepth, void, void *b, uint32_t n) { ((prog_builder_t *)b)->callable = n; }
+NVN_NOPROTO(nvnProgramBuilderSetProgramRayTracingFlags, void, void *b, uint32_t n) { ((prog_builder_t *)b)->flags = n; }
+NVN_NOPROTO(nvnProgramGetShaderGroupHandle, void, const NVNprogram *p, nvn_rt_group group, void *out) {
+    if (!vka_rt_enabled()) return;
+    uint64_t tag = ((const prog_t *)p)->serial;
+    uint32_t words[4] = {0, 0, tag, tag >> 32};
+    if (!out || group.indices[1] != -1 || group.indices[2] != -1 || !vka_rt_group(tag, group.indices[0], words)) {
+        ONCE_LOG("[RED] unsupported RT group or unavailable RT library"); return;
+    }
+    memcpy(out, words, sizeof words);
+}
+NVN_NOPROTO(nvnCommandBufferDispatchRays, void, NVNcommandBuffer *c, uint64_t rg, const nvn_rt_table *miss,
+            const nvn_rt_table *hit, const nvn_rt_table *callable, uint32_t w, uint32_t h, uint32_t d) {
+    if (!vka_rt_enabled()) { ONCE_LOG("[RED] NVN ray dispatch disabled (DM_VK_RT)"); return; }
+    if (!w || !h || !d) return;
+    if (!miss || !hit || !callable) { ONCE_LOG("[RED] missing ray dispatch tables"); return; }
+    *REC(c, OP_RT_DISPATCH, p_rt_dispatch) = (p_rt_dispatch){rg, *miss, *hit, *callable, w, h, d, 0};
+}
+#endif
 NVN_NOPROTO(nvnProgramBuilderSetDefaults, void, void *b) { memset(b, 0, sizeof(prog_builder_t)); }
 NVN_NOPROTO(nvnProgramBuilderSetDevice, void, void *b, NVNdevice *d) { ((prog_builder_t *)b)->dev = d; }
 NVN_NOPROTO(nvnProgramBuilderSetShaders, void, void *b, int n, const NVNshaderData *sd) { ((prog_builder_t *)b)->n = n; ((prog_builder_t *)b)->sd = sd; }
 NVN_NOPROTO(nvnProgramInitializeFromBuilder, NVNboolean, NVNprogram *p, const void *b) {
     const prog_builder_t *o = (const prog_builder_t *)b;
-    return h_nvnProgramInitialize(p, o->dev) && (!o->n || h_nvnProgramSetShaders(p, o->n, o->sd));
+    if (!h_nvnProgramInitialize(p, o->dev)) return 0;
+#ifdef __ANDROID__
+    if (o->nrt && vka_rt_enabled() && !rt_register((prog_t *)p, o))
+        ONCE_LOG("[RED] RT program unavailable: modules %d depth %u/%u flags %x", o->nrt, o->trace, o->callable, o->flags);
+#endif
+    return !o->n || h_nvnProgramSetShaders(p, o->n, o->sd);
 }
 // A queue NVN2 ties to a primary queue (Donkey Kong Bananza's second queue): the host executes every queue's submits in order on its one Metal queue, so the tie needs no work
 NVN_NOPROTO(nvnQueueBuilderSetPrimaryQueue, void, NVNqueueBuilder *b, NVNqueue *primary) { (void)b; (void)primary; }
@@ -4257,7 +4418,7 @@ NVN(nvnCommandBufferMultiDrawElementsIndirectCount, void, NVNcommandBuffer *c, N
 NVN(nvnCommandBufferMultiDrawArraysIndirectCount, void, NVNcommandBuffer *c, NVNdrawPrimitive pr, NVNbufferAddress ind, NVNbufferAddress cnt, int max, ptrdiff_t stride) {
     if (max > MDI_MAX) { ONCE_LOG("[RED] indirect-count multi-draw of up to %d draws: only the first %d are made", max, MDI_MAX); max = MDI_MAX; }
     uint16_t st = stride > 0 && stride <= 0xFFFF ? (uint16_t)stride : 0;
-    for (int i = 0; i < max; i++) rec_draw(c, (p_draw){pr, 0, 0, 1, 0, ind + (uint64_t)i * (uint64_t)stride, cnt, i, (uint16_t)max, st});
+    for (int i = 0; i < max; i++) rec_draw(c, (p_draw){.prim = pr, .instances = 1, .ind = ind + (uint64_t)i * (uint64_t)stride, .mdi_cnt = cnt, .mdi_i = i, .mdi_n = (uint16_t)max, .mdi_stride = st});
 }
 // Whether the host can read n bytes at a guest address: outside a sparse virtual pool always; inside one only where pages are mapped (nvn_mtl.m reads multi-draw counts there)
 int nvn_host_readable(uint64_t a, uint64_t n) {

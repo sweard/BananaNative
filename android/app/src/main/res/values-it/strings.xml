@@ -61,6 +61,12 @@
     <string name="common_muted">Disattivato</string>
     <string name="common_not_in_this_app_version">Non in questa versione dell\'app</string>
     <string name="common_on_screen_controls">Comandi su schermo</string>
+    <string name="game_touch_input">Input touch</string>
+    <string name="game_mouse_position">Posizione del mouse</string>
+    <string name="game_mouse_drag">Azione di trascinamento</string>
+    <string name="game_mouse_window">Finestra di trascinamento</string>
+    <string name="game_mouse_window_ms">Finestra di trascinamento %1$d ms</string>
+    <string name="game_n_ms">%1$d ms</string>
     <string name="common_open_settings">Apri impostazioni</string>
     <string name="common_open_the_in_game_panel">Apri il pannello di gioco con un controller</string>
     <string name="common_play">Gioca</string>
@@ -750,6 +756,19 @@
         <item>Sì</item>
         <item>No</item>
     </string-array>
+    <string-array name="arr_touch_input">
+        <item>Gamepad virtuale</item>
+        <item>Mouse</item>
+        <item>No</item>
+    </string-array>
+    <string-array name="arr_mouse_position">
+        <item>Vai al punto toccato</item>
+        <item>Mantieni l\'ultima posizione</item>
+    </string-array>
+    <string-array name="arr_mouse_drag">
+        <item>Doppio tocco poi trascina</item>
+        <item>Tocca e tieni premuto</item>
+    </string-array>
     <string-array name="arr_pad_open">
         <item>Home, oppure tieni premuti − e + (mezzo secondo)</item>
         <item>Solo il tasto Home</item>
@@ -816,6 +835,15 @@
         <item quantity="other">%1$d righe: %2$s</item>
     </plurals>
     <string name="game_experimental">Sperimentale</string>
+    <string name="experimental_warning">Il gioco potrebbe arrestarsi, presentare errori grafici o impedire di proseguire. Fai una copia dei salvataggi prima di giocare.</string>
+    <string name="experimental_remember">Non avvisarmi più per questo gioco</string>
+    <string name="experimental_show">Mostra giochi sperimentali</string>
+    <string name="experimental_hidden">I giochi sperimentali sono nascosti. Puoi mostrarli nelle impostazioni.</string>
+    <string name="compat_report">Segnala compatibilità</string>
+    <string name="compat_invite">Raccontaci nel progetto come gira il gioco, anche se funziona bene. In caso di problemi allega il registro di gioco.</string>
+    <string name="compat_copy_open">Copia e apri</string>
+    <string name="compat_instructions">Incolla il rapporto in una nuova segnalazione. Controlla rapporto e registro prima di pubblicarli. Il registro si condivide a parte.</string>
+    <string name="compat_template">Gioco · %1$s · %2$s\nBanana Native · %3$s\nDispositivo · %4$s · Android %5$s\nUltimo test GPU · %6$s\n\nSi avvia? Fin dove sei arrivato? Cosa funziona e cosa no?</string>
     <string name="game_never_drops_to_30_less">Non scende mai a 30; meno regolare sotto i 60</string>
     <string name="game_drops_to_30_when_60">Scende a 30 quando i 60 non reggono</string>
     <string name="game_keep_gpu_clock_up">Mantieni alta la frequenza GPU</string>
@@ -1590,4 +1618,6 @@
     <string name="vela_fg">Vela NPU 2× (%1$s)</string>
     <string name="vela_fg_experimental">Vela NPU 2× (%1$s, sperimentale)</string>
     <string name="vela_sr">FSR 4 (NPU)</string>
+    <string name="game_console_mode">Modalità console</string>
+    <string name="game_console_mode_note">Si applica al prossimo avvio. La modalità automatica segue il profilo e la risoluzione del gioco. La scelta manuale mantiene la risoluzione.</string>
 </resources>

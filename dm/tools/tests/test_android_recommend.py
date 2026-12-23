@@ -24,6 +24,7 @@ TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/RecommendJvmTes
 FACTS = REPO / 'android/app/src/jvmtest/honor-pnm-n49.readiness.txt'
 GRADLE = REPO / 'android/app/build.gradle'
 FE = '04007EF01F8AE000'
+XC3 = '040074F013262001'
 OOT = '0400486024DEC000'   # its rows: the driver on Qualcomm's own driver, the preset and vegetation on any Adreno (the no-stored-facts case)
 STUB = '''package dev.nxnative.android;
 public final class BuildConfig {
@@ -95,7 +96,7 @@ class Wiring(unittest.TestCase):
         act = (SRC / 'GameActivity.java').read_text(encoding='utf-8')
         self.assertIn('Native.note(Recommend.logLine(Prefs.recStates(this, id)));', act)
         self.assertIn('Prefs.rememberFacts(this, probedChoice, vulkan);', act)
-        self.assertLess(act.index('Prefs.pinDriver(this, id);'), act.index('settingsEnv(id, packDir(), genv);'), 'the driver is pinned before the check probes it')
+        self.assertLess(act.index('Prefs.pinDriver(this, id);'), act.index('settingsEnv(id, packDir(), genv, overrides);'), 'the driver is pinned before the check probes it')
         self.assertIn('Prefs.chosenFpsCap(this, id)', act)
         self.assertIn('Prefs.rememberFacts(app,', (SRC / 'ReadinessActivity.java').read_text(encoding='utf-8'))
         gs = (SRC / 'GameSettings.java').read_text(encoding='utf-8')
@@ -118,6 +119,12 @@ class Rows(unittest.TestCase):
 
     def test_fire_emblem(self):
         self.assertEqual(recommend.column(game.load(FE)), 'driver.id=8,driver.version&0xffc00000=0x80000000,driver.version&0x3ff000<0x320000|driver=18;any|upscaler=fsr3')
+
+    def test_xenoblade3(self):
+        """Turnip over Qualcomm's own driver, and FSR 3.1 (the stand-in's index 3) as the Upscaler on every phone; Ocarina of Time recommends no Upscaler"""
+        self.assertEqual(recommend.column(game.load(XC3)), 'driver.id=8|driver=18;any|upscaler=fsr3')
+        self.assertEqual(recommend.DLSS_MODES.index('fsr3'), 3)
+        self.assertNotIn('upscaler=', recommend.column(game.load(OOT)))
 
     def test_refusals(self):
         g = game.load('0400486024DEC000')   # Ocarina of Time: presets, options, vegetation, skip_layers, a frame step

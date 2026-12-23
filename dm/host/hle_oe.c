@@ -3,6 +3,7 @@
 // Environment switches: DM_OPMODE=0 handheld / 1 console (default: the profile's op_mode, console unless set; console corresponds to the console-mode render profile); DM_LANG=language code (default en-US; a BCP-47 style tag such as fr-FR is mapped to the console's code, dm_lang_code; the iOS app sets it from the IPA's DMLanguage, main.m).
 #include "hle.h"
 #include <ctype.h>
+#include <time.h>
 
 // The operation mode is runtime state (the front end can change it: iOS overheat downgrade switches to handheld): the single source is here, taken once from DM_OPMODE at startup, the environment variable is not read again afterwards
 #include <stdatomic.h>
@@ -24,9 +25,14 @@ int dm_opmode(void) {
 // Message numbers the host sends: 15 focus change, 30 operation mode change, 31 performance mode change, 95 startup logo disappeared, 300 graphics scale change (Switch 2
 // SDKs: the games' notification handlers take 300 to oe::GetCurrentGraphicsScale, as 30 to GetOperationMode and 31 to GetPerformanceMode: Mario Kart World 1.8.0 main+0x29957b8,
 // Ocarina of Time main+0x3bc038c, Splatoon Raiders main+0x3e91528)
-enum { MSG_FOCUS = 15, MSG_OPMODE = 30, MSG_PERFMODE = 31, MSG_STARTUP_LOGO = 95, MSG_GFXSCALE = 300 };
+enum { MSG_EXIT = 4, MSG_FOCUS = 15, MSG_OPMODE = 30, MSG_PERFMODE = 31, MSG_STARTUP_LOGO = 95, MSG_GFXSCALE = 300 };
 #define MQ 32
 static pthread_mutex_t g_mq_lock = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_mq_cond = PTHREAD_COND_INITIALIZER;   // cond: wakes the blocking PopNotificationMessage
+// Exit has its own slot so a full queue cannot drop the request or abort a stop.
+// The depth, delivery and completion latch are all protected by g_mq_lock.
+static unsigned g_exit_depth;
+static int g_exit_asked, g_exit_pending, g_exit_left;
+static pthread_cond_t g_exit_cond = PTHREAD_COND_INITIALIZER;
 static uint32_t g_mq[MQ]; static int g_mqh, g_mqn;
 static _Atomic int g_ntf_opmode, g_ntf_perfmode, g_ntf_gfxscale;          // only pushed after the game turns it on with Set*NotificationEnabled
 // Notification event (Hades main+0x3ed18c polls it every frame and pops one message each time it fires): the SDK's version returns the event oe::Initialize would have
@@ -40,9 +46,46 @@ static _Atomic int g_mq_ev_on;
 static void mq_ev_sync(void) {
     if (!atomic_load(&g_mq_ev_on)) return;
     pthread_mutex_lock(&g_mq_lock);
-    if (g_mqn) hle_signal_system_event(g_mq_ev); else hle_clear_system_event(g_mq_ev);
+    if (g_exit_pending || g_mqn) hle_signal_system_event(g_mq_ev); else hle_clear_system_event(g_mq_ev);
     pthread_mutex_unlock(&g_mq_lock);
 }
+HLE_FORCE("_ZN2nn2oe31EnterExitRequestHandlingSectionEv", "hold exit until the game has handled message 4", void, h_oe_EnterExit, void) {
+    pthread_mutex_lock(&g_mq_lock);
+    g_exit_depth++;
+    pthread_mutex_unlock(&g_mq_lock);
+}
+HLE_FORCE("_ZN2nn2oe31LeaveExitRequestHandlingSectionEv", "release the exit handling section", void, h_oe_LeaveExit, void) {
+    pthread_mutex_lock(&g_mq_lock);
+    if (g_exit_depth && !--g_exit_depth && g_exit_asked) {
+        g_exit_left = 1;
+        pthread_cond_broadcast(&g_exit_cond);
+    }
+    pthread_mutex_unlock(&g_mq_lock);
+}
+int dm_oe_request_exit(void) {
+    pthread_mutex_lock(&g_mq_lock);
+    int wait = g_exit_depth && !g_exit_left;
+    if (wait && !g_exit_asked) {
+        g_exit_pending = g_exit_asked = 1;
+        pthread_cond_broadcast(&g_mq_cond);
+    }
+    pthread_mutex_unlock(&g_mq_lock);
+    if (wait) mq_ev_sync();
+    return wait;
+}
+int dm_oe_wait_exit(int timeout_ms) {
+    struct timespec until;
+    clock_gettime(CLOCK_REALTIME, &until);
+    until.tv_sec += timeout_ms / 1000;
+    until.tv_nsec += (long)(timeout_ms % 1000) * 1000000L;
+    if (until.tv_nsec >= 1000000000L) { until.tv_nsec -= 1000000000L; until.tv_sec++; }
+    pthread_mutex_lock(&g_mq_lock);
+    while (!g_exit_left && !pthread_cond_timedwait(&g_exit_cond, &g_mq_lock, &until)) {}
+    int left = g_exit_left;
+    pthread_mutex_unlock(&g_mq_lock);
+    return left;
+}
+
 static void mq_push_(uint32_t m);
 static void mq_push(uint32_t m) { mq_push_(m); mq_ev_sync(); }
 static void mq_push_(uint32_t m) {
@@ -332,6 +375,11 @@ static void *g_defres_ev[DEFRES_EV]; static _Atomic int g_defres_n;
 static int gfx_size_store(int64_t v);   // below: 1 when the size changed
 __attribute__((weak)) void dm_hid_opmode_changed(void) {}   // hle_hid.c; the weak default is for builds without it (the unit tests that include this file)
 static pthread_mutex_t g_state_lock = PTHREAD_MUTEX_INITIALIZER;   // two producers (the panel, an overheat downgrade) do not interleave their read and store
+void dm_display_resolution_changed(void) {
+    int n = atomic_load(&g_defres_n);
+    for (int i = 0; i < n; i++) hle_signal_system_event(g_defres_ev[i]);
+}
+
 static void oe_state_set(int m, int scale, int64_t size) {
     pthread_mutex_lock(&g_state_lock);
     int om = opmode(), os = gfx_setting(), nm = m < 0 ? om : m, ns = scale == -2 ? os : scale < 0 || scale > 2 ? 3 : scale;
@@ -344,7 +392,7 @@ static void oe_state_set(int m, int scale, int64_t size) {
     if (nm != om) {
         if (g_ntf_opmode) mq_push(MSG_OPMODE);
         if (g_ntf_perfmode && !DM_GAME_PERF_BOOST) mq_push(MSG_PERFMODE);   // the performance mode follows the operation mode (profile perf_mode boost: always Boost, it does not change)
-        int n = atomic_load(&g_defres_n); for (int i = 0; i < n; i++) hle_signal_system_event(g_defres_ev[i]);
+        dm_display_resolution_changed();
         dm_hid_opmode_changed();   // player 1's controller moves between No1 and Handheld with the mode: the style events fire, as on the console
     }
     if ((scale_changed || size_changed) && g_ntf_gfxscale) mq_push(MSG_GFXSCALE);
@@ -404,8 +452,15 @@ HLE_FORCE_BIG("_ZN2nn2gs3sdk26SetGraphicsFrameLengthModeENS1_23GraphicsFrameLeng
           void, h_gs_FrameLength, int mode) {
     static int last = -1; if (mode != last) { LOG("gs: graphics frame length mode %d (0 auto, 1 30 fps, 2 60 fps, 3 120 fps)", mode); last = mode; }
 }
-HLE_FORCE("_ZN2nn2oe27GetDefaultDisplayResolutionEPiS1_", "default display resolution: 1920x1080 docked, 1280x720 handheld", void, h_oe_DefRes, int *w, int *h) {
-    int con = opmode() == 1; if (w) *w = con ? 1920 : 1280; if (h) *h = con ? 1080 : 720;
+// Host-only builds without VI keep the standard console resolutions.
+__attribute__((weak)) void dm_vi_resolution(int vulkan, int *w, int *h) {
+    (void)vulkan;
+    int con = opmode() == 1;
+    if (w) *w = con ? 1920 : 1280;
+    if (h) *h = con ? 1080 : 720;
+}
+HLE_FORCE("_ZN2nn2oe27GetDefaultDisplayResolutionEPiS1_", "default display resolution follows the docked TV tier on Switch 2", void, h_oe_DefRes, int *w, int *h) {
+    dm_vi_resolution(0, w, h);
 }
 HLE_FORCE_BIG("_ZN2nn2oe38GetDefaultDisplayResolutionChangeEventEPNS_2os11SystemEventE", "default display resolution change event: signalled when the operation mode changes",   // on the big host stack, as it logs (Resident Evil 4 crashed going to Home: the log line ran a game thread off its stack)
           void, h_oe_DefResEv, void *ev) {
@@ -474,8 +529,9 @@ HLE_FORCE_BIG("_ZN2nn2oe20SetFocusHandlingModeENS0_17FocusHandlingModeE", "focus
 HLE_FORCE_BIG("_ZN2nn2oe25TryPopNotificationMessageEPj", "system notification queue; front end state changes are queued", unsigned, h_oe_TryPopMsg, uint32_t *msg) {   // on the big host stack, as it logs (Resident Evil 4 crashed going to Home: the log line ran a game thread off its stack)
     pthread_once(&g_oe_once, oe_script_start);
     pthread_mutex_lock(&g_mq_lock);
-    int ok = g_mqn > 0;
-    if (ok) { *msg = g_mq[g_mqh]; g_mqh = (g_mqh + 1) % MQ; g_mqn--; }
+    int ok = g_exit_pending || g_mqn > 0;
+    if (g_exit_pending) { *msg = MSG_EXIT; g_exit_pending = 0; }
+    else if (ok) { *msg = g_mq[g_mqh]; g_mqh = (g_mqh + 1) % MQ; g_mqn--; }
     pthread_mutex_unlock(&g_mq_lock);
     if (ok) LOG("oe notification popped by the game: %u", *msg);   // state changes are rare, printing each one does not flood the log
     mq_ev_sync();   // signalled again while notifications remain, cleared when the queue is empty (also a signal left behind by a pop that found it empty)
@@ -488,7 +544,7 @@ HLE_FORCE_BIG("_ZN2nn2oe22PopNotificationMessageEv", "system notification queue 
     uint32_t m = 0;
     for (;;) {
         pthread_mutex_lock(&g_mq_lock);
-        while (!g_mqn) {
+        while (!g_exit_pending && !g_mqn) {
             dm_thread_native_wait(1);
             pthread_cond_wait(&g_mq_cond, &g_mq_lock);
             dm_thread_native_wait(0);

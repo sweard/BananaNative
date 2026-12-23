@@ -22,7 +22,13 @@ No `patches.py`.
 - 40 mesh programs, the FLVER material meshes of `shader/gxflvershader.shaderbnd.dcx` (`f73673e585626e6e`, `GXFlver_ColDifSpcBumpEmiIblGlow_Dpt.mpo`, and the other `.mpo` variations), write clip distances 0 and 1 after their generic vectors. The split refused them and the library left them out (`mesh program without a mesh layout`). Since 2026-11-21 their [`shader_facts.tsv`](shader_facts.tsv) rows have mesh layouts with the clip distances as plane codes 133 and 134, as the split now writes them (no other row changes; these programs have no paired pixel shader), and the translator writes the clip distances ([Mesh programs that write clip distances had no mesh layout](../../../docs/reference/shaders.md#mesh-programs-that-write-clip-distances-had-no-mesh-layout)). Not seen on screen yet.
 - The final blend (`GXSimple_BlendUI_Upsample_SDR2SDR_F`, `a18dff97d4670366`) builds its texture handles by ORing a word of one uniform block with a word of another, the sampler words in the block the translator takes for the texture's: the Android layer reads both IDs from the OR (`vka_bind.c`).
 
+## Fast Prepare
+
+The v0 full scan on the AYN Thor found 16,275 shaders, including two CGSB records in main at `0x5b1d370` and `0x5b1d908` absent from the provisional map. The targeted scan read [10 files](shader_files.tsv) out of 9,719 and matched all four [full scan tables](shader_full.tsv). The library profile remains unchanged.
+
 ## Found on this game
+
+- [Fast Prepare repeats a scan that already found every shader](../../../docs/reference/packing.md#fast-prepare-repeats-a-scan-that-already-found-every-shader) (resolved).
 
 - The core mask from the NPDM (`core_mask`).
 - [Mesh programs that write clip distances had no mesh layout](../../../docs/reference/shaders.md#mesh-programs-that-write-clip-distances-had-no-mesh-layout): the 40 FLVER mesh programs.

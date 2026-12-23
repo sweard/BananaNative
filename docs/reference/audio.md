@@ -454,3 +454,10 @@ For a replaced DSP renderer the size query keeps the service's work-buffer contr
 - **Cause:** Only completion of a queued block signaled the event.
 - **Fix:** On transition to started, reclaim released blocks and signal the bound event outside the lock if the queue has room.
 - **Found on:** [Upstream regression](https://github.com/seedds/nxnative/commit/551a60fd7).
+
+### Short AAudio callbacks drain a normal mixer period
+
+- **Symptom:** Audio repeatedly falls silent even with a small reported burst.
+- **Cause:** A normal latency mixer can request several bursts back to back before the producer runs.
+- **Fix:** Buffer one mixer period plus the usual margin for short bursts on normal latency streams. Keep renderer output direct by default.
+- **Found on:** Dragon Ball Sparking! ZERO upstream. Reproduced with 384-frame callbacks in `t_audio_feed`.

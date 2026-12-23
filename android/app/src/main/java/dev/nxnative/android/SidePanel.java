@@ -88,7 +88,7 @@ final class SidePanel extends FrameLayout {
     }
 
     // The ids of the choices a rebuild gives the focus back to (restyle)
-    private static final int ID_SIZE = 5000, ID_TEXT = 5100, ID_FIT = 5200, ID_MAP = 5300, ID_ONE = 5400, ID_LABEL = 5450, ID_RES = 5500, ID_RES_PRESET = 5590;
+    private static final int ID_SIZE = 5000, ID_TEXT = 5100, ID_FIT = 5200, ID_MAP = 5300, ID_ONE = 5400, ID_LABEL = 5450, ID_RES = 5500, ID_RES_PRESET = 5590, ID_CONSOLE_MODE = 5591;
 
     SidePanel(Activity a, Rows rows) {
         super(a);
@@ -400,7 +400,7 @@ final class SidePanel extends FrameLayout {
         padDialog(new AlertDialog.Builder(act).setTitle(Tx.s(R.string.game_stop_the_game_2)).setMessage(Tx.s(R.string.game_the_game_ends_unsaved_progress))
                 .setPositiveButton(Tx.s(R.string.common_stop), (d, w) -> {
                     if (act instanceof GameActivity) { ((GameActivity) act).stop(); return; }   // its screen and task go, and the process with them (GameActivity.endProcess)
-                    Native.note("stopped by the user"); ExitWatch.stopped(); android.os.Process.killProcess(android.os.Process.myPid());
+                    Native.note("stopped by the user"); ExitWatch.stopped(); ExitRequest.then(() -> android.os.Process.killProcess(android.os.Process.myPid()));
                 })
                 .setNegativeButton(Tx.s(R.string.game_keep_running), null).show());
     }
@@ -700,16 +700,17 @@ final class SidePanel extends FrameLayout {
 
         head(Tx.s(R.string.common_frame_rate_cap));   // the game's own frame rate; frame generation (below, its own heading) adds frames on top
         caps = new RadioGroup(act);
-        if (Prefs.limited(game())) {   // a frame limit, no locking (Prefs.PACE_CAPS)
-            int cur = Prefs.paceCap(act, game());
-            for (int i = 0; i < Prefs.PACE_CAPS.length; i++) {
+        if (Prefs.limited(game())) {   // a frame limit, no locking (Prefs.paceCaps: PACE_CAPS, and 120 / 90 for a high_rate game where the display has them)
+            int cur = Prefs.effectivePaceCap(act, game());
+            int[] pc = Prefs.paceCaps(act, game());
+            for (int i = 0; i < pc.length; i++) {
                 RadioButton b = new RadioButton(act);
-                b.setId(3000 + i); b.setText(Prefs.paceLabel(Prefs.PACE_CAPS[i]));
-                if (Prefs.PACE_CAPS[i] == cur) b.setChecked(true);
+                b.setId(3000 + i); b.setText(Prefs.paceLabel(pc[i]));
+                if (pc[i] == cur) b.setChecked(true);
                 caps.addView(b);
             }
             caps.setOnCheckedChangeListener((g, id) -> {
-                int v = Prefs.PACE_CAPS[id - 3000];
+                int v = pc[id - 3000];
                 Prefs.fpsCap(act, game(), v);
                 Native.fpsLimitSet(v > 0 ? v : Prefs.paced(game()) ? 60 : 0);   // 60 fps: a paced game's fastest rate; for another, no limit (the game's own interval)
                 refresh();
@@ -835,6 +836,19 @@ final class SidePanel extends FrameLayout {
 
     /** Display: Resolution (a render_cfg game: Resolution alone), the picture (Fit / Stretch, size, position) and the overlay's items */
     private void display() {
+        Profile console = Profile.of(game());
+        if (console != null && console.consoleChoice()) {
+            String[] labels = GameSettings.consoleLabels();
+            int selected = Prefs.consoleMode(act, game()) + 1;
+            Button mode = row(ID_CONSOLE_MODE, Tx.s(R.string.game_console_mode), labels[selected]);
+            mode.setOnClickListener(v -> new AlertDialog.Builder(act).setTitle(Tx.s(R.string.game_console_mode))
+                    .setSingleChoiceItems(labels, selected, (d, w) -> {
+                        Prefs.consoleMode(act, game(), w - 1);
+                        d.dismiss();
+                        restyle(ID_CONSOLE_MODE);
+                    }).setNegativeButton(Tx.s(R.string.common_cancel), null).show());
+            note(Tx.s(R.string.game_console_mode_note));
+        }
         resolutionRow();
 
         picture();
@@ -847,7 +861,9 @@ final class SidePanel extends FrameLayout {
     private void controls() {
         playerOneRow();
 
-        head(Tx.s(R.string.common_on_screen_controls));
+        // A game with Touch input (game.tsv touch_mouse): the section is headed Touch input, whose radios come first (TouchControls.controlRows), since in Mouse mode the
+        // on-screen controls are hidden; their own rows keep their On-screen controls label
+        head(Tx.s(TouchControls.touchMouseGame(game()) ? R.string.game_touch_input : R.string.common_on_screen_controls));
         rows.controls(box);
         // Rumble: the game's vibration on the controller or the phone, this game's setting (Game settings › Rumble), applied at once (GameActivity.rumble)
         android.widget.CheckBox rum = new android.widget.CheckBox(act);
@@ -949,7 +965,7 @@ final class SidePanel extends FrameLayout {
         if (p != null && p.windowTable() && !p.wtQuality()) return;   // a window_table game without quality rows: start-only rows in Game settings only
         if (p != null && p.renderCfg()) { renderResolution(p); return; }
         if (p == null || !p.hasResolution()) return;
-        head(Tx.s(R.string.render_res_title));
+        head(Tx.s(p.modes() != null && !p.consoleChoice() ? R.string.game_console_mode : R.string.render_res_title));
         boolean now = p.resolutionLive() && act instanceof GameActivity;
         java.util.List<ResPresets.Preset> ps = ResPresets.presets(p);
         if (!ps.isEmpty()) {
@@ -966,7 +982,7 @@ final class SidePanel extends FrameLayout {
                     Prefs.resPreset(act, game(), w < ps.size() ? ps.get(w).id : ResPresets.ADVANCED);   // the game's own setting: the next start takes it too
                     if (now) {
                         int[] m = p.resolutionLive(Prefs.startWindow(act, game()));
-                        if (m != null && !Native.graphicsSet(m)) Native.note(Tx.s(R.string.render_res_window_not_live));
+                        if (m != null && !((GameActivity) act).applyResolution(m)) Native.note(Tx.s(R.string.render_res_window_not_live));
                     }
                     d.dismiss();
                     restyle(ID_RES_PRESET);
@@ -987,7 +1003,7 @@ final class SidePanel extends FrameLayout {
                 if (!ps.isEmpty()) Prefs.resPreset(act, game(), ResPresets.ADVANCED);   // a window chosen under Advanced keeps Advanced
                 if (now) {
                     int[] m = p.resolutionLive(Prefs.gameWindow(act, game()));
-                    if (m != null && !Native.graphicsSet(m)) Native.note(Tx.s(R.string.game_res_not_live));
+                    if (m != null && !((GameActivity) act).applyResolution(m)) Native.note(Tx.s(R.string.game_res_not_live));
                 }
                 restyle(id);
             });
@@ -1007,7 +1023,7 @@ final class SidePanel extends FrameLayout {
                 if (!ps.isEmpty()) Prefs.resPreset(act, game(), ResPresets.ADVANCED);   // a window chosen under Advanced keeps Advanced
                 if (now) {
                     int[] m = p.resolutionLive(Prefs.gameWindow(act, game()));
-                    if (m != null && !Native.graphicsSet(m)) Native.note(Tx.s(R.string.game_res_not_live));
+                    if (m != null && !((GameActivity) act).applyResolution(m)) Native.note(Tx.s(R.string.game_res_not_live));
                 }
                 d.dismiss();
                 restyle(ID_RES);
@@ -1269,7 +1285,7 @@ final class SidePanel extends FrameLayout {
         if (Prefs.limited(game())) {   // the frame limiter's caps are always available
             // The overlay shows the frame rate, the cap is checked above; one line only when the limit holds another rate: a game whose frame step moves in whole
             // vsyncs (hle_fpslock.c dm_fps_limit_step) runs 45 and 40 at 30, at full speed
-            int chosen = Prefs.paceCap(act, game()), held = f.length > 3 ? Integer.parseInt(f[3]) : 0;
+            int chosen = Prefs.effectivePaceCap(act, game()), held = f.length > 3 ? Integer.parseInt(f[3]) : 0;
             boolean other = now > 0 && chosen > 0 && held > 0 && 60 % chosen != 0 && held < chosen;
             fpsNow.setVisibility(other ? VISIBLE : GONE);
             if (other) fpsNow.setText(Tx.s(R.string.game_whole_frames, chosen, held));

@@ -4,7 +4,7 @@ Update v262144. Unreal Engine 4.27.2 uses SDK 19.3.5, NVN2, CRIWARE and the SDK 
 
 ## Validation
 
-Android bring-up profile for explicit test builds using `-PnxGames=040091C0232EE000`.
+The default Android roster includes v262144 as experimental. The opening selection covers 1,957 observed shaders plus one paired pixel shader.
 
 Upstream reached Iwatodai Station on the Mac. Android launched update v262144 using the `.nup` reader and a staged code pack. The Qualcomm system driver reached the Iwatodai HUD after a warm retry, then stopped presenting after the Vulkan host reported an invalid completion record. Turnip reached the opening movie from a new game. A later Qualcomm run passed the opening movies and faulted at `main+0x4008778` without an invalid completion record. In the registered v262144 build, the caller at `main+0x1f61448` loads the graphics state pointer from offset `0x50` of its argument; the callee read offset `0x14` from the invalid value `0x100000004`. The writer of the invalid pointer and the earlier completion record issue are open.
 

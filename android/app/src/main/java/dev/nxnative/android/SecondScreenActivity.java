@@ -37,7 +37,7 @@ public final class SecondScreenActivity extends Activity {
     private static boolean leftNoted;   // the line about a display left to the system: once a run
 
     /** Display.getType() (hidden in Android 13, @UnsupportedAppUsage, read by reflection): Display.TYPE_INTERNAL is 1, a monitor on HDMI or USB-C 2. -1 = not read */
-    private static int type(Display d) {
+    static int type(Display d) {
         try { return (Integer) Display.class.getMethod("getType").invoke(d); } catch (ReflectiveOperationException | RuntimeException e) { return -1; }
     }
 
