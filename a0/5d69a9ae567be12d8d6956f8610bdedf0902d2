@@ -1,0 +1,1254 @@
+dm/gfx/hle_vi.c
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 156-173,179,187-205
+  s_531e2d8972d1a2::t_23e52b3d666052 206
+dm/games/010071800BA98000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+dm/games/01008E100E416000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-17
+dm/games/01006C70146A2001/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1
+dm/games/0100C4C00E73E000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-20
+dm/games/04008150213A2000/upstream/shader_seen.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-5088
+dm/games/0100C4C00E73E000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-102
+dm/games/01001C700873E000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-19
+dm/games/040094B02455C000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-20
+dm/games/0400A00019DE0000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+dm/games/04009B802881A000/shader_map.tsv.conflicts.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-2
+dm/gfx/tests/test_dmsh_cs_lmem.py
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-143
+dm/gfx/vk_android/fgmv/zflip.comp
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-26
+dm/games/01001A5014220000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-21
+dm/gfx/vk_android/lsfg/dxbc/include/util/util_enum.h
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-7
+dm/host/tests/Makefile
+  s_7b55d714930000::t_28ddb9e0591672 18-19,24,29,57,128,153,163,171-173,180-181,192,218,251
+  s_7b55d714930000::t_497a00ebec0b14 275,277-279,281,516,518-519,601,644-647,748-750,752,755,807-811,841-856,865-870,917-920,927,976-978
+dm/games/01007C600EB42000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-2991
+dm/games/010079400BEE0000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-22
+dm/games/0400245021D2C000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 7,35-48,79-82,85-88
+  s_531e2d8972d1a2::t_cdc06a18d06339 89
+dm/games/040091C0232EE000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 7
+dm/games/010081B01777C000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+android/NOTICE.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 8-14,17,107-108
+dm/games/0400B78024F7E000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-20
+android/app/src/main/res/values-pt-rBR/strings.xml
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 64-69,758-770,837-845,1621-1622
+dm/games/04005550254B8000/upstream/shader_seen.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-351
+dm/games/010008501186E000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+dm/games/010019A01E2F2000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 36-39
+dm/games/040074F013262001/readiness.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-6
+dm/gfx/tools/vk_rt_pack.py
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-223
+dm/games/04008A90274EC000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1
+dm/games/0100016028148000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+dm/games/010026501B4C6000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-21
+dm/games/0100DC301186A000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-543
+dm/games/0100650018FE0000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-766
+dm/games/0400E88025B1A000/shader_files.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-2
+dm/games/0100C4C00E73E000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+dm/games/01006C70146A2001/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+dm/games/010008501186E000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-358
+dm/games/010081B01777C000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-21
+dm/games/0100E1400BA96000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+dm/games/040077201BE50000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 47-48
+dm/gfx/nvn/nvn_capture.c
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 46,87
+dm/games/01008F6008C5E000/shader_files.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-2
+dm/games/game.py
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 132,162,166,177-181,197-198,429-430,437-444,458-459,805,842,864,880
+dm/games/0100BC402704C000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+dm/games/040074F013262001/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-2
+dm/games/0400D1D02399A000/shader_files.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-11
+android/app/src/jvmtest/java/dev/nxnative/android/LinkPlayJvmTest.java
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 33-38
+dm/gfx/tools/shader_split.py
+  s_531e2d8972d1a2::t_3072da418a6711 238
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1750-1757,1761,1764,1766-1791,1954-1965,1967-1968,1978-1981,2012,2017,2035,3364,3370,3395,3398,3401-3403,3407-3410,3413-3417,4068,4076,4079-4086,4914,6345,6359-6361,6483-6486,6489,6493-6501,6507-6527,6588,6595,6607,6799
+dm/games/0100650018FE0000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+dm/games/010011600C946000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-20
+dm/games/0100AC800D022000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-453
+dm/games/0100C1E01666E000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-71
+dm/games/010048B026AE8000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-64
+dm/games/0100DC301186A000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+android/FRONTENDS.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 25
+dm/games/0100F2C0115B6000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 35-38
+dm/games/040023502410A000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-20
+dm/games/040041E0212AE000/shader_files.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-556
+android/app/src/jvmtest/java/dev/nxnative/android/LauncherJvmTest.java
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 94-104,108-117,119-121,140-142,240-278
+dm/games/0100187003A36000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 32-35
+dm/games/04008150213A2000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-384
+dm/games/0400D1E0237CC000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-20
+dm/games/0400E88025B1A000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 26-27,57
+dm/gfx/nvn/nvn_obj.h
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 5,18,186,290,292,407
+dm/gfx/tests/test_unity_2019.py
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1,51-89
+  s_531e2d8972d1a2::t_6c4b9444480711 90-95
+dm/gfx/vk_android/vka_shader.c
+  s_531e2d8972d1a2::t_3072da418a6711 601-615,628-641,978,989-992,1094,1108
+dm/games/04008A90274EC000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+dm/games/0400965017338001/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 13-36,40-45,48-49,51,54-59
+dm/games/040074F013262001/shader_map.tsv.conflicts.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-2
+dm/games/040077201BE50000/shader_files.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-3
+dm/games/0100665017A3A000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-119
+dm/games/0100D2600736A000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-21
+dm/games/0100F0400F202000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+dm/games/04009B802881A000/shader_pairs.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1
+dm/games/010079400BEE0000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+dm/games/040074F013262001/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-123
+android/app/src/main/cpp/nxlaunch.c
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 48-49,59,470-477,506-509,728-735
+dm/games/0100AC800D022000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+dm/games/0100016028148000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-22
+dm/games/010011600C946000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1
+dm/games/0100C1E01666E000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-20
+dm/games/04009B802881A000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-65
+dm/games/010071400F204000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1
+dm/gfx/tests/test_unity_known_trees.py
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 12,14,17
+android/app/src/jvmtest/java/dev/nxnative/android/ShaderLibsJvmTest.java
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 121-128
+android/app/src/main/java/dev/nxnative/android/Prefs.java
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 141,314-326,332,419,517-524,527,531,533-538
+  s_531e2d8972d1a2::t_3072da418a6711 337,532
+dm/games/01006C70146A2000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-3
+dm/games/010071400F204000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+dm/games/040055202608A000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+dm/games/010071800BA98000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-22
+dm/games/04008E001F098000/shader_full.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-2
+dm/games/0400B78024F7E000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+android/app/src/main/java/dev/nxnative/android/Readiness.java
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 179-181,336-346
+  s_531e2d8972d1a2::t_08cbf624c4541b 347-348
+android/app/src/main/res/values-it/strings.xml
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 64-69,759-771,838-846,1621-1622
+android/app/src/main/java/dev/nxnative/android/MainActivity.java
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 400,811-813,1079-1097,1239-1245,1260,1263,1285-1307,1319,1364,1376-1379,1676-1685,1692,1705,2232-2236,2576-2578,2586,2593,2597,2599,2639,2671,2673-2676,2683,2690,2703,2707,2724-2728,2732,2735,2750,2754-2758,2817
+dm/games/040055202608A000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-20
+dm/games/040074F013262001/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-106
+dm/games/010049900F546000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 54-58
+android/app/src/main/res/values-fr/strings.xml
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 64-69,759-771,838-846,1621-1622
+dm/games/01007C600EB42000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+dm/games/0100F8F014190000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-21
+dm/games/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 6,15,62,69-70,72,74,91,96,99,101,106-108,128,131-132,147,151,165-166,176-180,195,197-198,200,203-205,214-216,245,260,268,271-273,282-283,289,309,326,335-338,340-341,345,351,355,361,383,400-402,429,445,477,485,504,581
+dm/games/0400F0E024D46000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+android/app/src/ondevice/java/dev/nxnative/android/Ondevice.java
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 60-65,538-540,564-643,668,753-754,1070,1073,1105,1109,1182-1184,1293,1302-1303,1313-1315,1318-1355
+dm/games/0400C3F00006E000/shader_optional.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 4,6-9
+dm/games/0400965017338001/shader_files.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-567
+android/app/src/main/java/dev/nxnative/android/SecondScreenActivity.java
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 40
+dm/games/04005550254B8000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-361
+dm/games/010029600D56A000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1
+android/app/src/main/java/dev/nxnative/android/HomeLayout.java
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 96,123
+dm/games/04005550254B8000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+dm/games/010029600D56A000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-18
+dm/games/010068B0185E8000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+dm/games/01006C70146A2000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-21
+dm/games/0400C3F00006E000/shader_files.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-107
+dm/games/0400D1D02399A000/shader_full.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-2
+dm/games/0400FED0215A4000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+android/app/src/main/java/dev/nxnative/android/TouchControls.java
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 34-39,55-56,145-146,148-150,169-214,250,262-272,825-864,907-917
+dm/gfx/nvn/hle_nvn.c
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 849-852,854-859,985,1037,1397-1407,1814-1818,1840-1850,1877-1880,1979-1980,2276,2279,2501-2550,2558,2577,4036,4054-4065,4118-4177,4183-4188,4421
+dm/gfx/tex/nvn_deswizzle.c
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 10-12,100-131
+dm/games/0100B2301F4A8000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-377
+dm/games/0400D1E0237CC000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-1506
+dm/gfx/nvn/dmsh_chain_vk.h
+  s_531e2d8972d1a2::t_fbd5a24a702753 4
+dm/games/010065D018172000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-21
+dm/games/01007EF00011E000/shader_files.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-979
+dm/games/040057C02159A000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 49-52
+dm/tools/tests/test_vka_fb_pinned_level.py
+  s_531e2d8972d1a2::t_82b8131ea4bc68 133
+dm/games/040074F013262001/shader_pairs.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-31207
+dm/games/040094B02455C000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+dm/tools/tests/test_android_res_presets.py
+  s_531e2d8972d1a2::t_3072da418a6711 87
+dm/games/010026501B4C6000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+dm/games/0100BDA014578000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1
+dm/games/0100744001588000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1
+dm/games/040091C0232EE000/shader_pairs.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-8747
+dm/games/0400C3F00006E000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 275-278
+dm/games/0100AC800D022000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-21
+dm/games/0100AA7024094000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-755
+dm/games/04008E001F098000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 7,49,70-73,76
+  s_531e2d8972d1a2::t_e71500d5766520 77
+dm/games/040094B02455C000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-527
+dm/games/0100F0400F202000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-22
+dm/gfx/nvn/nvn_mtl.m
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 2840-2841,2851
+dm/games/010048B026AE8000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-22
+dm/games/0100EDB01D368000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-21
+android/TESTING.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 69-70
+dm/games/0100D8701421C000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+android/app/src/main/java/dev/nxnative/android/ExperimentalGames.java
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-54
+dm/games/01001C700873E000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-101
+dm/games/0100F8F014190000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+dm/games/0100BC101C896000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1
+dm/games/010023201421E000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+dm/games/0400A3A01EE4C000/shader_optional.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-14
+dm/games/0400FD8022DAA000/vk_capture.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-3799
+dm/games/0400A3A01EE4C000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 47-50
+dm/games/010029600D56A000/gl_capture.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-55
+dm/games/01008F6008C5E000/shader_full.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-2
+dm/games/040041E0212AE000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 83-86
+dm/games/040077201BE50000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 34-37,48-51,54,56
+dm/games/0400A3A01EE4C000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 27-28,53,140-142
+  s_531e2d8972d1a2::t_1889df5fd532e8 143
+dm/games/0400A3A01EE4C000/shader_files.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-6
+dm/games/0100EDB01D368000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-7
+dm/games/040055202608A000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-85
+android/app/src/main/java/dev/nxnative/android/SidePanel.java
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 91,403,703-706,708-709,713,839-851,864-866,968,985,1006,1026,1288
+dm/games/0400FD8022DAA000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-15
+dm/games/010049900F546000/shader_files.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-8
+dm/games/0100AA7024094000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+android/app/gradle.properties
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 9
+android/app/src/main/java/dev/nxnative/android/Pack.java
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 115-120,135-149
+  s_531e2d8972d1a2::t_7c5ab1fbfdea36 150
+dm/gfx/tests/t_capture.c
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 193-194
+dm/games/04008E001F098000/shader_files.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-514
+dm/games/04009B802881A000/shader_facts.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1
+dm/games/010048B026AE8000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+dm/games/01007EF00011E000/shader_optional.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-1186
+dm/games/0100D2600736A000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-753
+dm/games/0400D4201C6EA000/shader_files.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-2
+dm/games/0100BC101C896000/gl_capture.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-316
+android/app/src/main/java/dev/nxnative/android/GameMeta.java
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 69-72,75-81
+dm/games/040074A01BF12000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 35-40
+dm/games/0400A00019DE0000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-20
+dm/games/010008501186E000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-20
+dm/games/04009B802881A000/patches.py
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-22
+dm/games/010079400BEE0000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-265
+dm/games/0100744001588000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+dm/games/0100BC101C896000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+dm/games/0400D4201C6EA000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 94-95,117-120,123
+dm/gfx/tests/rt_hit_context/RtHitContext.csproj
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-20
+dm/games/0100E1400BA96000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-22
+.github/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 60,80,83,90
+android/app/src/ondevice/java/dev/nxnative/android/PackService.java
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 782,991,994-1000,1037-1041
+  s_531e2d8972d1a2::t_885acb92a42ac7 1042
+android/app/src/main/java/dev/nxnative/android/Profile.java
+  s_531e2d8972d1a2::t_3072da418a6711 1089
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 19-25,56-58,110-111,198-243,246-250,258,262,460,470-476,1085-1088,1095-1111
+  s_7b55d714930000::t_442ef26a3b530c 1112
+dm/games/0100BC101C896000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-18
+dm/games/0100665017A3A000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-23
+android/app/src/main/res/values-ar/strings.xml
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 64-69,771-783,853-861,1654-1655
+dm/games/0400245021D2C000/shader_full.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-2
+dm/games/0100FD101186C000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-20
+dm/games/04005550254B8000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-21
+dm/games/0400245021D2C000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 46-62
+dm/games/04008150213A2000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+dm/games/0100C9C00E25C000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 46-49
+dm/games/010026501B4C6000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-234
+dm/games/040057C02159A000/shader_files.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-60
+dm/gfx/nvn/nvn_accel.h
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 28-38
+dm/games/0400D1E0237CC000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+dm/host/hle_svc.c
+  s_531e2d8972d1a2::t_85faad110452e5 117
+dm/games/0100DC301186A000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-20
+dm/games/0100ECD018EBE000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 51
+dm/games/04009B802881A000/shader_map.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-2
+dm/games/0100AA7024094000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-20
+dm/games/040015100B514001/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 21-22
+dm/games/040074F013262001/bf_want.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1
+dm/games/0100ACB0187C0000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-500
+dm/games/04003F40232DE000/shader_files.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-9
+dm/games/040074F013262001/shader_files.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-10
+dm/games/0100B2301F4A8000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+android/app/build.gradle
+  s_531e2d8972d1a2::t_3072da418a6711 337
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 12,18-25,96-97,107-127,129-130,141,191-195,330-332,368
+android/app/src/main/java/dev/nxnative/android/GameActivity.java
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 86,90-91,202,577,671-679,709-749,768-772,794,798,876-882,1191,1277,1331,1349,1351,1366,1376,1391,1398-1402,1537-1542,1613,1651,2058,2098,2103
+  s_531e2d8972d1a2::t_3072da418a6711 753-758,766-767
+dm/games/0100C1E01666E000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+dm/games/0100BDA014578000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-18
+dm/gfx/vk_android/lsfg/dxbc/CMakeLists.txt
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-29
+dm/games/04008A90274EC000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-18
+android/app/src/main/java/dev/nxnative/android/ExitRequest.java
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-38
+dm/games/010029600D56A000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+dm/games/01001A5014220000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-105
+android/app/src/main/java/dev/nxnative/android/Native.java
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 83-87,113-114,210
+dm/games/0100BC402704C000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-20
+android/app/src/main/java/dev/nxnative/android/ShaderLibs.java
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 698-710
+android/app/src/jvmtest/java/dev/nxnative/android/NxJvmTest.java
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 419-421,424-426
+dm/games/010023201421E000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-133
+dm/games/0100DC0012E48000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-21
+dm/games/01006C70146A2002/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1
+dm/games/01007A3009184000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 43-46,49
+  s_531e2d8972d1a2::t_6b66cb81a9ce9d 50
+dm/games/0100F43008C44000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 99-102,105
+  s_531e2d8972d1a2::t_9f4d901a177113 106
+dm/games/01006C70146A2001/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-20
+dm/games/01007EF00011E000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 198-201,204-207,209,211-212
+dm/games/0100FD101186C000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-15
+dm/games/0400245021D2C000/shader_files.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-3
+dm/games/040091C0232EE000/shader_seen.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-1959
+android/app/src/main/java/dev/nxnative/android/Edition.java
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 58,60
+dm/games/0100744001588000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-20
+dm/games/040074F013262001/shader_facts.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-42
+dm/gfx/tools/dmsh_build.py
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 512-515
+android/app/src/jvmtest/java/dev/nxnative/android/ProfileOptionsJvmTest.java
+  s_531e2d8972d1a2::t_0ca7927a6b529f 85,92-96,101
+dm/games/0100BDA014578000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+dm/gfx/vk_android/fgui/common.glsl
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 6-8,10
+dm/games/04007EF01F8AE000/README.md
+  s_531e2d8972d1a2::t_3072da418a6711 75
+dm/games/01001A5014220000/patches.py
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-89
+dm/games/010068B0185E8000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-6
+dm/games/010019A01E2F2000/shader_files.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-147
+android/app/src/main/res/values-es/strings.xml
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 64-69,759-771,838-846,1621-1622
+dm/games/0100DA70186D4000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+dm/games/0400F0E024D46000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-1588
+android/app/src/main/res/values-uk/strings.xml
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 64-69,763-775,843-851,1632-1633
+dm/games/040023502410A000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-2706
+android/app/src/main/java/dev/nxnative/android/LogProvider.java
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 3,7,16,19,45-59
+  s_531e2d8972d1a2::t_9860053dd660eb 60
+dm/games/0100F2C0115B6000/patches.py
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 5-6,570-1042,1057-1064
+dm/games/010065D018172000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-591
+dm/games/010068B0185E8000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-20
+dm/games/01006C70146A2000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+dm/games/0100C9C00E25C000/shader_files.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-2
+dm/games/0100EDB01D368000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+dm/games/0100F8F014190000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-525
+dm/games/0400FED0215A4000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-20
+dm/games/0100FC10159EC000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1
+dm/gfx/tests/rt_hit_context/Program.cs
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-295
+dm/games/0100D8701421C000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-21
+dm/games/0100187003A36000/shader_files.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-3067
+dm/games/0100016028148000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-71
+dm/games/010023201421E000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-21
+dm/gfx/vk_android/vka_tex.c
+  s_531e2d8972d1a2::t_3072da418a6711 3912-3913,3916,3945,3968,3970,3973,3983,3989-3990,3994-3996,3999-4000,4007-4009,4011,4013,4074,4076
+  s_7b55d714930000::t_36bb3bb6b31d96 342,351-360,365-367,387,761-765,1672-1673,1678-1679,2528-2535,2561,2633,2638,2874,2879,2886,3377-3378,3596,3624,3627,3650-3657,3670,3844,3849,3852-3856,4086-4087,4126-4132,4292,4297
+android/app/src/main/res/values-ko/strings.xml
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 64-69,751-763,828-836,1599-1600
+android/app/src/main/java/dev/nxnative/android/GameOrder.java
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 51-59
+android/app/src/main/res/values-pl/strings.xml
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 64-69,763-775,843-851,1632-1633
+dm/games/01006C70146A2002/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-20
+dm/games/0100ACB0187C0000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-21
+dm/games/0100FD101186C000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1
+dm/games/01006C70146A2002/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+dm/games/0100BC402704C000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-216
+dm/games/04008150213A2000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-20
+dm/games/01008E100E416000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-21
+dm/games/01008E100E416000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-15
+dm/games/040091C0232EE000/readiness.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1
+dm/games/040074F013262001/pso_pairs.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1
+dm/games/0100DA70186D4000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-20
+dm/games/0100F43008C44000/shader_files.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-2
+android/host/CMakeLists.txt
+  s_531e2d8972d1a2::t_3072da418a6711 157,204
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 10,45-78,152-156,164,168,182,208-213,216-218
+dm/games/0400E88025B1A000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 40-43,80-83,86-90,107
+dm/games/0400FD8022DAA000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-20
+dm/gfx/tests/test_unity_2017.py
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 44-82
+dm/games/010065D018172000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+android/app/src/main/java/dev/nxnative/android/GameSettings.java
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 312-319,373-381,394,556-566,851-854,867-871,877,886,1068,1162-1164,1167-1169,1171,1264-1284
+  s_531e2d8972d1a2::t_8a27f2b83d61c3 1285
+android/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 130-136,338-339
+dm/games/0100F0400F202000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1
+dm/games/0100FC10159EC000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-18
+dm/games/0400F0E024D46000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-20
+android/app/src/jvmtest/java/dev/nxnative/android/GameOrderJvmTest.java
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 21
+android/app/src/main/java/dev/nxnative/android/CompatibilityReport.java
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-80
+dm/gfx/tests/test_vk_rt_pack.py
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-75
+dm/games/01001C700873E000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+dm/games/01001A5014220000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+dm/games/0400486024DEC000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 331
+dm/games/04009B802881A000/readiness.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-5
+dm/games/01008F6008C5E000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 103-106,109
+  s_531e2d8972d1a2::t_169b04a497fa5d 110
+dm/gfx/tests/t_nvn.c
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 307-317
+dm/gfx/tools/dmsh_xlate/Program.cs
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 171
+dm/games/0100D2600736A000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+dm/games/0100DC0012E48000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-141
+dm/games/0100ACB0187C0000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+dm/games/0400FED0215A4000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-3325
+dm/games/0100665017A3A000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+dm/games/0100FC10159EC000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+dm/games/040015100B514001/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 14-17,27-29,37,43-48,51
+dm/games/040032B023CA4000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 70-73
+android/app/src/main/res/values-tr/strings.xml
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 64-69,755-767,833-841,1610-1611
+android/app/src/main/res/values-de/strings.xml
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 64-69,755-767,833-841,1610-1611
+dm/games/0400A00019DE0000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-38
+dm/games/0100DA70186D4000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-457
+dm/gfx/tests/rt_hit_context/.gitignore
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-2
+android/app/src/main/res/values/strings.xml
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 75-80,802-814,884-892,952-953
+dm/games/0100650018FE0000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-21
+dm/games/0100DC0012E48000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+dm/tools/tests/test_vk_android_abi.py
+  s_531e2d8972d1a2::t_7c652e680db99b 590-591,594
+dm/gfx/nvn/dmsh_chain.h
+  s_531e2d8972d1a2::t_fbd5a24a702753 3
+dm/games/0100B2301F4A8000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-20
+dm/gfx/vk_android/lsfg/lsfg_dll.c
+  s_531e2d8972d1a2::t_3072da418a6711 9,33,65-76,147,192,196,207-233,245-246,249-250
+dm/games/040091C0232EE000/shader_facts.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-1262
+dm/games/040023502410A000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+android/app/src/jvmtest/java/dev/nxnative/android/ReadinessJvmTest.java
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 99,120-124
+dm/games/0400D1D02399A000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 25-28,31
+  s_531e2d8972d1a2::t_b1d09d9d0095da 32
+android/SHADERS.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 26,29,159,188-189,230-243
+dm/games/0100D8701421C000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-120
+dm/gfx/vk_android/vka_draw.c
+  s_531e2d8972d1a2::t_3072da418a6711 4385
+  s_7b55d714930000::t_89744f610be78a 16-17,30-31,44,116,157-161,173,176-187,229,238,258,285-287,701-725,727-736,739-745,800-832,841-863,897-913,941-954,982-992,1125-1128,1726-1730,1874,1883,1901-1903,1911,1966,2043,2069,2348,2369,2748-2777,2780-2790,3124,3198,3217-3222,3224,3226,3267-3278,3283-3286,3343-3348,3362-3363,3381-3382,3398,3578-3584,3635-3636,3724-3727,3730,3749,3755,3758-3769,3808-3810,3812-3814,3816-3820,3861,3873-3874,3895,3927-3929,3932-3940,3942-3943,3947,3952,3965-3966,3969,4324-4340,4343,4368-4370,4388-4392,4397,4416
+dm/tools/docs_patches.py
+  s_531e2d8972d1a2::t_3072da418a6711 22,83-85,153-154,206-207,289,470-472,500-505
+dm/games/01007C600EB42000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-20
+android/app/src/main/res/values-zh-rCN/strings.xml
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 64-69,751-763,828-836,1599-1600
+dm/games/0400B78024F7E000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-2933
+dm/gfx/tests/test_dmsh_ast_rz.py
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-100
+dm/gfx/tests/t_thermal.c
+  s_531e2d8972d1a2::t_ba97640580b115 48-49
+android/app/src/main/java/dev/nxnative/android/FrontendLaunch.java
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 112-120,122,156-159
+dm/games/010071800BA98000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-182
+dm/games/04003F40232DE000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 48-51
+dm/games/010071400F204000/game.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-22
+dm/games/04009B802881A000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-106
+android/host/catalog.py
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 35
+  s_531e2d8972d1a2::t_3072da418a6711 10
+dm/games/010011600C946000/README.md
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-13
+dm/games/0100E1400BA96000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-177
+dm/games/0400FD8022DAA000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1
+dm/gfx/tools/dmsh_ampere.py
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 30-34
+dm/games/010081B01777C000/pso_manifest.tsv
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 1-711
+android/app/src/main/res/values-zh-rTW/strings.xml
+  s_531e2d8972d1a2::t_57b30f56ecaf9c 64-69,750-762,827-835,1599-1600
+README.md
+  s_531e2d8972d1a2::t_f5718c0b2a1dff 60,80,83,90
+dm/games/040074F013262001/shader_map.tsv
+  s_531e2d8972d1a2::t_61ec4b4564ed7f 1-48646
+dm/games/040091C0232EE000/shader_map.tsv
+  s_531e2d8972d1a2::t_3c189e3a64a1a9 1-32288
+dm/gfx/tools/dmsh_chain.lock
+  s_531e2d8972d1a2::t_dc5e6f12d556fb 2-3,5
+dm/gfx/tools/unityfs.py
+  s_531e2d8972d1a2::t_b142105257064c 368-369,373-374,447-454,456-457,459,510,515,519
+dm/gfx/tools/vk_android_build.py
+  s_531e2d8972d1a2::t_62c33cd421b9fd 27,37,301-314,321,324,327-329,331,375,377-379,381,389,393,1020,1032,1054
+dm/gfx/vk_android/fgmv/spv.py
+  s_531e2d8972d1a2::t_5c44e859913be2 18-19
+dm/gfx/vk_android/fgui/spv.py
+  s_531e2d8972d1a2::t_7fb30961e76678 16-17
+dm/gfx/vk_android/fgui/uidiff.comp
+  s_531e2d8972d1a2::t_69997c93f22715 1-41
+dm/gfx/vk_android/fsr/ndsr_out.h
+  s_531e2d8972d1a2::t_4b030dc6e93bd5 7-9,21-24,26-33,35
+dm/gfx/vk_android/lsfg/LICENSE.md
+  s_7b55d714930000::t_fed80ce8e01643 12-15,17-19,21,23-29
+dm/gfx/vk_android/lsfg/dxbc/LICENSE.md
+  s_531e2d8972d1a2::t_eeb27f97ab4471 1-24
+dm/gfx/vk_android/lsfg/dxbc/README.md
+  s_531e2d8972d1a2::t_4c426c340ac08c 1-4
+dm/gfx/vk_android/lsfg/dxbc/include/dxbc/dxbc_analysis.h
+  s_531e2d8972d1a2::t_13d2273d70bca5 1-110
+dm/gfx/vk_android/lsfg/dxbc/include/dxbc/dxbc_chunk_isgn.h
+  s_531e2d8972d1a2::t_98c426a6f4204b 1-68
+dm/gfx/vk_android/lsfg/dxbc/include/dxbc/dxbc_chunk_shex.h
+  s_531e2d8972d1a2::t_048c75b6ad41f9 1-39
+dm/gfx/vk_android/lsfg/dxbc/include/dxbc/dxbc_common.h
+  s_531e2d8972d1a2::t_0c38a03892428a 1-72
+dm/gfx/vk_android/lsfg/dxbc/include/dxbc/dxbc_compiler.h
+  s_531e2d8972d1a2::t_8b112ae0da6c83 1-1292
+dm/gfx/vk_android/lsfg/dxbc/include/dxbc/dxbc_decoder.h
+  s_531e2d8972d1a2::t_789d4dae79e52c 1-509
+dm/gfx/vk_android/lsfg/dxbc/include/dxbc/dxbc_defs.h
+  s_531e2d8972d1a2::t_50d282565d6912 1-104
+dm/gfx/vk_android/lsfg/dxbc/include/dxbc/dxbc_enums.h
+  s_531e2d8972d1a2::t_bacb1df0803bb9 1-654
+dm/gfx/vk_android/lsfg/dxbc/include/dxbc/dxbc_header.h
+  s_531e2d8972d1a2::t_fb14d1dd4ec9e9 1-48
+dm/gfx/vk_android/lsfg/dxbc/include/dxbc/dxbc_include.h
+  s_531e2d8972d1a2::t_2dfbd8a774a215 1-20
+dm/gfx/vk_android/lsfg/dxbc/include/dxbc/dxbc_modinfo.h
+  s_531e2d8972d1a2::t_24c57b96862f66 1-59
+dm/gfx/vk_android/lsfg/dxbc/include/dxbc/dxbc_module.h
+  s_531e2d8972d1a2::t_9737a2afd98d0e 1-137
+dm/gfx/vk_android/lsfg/dxbc/include/dxbc/dxbc_names.h
+  s_531e2d8972d1a2::t_ceb8c70a688e94 1-26
+dm/gfx/vk_android/lsfg/dxbc/include/dxbc/dxbc_options.h
+  s_531e2d8972d1a2::t_9435f1a778c126 1-74
+dm/gfx/vk_android/lsfg/dxbc/include/dxbc/dxbc_reader.h
+  s_531e2d8972d1a2::t_e663ca48fc97d5 1-78
+dm/gfx/vk_android/lsfg/dxbc/include/dxbc/dxbc_tag.h
+  s_531e2d8972d1a2::t_a2fc04fe58a824 1-47
+dm/gfx/vk_android/lsfg/dxbc/include/dxbc/dxbc_util.h
+  s_531e2d8972d1a2::t_7bfb5d693c47ff 1-164
+dm/gfx/vk_android/lsfg/dxbc/include/dxvk/dxvk_hash.h
+  s_531e2d8972d1a2::t_28ed078c564987 1-41
+dm/gfx/vk_android/lsfg/dxbc/include/dxvk/dxvk_limits.h
+  s_531e2d8972d1a2::t_b409c39356a36a 1-23
+dm/gfx/vk_android/lsfg/dxbc/include/dxvk/dxvk_pipelayout.h
+  s_531e2d8972d1a2::t_e0111a6cbdadfb 1-107
+dm/gfx/vk_android/lsfg/dxbc/include/spirv/spirv_code_buffer.h
+  s_531e2d8972d1a2::t_1000c545e4b938 1-236
+dm/gfx/vk_android/lsfg/dxbc/include/spirv/spirv_include.h
+  s_531e2d8972d1a2::t_ee09b8017d7076 1-15
+dm/gfx/vk_android/lsfg/dxbc/include/spirv/spirv_instruction.h
+  s_531e2d8972d1a2::t_eeaf341984833f 1-158
+dm/gfx/vk_android/lsfg/dxbc/include/spirv/spirv_module.h
+  s_531e2d8972d1a2::t_9ecf58a516af22 1-1350
+dm/gfx/vk_android/lsfg/dxbc/include/spirv/thirdparty/GLSL.std.450.h
+  s_531e2d8972d1a2::t_1edecf220fbe0a 1-131
+dm/gfx/vk_android/lsfg/dxbc/include/spirv/thirdparty/spirv.hpp
+  s_531e2d8972d1a2::t_c0a924d378c104 1-5214
+dm/gfx/vk_android/lsfg/dxbc/include/util/log/log.h
+  s_531e2d8972d1a2::t_c8396b48a812d9 1-44
+dm/gfx/vk_android/lsfg/dxbc/include/util/log/log_debug.h
+  s_531e2d8972d1a2::t_9560c9ea090552 1-49
+dm/gfx/vk_android/lsfg/dxbc/include/util/rc/util_rc.h
+  s_531e2d8972d1a2::t_2ed1091625b857 1-38
+dm/gfx/vk_android/lsfg/dxbc/include/util/rc/util_rc_ptr.h
+  s_531e2d8972d1a2::t_0b8c33e123f861 1-189
+dm/gfx/vk_android/lsfg/dxbc/include/util/util_bit.h
+  s_531e2d8972d1a2::t_80f712ebe0ea91 1-719
+dm/gfx/vk_android/lsfg/dxbc/include/util/util_error.h
+  s_531e2d8972d1a2::t_0aeb35fdb8ad50 1-31
+dm/gfx/vk_android/lsfg/dxbc/include/util/util_flags.h
+  s_531e2d8972d1a2::t_465a71f8bf2e48 1-110
+dm/gfx/vk_android/lsfg/dxbc/include/util/util_likely.h
+  s_531e2d8972d1a2::t_2a476dbd85ad61 1-11
+dm/gfx/vk_android/lsfg/dxbc/include/util/util_math.h
+  s_531e2d8972d1a2::t_c575f6e0c03d5d 1-40
+dm/gfx/vk_android/lsfg/dxbc/include/util/util_small_vector.h
+  s_531e2d8972d1a2::t_c870e1b0b78e5e 1-214
+dm/gfx/vk_android/lsfg/dxbc/include/util/util_string.h
+  s_531e2d8972d1a2::t_bbd785dc7ccc19 1-240
+dm/gfx/vk_android/lsfg/dxbc/src/dxbc/dxbc_analysis.cpp
+  s_531e2d8972d1a2::t_1433b2c15743e1 1-254
+dm/gfx/vk_android/lsfg/dxbc/src/dxbc/dxbc_chunk_isgn.cpp
+  s_531e2d8972d1a2::t_36ac60811dcd2b 1-112
+dm/gfx/vk_android/lsfg/dxbc/src/dxbc/dxbc_chunk_shex.cpp
+  s_531e2d8972d1a2::t_f5d3c2e4a9d650 1-24
+dm/gfx/vk_android/lsfg/dxbc/src/dxbc/dxbc_common.cpp
+  s_531e2d8972d1a2::t_4430f7a13180e5 1-30
+dm/gfx/vk_android/lsfg/dxbc/src/dxbc/dxbc_compiler.cpp
+  s_531e2d8972d1a2::t_173f7f59fc0c83 1-8242
+dm/gfx/vk_android/lsfg/dxbc/src/dxbc/dxbc_decoder.cpp
+  s_531e2d8972d1a2::t_2d46e7312d7419 1-360
+dm/gfx/vk_android/lsfg/dxbc/src/dxbc/dxbc_defs.cpp
+  s_531e2d8972d1a2::t_7ba1382fe7e077 1-1255
+dm/gfx/vk_android/lsfg/dxbc/src/dxbc/dxbc_header.cpp
+  s_531e2d8972d1a2::t_81419170c1d683 1-30
+dm/gfx/vk_android/lsfg/dxbc/src/dxbc/dxbc_module.cpp
+  s_531e2d8972d1a2::t_ad492531855e84 1-120
+dm/gfx/vk_android/lsfg/dxbc/src/dxbc/dxbc_names.cpp
+  s_531e2d8972d1a2::t_2b932f1474c698 1-445
+dm/gfx/vk_android/lsfg/dxbc/src/dxbc/dxbc_reader.cpp
+  s_531e2d8972d1a2::t_efb4a1c4065158 1-58
+dm/gfx/vk_android/lsfg/dxbc/src/dxbc/dxbc_util.cpp
+  s_531e2d8972d1a2::t_c8b7a864951037 1-26
+dm/gfx/vk_android/lsfg/dxbc/src/spirv/spirv_code_buffer.cpp
+  s_531e2d8972d1a2::t_570cc9303afebd 1-166
+dm/gfx/vk_android/lsfg/dxbc/src/spirv/spirv_module.cpp
+  s_531e2d8972d1a2::t_92b5d304f656af 1-4085
+dm/gfx/vk_android/lsfg/dxbc/src/util/util_log.cpp
+  s_531e2d8972d1a2::t_4d59e9bd905573 1-11
+dm/gfx/vk_android/lsfg/dxbc/src/util/util_string.cpp
+  s_531e2d8972d1a2::t_c87d7854122fd2 1-234
+dm/gfx/vk_android/lsfg/lsfg_dxbc.cpp
+  s_7b55d714930000::t_8b4e38f6220581 2-6,8-18,20,22-31,33
+dm/gfx/vk_android/lsfg/lsfg_dxbc.h
+  s_531e2d8972d1a2::t_dc7e8997bf9636 1-21
+dm/gfx/vk_android/ndsr_spv.py
+  s_531e2d8972d1a2::t_de38aed80d09f0 4,8,15,21,30-32,34-35,79-83,88,96
+dm/gfx/vk_android/rt_instances.comp
+  s_531e2d8972d1a2::t_513cb840f2a476 1-38
+dm/gfx/vk_android/rt_probe.comp
+  s_531e2d8972d1a2::t_c3566086e773ad 1-16
+dm/gfx/vk_android/sgsr/ndsr_sgsr.comp
+  s_531e2d8972d1a2::t_cc4231e156f00b 54
+dm/gfx/vk_android/vka.h
+  s_7b55d714930000::t_a5f30624b2a94d 28-29,55,122-123,191,265-271,496,505-510,520-521,555,564,571,599,648,668-669,678,704-706,721,823
+dm/gfx/vk_android/vka_auto.h
+  s_531e2d8972d1a2::t_0c6222f21ebfe7 38,50
+dm/gfx/vk_android/vka_color_alias.h
+  s_531e2d8972d1a2::t_7a41968746e10b 1-10
+dm/gfx/vk_android/vka_ctl.c
+  s_531e2d8972d1a2::t_b50acac73f215d 64
+dm/gfx/vk_android/vka_dev.c
+  s_531e2d8972d1a2::t_80b24f0f7c114c 277-281,309,312-327,366-371,1110,1116-1117
+dm/gfx/vk_android/vka_driver.c
+  s_531e2d8972d1a2::t_00047fc1309a7d 102,104
+dm/gfx/vk_android/vka_enc.c
+  s_531e2d8972d1a2::t_927aa5be7224d7 74-81,87,110-112,347-357,361-374,506-507,514,516,518,534-536,571
+dm/gfx/vk_android/vka_exec.c
+  s_531e2d8972d1a2::t_309279b826ce5b 42,155,157,266,399-402,405,432-443,1102,1189,2398-2403
+dm/gfx/vk_android/vka_fgmv.c
+  s_531e2d8972d1a2::t_236e28e81b5daf 13-18,48-49,75-77,86,115-116,164,382,400-455,463,469-471,475,500-504,518-519,530-532
+dm/gfx/vk_android/vka_fgprof.c
+  s_531e2d8972d1a2::t_d27781935d660a 29-34,81,93
+dm/gfx/vk_android/vka_fgrules.h
+  s_531e2d8972d1a2::t_f55fec3c9f7abd 1-39
+dm/gfx/vk_android/vka_fgui.c
+  s_531e2d8972d1a2::t_ba85ff70c8f49d 11,24-31,46,54-56,72,79-82,85-90,104,129,131-132,134,157,161,171,203-244,248-249,254-255,258,282,289,298,314,317,324,327-339,360,485,489-505,516,553-554,624-730,733-734
+dm/gfx/vk_android/vka_fmtlist.h
+  s_531e2d8972d1a2::t_2cff1628b3234c 48-54
+dm/gfx/vk_android/vka_framegen.c
+  s_531e2d8972d1a2::t_3a098ff31b1b64 73-76,801,876,1051,1105
+dm/gfx/vk_android/vka_gkey.h
+  s_531e2d8972d1a2::t_bd6f97ecd347d9 11
+dm/gfx/vk_android/vka_guest.c
+  s_531e2d8972d1a2::t_784ba07f1bea1f 20-22,35-49,157,161-167,185-191,229-497,652-656,666,730,770-783,869-871,879-880,917-922,961-977,980-981,986,992,995,999,1018-1024,1027,1029,1034-1035,1059,1062,1074-1145,1169-1316,1455,1463-1464,1567-1582,1584,1601-1628,1631,1662,1826-1841,1852,1910-1911
+dm/gfx/vk_android/vka_nanscan.c
+  s_531e2d8972d1a2::t_8d4ed953ad90bd 29,31-32,42,66-68,70,86,108-119,141,155,159,164,190,276,295
+dm/gfx/vk_android/vka_pcfile.h
+  s_531e2d8972d1a2::t_676f8ebe3105da 1-105
+dm/gfx/vk_android/vka_pdtab.h
+  s_531e2d8972d1a2::t_849ceda44535cd 1-164
+dm/gfx/vk_android/vka_present.c
+  s_7b55d714930000::t_882e02c2a6896d 1255-1362,1370-1376,1378,1415-1417
+dm/gfx/vk_android/vka_pso.c
+  s_531e2d8972d1a2::t_e7c76c23e5b781 9,13,135-139,183-185,187-199,244-246,248-281,283,293-294,304-305,309,316,328,330-333,336,338-343,349-350,494-496,509-510,512,520,1290,1462,1622-1629,1640
+dm/gfx/vk_android/vka_psogate.h
+  s_531e2d8972d1a2::t_4dafac6c9ee01a 17,224,226,228-230,235,239-244,248-249,251,253-255
+dm/gfx/vk_android/vka_pwlist.h
+  s_531e2d8972d1a2::t_9ec4dbbc23c09d 3,17,23,63,71-78,80,88
+dm/gfx/vk_android/vka_qsched.h
+  s_531e2d8972d1a2::t_af040ee094b85d 39-45,84,250-254,269
+dm/gfx/vk_android/vka_rp_area.h
+  s_531e2d8972d1a2::t_6c8407d4880e0f 1-70
+dm/gfx/vk_android/vka_rsrange.h
+  s_531e2d8972d1a2::t_c8ad0602361cea 1-28
+dm/gfx/vk_android/vka_rt.c
+  s_531e2d8972d1a2::t_17d294969674ff 1-388
+dm/gfx/vk_android/vka_rt_inputs.h
+  s_531e2d8972d1a2::t_398ea3cde557e5 1-32
+dm/gfx/vk_android/vka_rt_program.inc
+  s_531e2d8972d1a2::t_ecf0eaf7e50187 1-257
+dm/gfx/vk_android/vka_smap.h
+  s_531e2d8972d1a2::t_5ae5a91d485ad4 7,48-54,60-61
+dm/gfx/vk_android/vka_spvpatch.c
+  s_531e2d8972d1a2::t_0344185a560ae3 1252,1254,1268-1273,1311,1316-1320,1396,1404-1422,1429,1432,1758-1810,2484-2656
+dm/gfx/vk_android/vka_spvpatch.h
+  s_531e2d8972d1a2::t_7ffc965a133b27 48-51,70-72,96-100
+dm/gfx/vk_android/vka_tbuf.c
+  s_531e2d8972d1a2::t_ea60fb71edb226 83,86-99
+dm/gfx/vk_android/vka_tf.c
+  s_531e2d8972d1a2::t_9f565525b3955f 17-34,40-52,61,63,65-94,96-97,116-117,119-120,122-123,125,135-136,141-142,149-150,152,154,156,164-169,178-179,181,187,189-196,202-386,394,396-400,408,410-412,439-455,457,464-470,482-502,504,518-560,562-586,602-604,609-618
+dm/gfx/vk_android/vka_tf.h
+  s_531e2d8972d1a2::t_8ed142054a7707 11-12,19-92,96-98,100,106-111
+dm/gfx/vk_android/vka_tf_spv.c
+  s_531e2d8972d1a2::t_c55e9e864e28f0 11-41,44,46-47,66,70-75,79,90-91,106-107,112,114,121,124-126,130-134,143,145-148,154-157,161,168,172,177-178,195-239
+dm/gfx/vk_android/vka_uaspace.h
+  s_531e2d8972d1a2::t_040ee878c07bc1 1-63
+dm/gfx/vk_android/vka_worker.c
+  s_7b55d714930000::t_61fc2bd4cd0cec 91,96,98,172,195,356,361,405-406,472
+dm/gfx/vk_android/xfb/spv.py
+  s_531e2d8972d1a2::t_5f64e30e7faa51 1-50
+dm/gfx/vk_android/xfb/xfb_copy.comp
+  s_531e2d8972d1a2::t_2e486ffa5ae3c9 1-25
+dm/host/aac_asc.h
+  s_531e2d8972d1a2::t_38b4df2d5e0ff1 1-25
+dm/host/android/input_android.c
+  s_531e2d8972d1a2::t_d1726737c1ed59 590-591,624,665-678
+dm/host/android/input_android.h
+  s_531e2d8972d1a2::t_593fdade11b098 106
+dm/host/android/mewg_clock.c
+  s_531e2d8972d1a2::t_62930eb96f90b5 1-176
+dm/host/dm.h
+  s_531e2d8972d1a2::t_c47cfdf6fe49f2 59,157-158
+dm/host/entry.S
+  s_531e2d8972d1a2::t_37ef0d1b79572a 54-144,208-210,212-215,217
+dm/host/hle.c
+  s_531e2d8972d1a2::t_1a7da95eaea8e4 93-96,125-131
+dm/host/hle.h
+  s_531e2d8972d1a2::t_cb7ba541e5df90 77-78,80-81
+dm/host/hle_audio.c
+  s_531e2d8972d1a2::t_fb13a4d680ac72 345-354,470-472
+dm/host/hle_bigstack.c
+  s_531e2d8972d1a2::t_b42a4ff7c101cb 12,22,25-28,34-35
+dm/host/hle_fs.c
+  s_531e2d8972d1a2::t_d3c8fe626c4ed9 269-319,407,813-875,877,881,883-887,1502-1503,1543-1545,1625-1627,1648-1650,1659-1661,1670-1680,1689-1691,1877,1887-1889,1897,1929,1934,1956,1959,1967,1982,1984,1986,2108-2109,2146,2181-2186,2206
+dm/host/hle_movie.c
+  s_531e2d8972d1a2::t_26b78c9245bcaa 12,31-35,564-571,632,1068,1073
+dm/host/hle_oe.c
+  s_531e2d8972d1a2::t_cad80f7d38f3d7 6,28,31-35,49,52-88,378-382,395,455-463,532-534,547
+dm/host/hle_os.c
+  s_531e2d8972d1a2::t_c529374a6435ce 6,58-186,197-216,223-226,232-233,246,257-268,270-271,273,281,284-295,297
+dm/host/hle_thread.c
+  s_531e2d8972d1a2::t_30e12526d8c66a 70-71,119-124,126-134,146,157,278-296,302,340,382,396-399,435,485,525,534,662,698-701,1052,1058-1064,1167,1415,1438
+dm/host/hle_touch.c
+  s_531e2d8972d1a2::t_ff51f7e1490dca 3-5,15-24,75,107,122
+dm/host/hle_uecvar.c
+  s_531e2d8972d1a2::t_c779993cc54160 147-158,175,180-187
+dm/host/hle_uemalloc.c
+  s_531e2d8972d1a2::t_4673246af4a11e 51-60,62-64,75,77,80-81,85-94,96-99,104-105,107,111-147
+dm/host/plat/aac_ffmpeg.c
+  s_531e2d8972d1a2::t_e52dfd68491cc3 1-79
+dm/host/plat/movie_avc_ffmpeg.c
+  s_531e2d8972d1a2::t_fe16f5a9eb9cb0 1-169
+dm/host/tests/t_aac_ffmpeg.c
+  s_531e2d8972d1a2::t_69575954fa00b0 1-47
+dm/host/tests/t_android_auto.c
+  s_531e2d8972d1a2::t_00c4f865458fbf 28,39,47,49-50
+dm/host/tests/t_android_color_alias.c
+  s_531e2d8972d1a2::t_ba56ccad04e862 1-16
+dm/host/tests/t_android_fgrules.c
+  s_531e2d8972d1a2::t_f82014f605cd27 1-98
+dm/host/tests/t_android_fmtlist.c
+  s_531e2d8972d1a2::t_804ccbc768f60a 55-61
+dm/host/tests/t_android_lsfg.c
+  s_531e2d8972d1a2::t_a4900ccc11deb1 1-324
+dm/host/tests/t_android_pcfile.c
+  s_531e2d8972d1a2::t_9774804832100d 1-167
+dm/host/tests/t_android_pdtab.c
+  s_531e2d8972d1a2::t_f720f2915c18c6 1-126
+dm/host/tests/t_android_psogate.c
+  s_531e2d8972d1a2::t_c36422e6b8d68b 8,11,313-315,322,331,342,355,360,365,370,372-375
+dm/host/tests/t_android_pwlist.c
+  s_531e2d8972d1a2::t_f5ba43ecac4f0d 35-40,136-154,156
+dm/host/tests/t_android_qsched.c
+  s_531e2d8972d1a2::t_a140511a1498fd 272-292
+dm/host/tests/t_android_rp_area.c
+  s_531e2d8972d1a2::t_c7a0c706be248d 1-131
+dm/host/tests/t_android_rsrange.c
+  s_531e2d8972d1a2::t_3a31a6b7506f18 1-56
+dm/host/tests/t_android_rt_inputs.c
+  s_531e2d8972d1a2::t_ed86f5dce7534c 1-31
+dm/host/tests/t_android_smap.c
+  s_531e2d8972d1a2::t_0aafbf97ee724d 7,24-32
+dm/host/tests/t_android_spv_kill_demote.c
+  s_531e2d8972d1a2::t_e5d276ce7fdb21 280-337,340-360
+dm/host/tests/t_android_spvpatch.c
+  s_531e2d8972d1a2::t_7288d9e8a79cd9 8,520-534
+dm/host/tests/t_android_tf.c
+  s_531e2d8972d1a2::t_be653c139e7d44 3-4,17,24,59-164,196-274,296-304,319-427,431
+dm/host/tests/t_android_uaspace.c
+  s_531e2d8972d1a2::t_028a54c4b1eb04 1-77
+dm/host/tests/t_audio_feed.c
+  s_531e2d8972d1a2::t_37d388a7ca3d8c 75,84,86-87,92,118-123,127-130
+dm/host/tests/t_codec_video.c
+  s_531e2d8972d1a2::t_d119dfc1ecb0f1 4-5
+dm/host/tests/t_fs.c
+  s_531e2d8972d1a2::t_19570dbcd1d92d 356-373,562-615,1042-1080
+dm/host/tests/t_mewg_clock.c
+  s_531e2d8972d1a2::t_90dfd36a7c10eb 1-220
+dm/host/tests/t_movie_avc.c
+  s_531e2d8972d1a2::t_2a900c1b487248 5-6
+dm/host/tests/t_movie_vpx.c
+  s_531e2d8972d1a2::t_a99587abe86c0c 4-5
+dm/host/tests/t_nvn_ftix.c
+  s_531e2d8972d1a2::t_30eae25a7d39e5 53-61
+dm/host/tests/t_oe.c
+  s_531e2d8972d1a2::t_97ccd4bb1eb03c 315-326
+dm/host/tests/t_touch.c
+  s_531e2d8972d1a2::t_25139362451c53 25-27,30-42
+dm/host/tests/t_ue_heap_span.c
+  s_531e2d8972d1a2::t_8c9e755630d255 69
+dm/host/tests/t_uecvar.c
+  s_531e2d8972d1a2::t_6a9950b39c74f3 82-85
+dm/host/tests/t_vi_history.c
+  s_531e2d8972d1a2::t_b2110cbe6e4fce 26-28,36-45,50-53,58-79
+dm/host/tests/test_start_gate.h
+  s_531e2d8972d1a2::t_3d31c521ddd85c 1-24
+dm/third_party/README.md
+  s_531e2d8972d1a2::t_a72a48ee683927 14
+dm/third_party/ryujinx/README.md
+  s_531e2d8972d1a2::t_1d61a380669265 7-10
+dm/third_party/ryujinx/src/Ryujinx.Graphics.Shader/Instructions/InstEmitAmpereMem.cs
+  s_531e2d8972d1a2::t_954f602294cced 334-335,337-339
+dm/third_party/ryujinx/src/Ryujinx.Graphics.Shader/Instructions/InstEmitAttribute.cs
+  s_531e2d8972d1a2::t_57def07e5ada1d 124-126,137,151
+dm/third_party/ryujinx/src/Ryujinx.Graphics.Shader/Translation/RayTracingHitContext.cs
+  s_531e2d8972d1a2::t_4d4f1fa7037674 139,145,160,367,372,426-434,440-446,489-495,502
+dm/tools/nso_match.py
+  s_531e2d8972d1a2::t_8f0f9f930ed95b 21,45-60,74-97,351-359,424-429
+dm/tools/patch_nso.py
+  s_531e2d8972d1a2::t_2646852f29ce41 262,452-457,512-518,527-528,809-819,823-842,855-856,860,865,869-870,878,881,1616,1621,1684-1685
+dm/tools/romfs.py
+  s_531e2d8972d1a2::t_e30b791d08e6a7 456-457
+dm/tools/tests/test_android_catalog.py
+  s_531e2d8972d1a2::t_7d29d0c94632a8 77-86
+dm/tools/tests/test_android_dumpmeta.py
+  s_531e2d8972d1a2::t_cd7e3e6f0d04c4 62-72
+dm/tools/tests/test_android_games.py
+  s_531e2d8972d1a2::t_7a26a4ec60ba9d 3,39-42
+dm/tools/tests/test_android_layer.py
+  s_531e2d8972d1a2::t_e1493136cec9b9 83-87,89
+dm/tools/tests/test_android_panelrates.py
+  s_531e2d8972d1a2::t_a66e604e0c8b87 37-42
+dm/tools/tests/test_android_prepare_start.py
+  s_531e2d8972d1a2::t_b6b20b50da83b3 1-245
+dm/tools/tests/test_android_preparetext.py
+  s_531e2d8972d1a2::t_b3b5cffc9d3002 74-76
+dm/tools/tests/test_android_recommend.py
+  s_531e2d8972d1a2::t_1791359a663318 27,99,123-128
+dm/tools/tests/test_android_samplequeue.py
+  s_531e2d8972d1a2::t_a395dc21fead15 35
+dm/tools/tests/test_android_saves.py
+  s_531e2d8972d1a2::t_10e8c544b44505 2,132
+dm/tools/tests/test_android_shader_delta.py
+  s_531e2d8972d1a2::t_ccbc603c73abe4 268-292,743-752
+dm/tools/tests/test_cnt_fast.py
+  s_531e2d8972d1a2::t_b294800e4584be 1-175
+dm/tools/tests/test_exclusive_windows.py
+  s_531e2d8972d1a2::t_d6a7420d7c9380 25,69,265-357
+dm/tools/tests/test_game_profile.py
+  s_531e2d8972d1a2::t_cf7ba05f1f5af1 8,248,251-261,498-507,524-525,650-655,698,701-702,704,711-733,755-767
+dm/tools/tests/test_guest_vk_gates.py
+  s_531e2d8972d1a2::t_85b736596af348 13-14,44,46,63-154
+dm/tools/tests/test_linux_aac.py
+  s_531e2d8972d1a2::t_773836245074d3 1-54
+dm/tools/tests/test_linux_appimage_build.py
+  s_531e2d8972d1a2::t_04b10ca7c349ed 1-73
+dm/tools/tests/test_linux_ffmpeg_build.py
+  s_531e2d8972d1a2::t_a8625417a9d1e0 1-57
+dm/tools/tests/test_linux_launcher.py
+  s_531e2d8972d1a2::t_f6c9ac8c58afa0 1-301
+dm/tools/tests/test_linux_layer_watch.py
+  s_531e2d8972d1a2::t_f894c8f420fbe6 1-233
+dm/tools/tests/test_linux_pack_swap.py
+  s_531e2d8972d1a2::t_e2e8f2bddc5876 1-254
+dm/tools/tests/test_nso_match.py
+  s_531e2d8972d1a2::t_52af69cf29795c 404-595
+dm/tools/tests/test_nx.py
+  s_531e2d8972d1a2::t_c0a5db5b81e2f0 501-506
+dm/tools/tests/test_patches.py
+  s_531e2d8972d1a2::t_7ab944ac6355aa 150
+dm/tools/tests/test_split_targeted.py
+  s_531e2d8972d1a2::t_a50fc0b4481474 228-248
+dm/tools/tests/test_split_trinity.py
+  s_531e2d8972d1a2::t_337383029c0260 63-69
+dm/tools/tests/test_split_viper.py
+  s_531e2d8972d1a2::t_e03dde5611cb89 104-203
+dm/tools/tests/test_ue_cvar.py
+  s_531e2d8972d1a2::t_e33e0c50e1853d 139
+dm/tools/tests/test_uepak_archive.py
+  s_531e2d8972d1a2::t_ed091d0511a562 51-56
+dm/tools/tests/test_uepak_iostore.py
+  s_531e2d8972d1a2::t_147ba9d336dffc 161,164-165,167
+dm/tools/tests/test_vk_android_results.py
+  s_531e2d8972d1a2::t_f45de02bdb714b 18-19,21,23-27,29-30,32-33,120-144
+dm/tools/tests/test_vk_encoder_wait.py
+  s_531e2d8972d1a2::t_a8509d7e002fe5 6,35-38,96,101,114
+dm/tools/tests/test_vk_present_submit.py
+  s_531e2d8972d1a2::t_e895cedf8929aa 11-21,105-202
+dm/tools/tests/test_vk_prewarm.py
+  s_531e2d8972d1a2::t_3054022ac2eab8 19,41,71-86
+dm/tools/tests/test_vk_texture_lifetime.py
+  s_531e2d8972d1a2::t_c5148c839df033 1-106
+dm/tools/tests/test_x18_select.py
+  s_531e2d8972d1a2::t_239db4a960d15c 75-76,93
+dm/tools/ue_cvar.py
+  s_531e2d8972d1a2::t_f045775e0fb4de 18
+dm/tools/ui_strings_allow.txt
+  s_531e2d8972d1a2::t_af36fe211db87d 147-148,150-152,223-225,232
+dm/tools/vk_prewarm.py
+  s_531e2d8972d1a2::t_56e512f62533ac 14,60-99,101,103-105
+docs/advanced_settings.tsv
+  s_531e2d8972d1a2::t_d84bb99f98d889 85,114,144,148,241-242,421,503,584-588,661,739,741,743,747-749,848,852,904,930-931,934,1020,1039,1041
+docs/agents/game-patches.md
+  s_7b55d714930000::t_9136ccae7ab460 34-36,46-47,56,66,108,117,134,137-138,150,171,200,202,333-340,610-620,794,1156,1159,1175-1183,1232,1245,1253,1259-1260,1264,1272,1276,1289,1301-1302,1312,1315-1316,1319,1323-1324
+docs/agents/symptoms.md
+  s_7b55d714930000::t_09a209ea7cef99 68-72,117,192,376,416-417,589-590,601,641,655,712,751,827,840-841,861,886,956,1020,1055,1082-1083,1093,1107,1154-1156,1192,1251,1264-1266,1336,1526,1545,1548,1557-1559,1573
+docs/env_switches.tsv
+  s_531e2d8972d1a2::t_fbe610dc0c03af 83,112,142,146,239-240,413,419,501,573-574,582-586,659,666,737,739,741,744-747,823,845-846,850,865,902,926,928-929,932,1018
+docs/guides/experimental-games.md
+  s_531e2d8972d1a2::t_0d180826c6e0b9 59-64
+docs/guides/native-frame-generation-new-game.md
+  s_531e2d8972d1a2::t_7becbac4ad686f 14,23,51-52,58,137,151,168
+docs/reference/audio.md
+  s_531e2d8972d1a2::t_4dd3c7fd6b52a5 457-463
+docs/reference/frame-generation.md
+  s_531e2d8972d1a2::t_96d1639dd6cd38 21,47-48,61,80,104-105,150,155
+docs/reference/frame-rate.md
+  s_531e2d8972d1a2::t_507430cc794a69 290-296,901-907
+docs/reference/game-state.md
+  s_531e2d8972d1a2::t_83ff64b1b7127c 51-57
+docs/reference/memory.md
+  s_531e2d8972d1a2::t_fe7580024d2a3a 959
+docs/reference/movies.md
+  s_531e2d8972d1a2::t_ddb0d186b4a30e 213,317-335,453-459
+docs/reference/nvn-objects.md
+  s_531e2d8972d1a2::t_bf2fc294eb6197 55-68,73,222-229,434-440,1015-1021
+docs/reference/packing.md
+  s_531e2d8972d1a2::t_24c4d670f41e8e 471-505,838-844
+docs/reference/rendering.md
+  s_531e2d8972d1a2::t_341e5b3b284658 490-496,789-796,1029-1042,1117-1123,1226-1240,1548,1618-1639,1942-1948,1984-1990,2224,2426-2432,2519-2539
+docs/reference/rewriter.md
+  s_531e2d8972d1a2::t_2ca5b1fb64b271 608-614
+docs/reference/services.md
+  s_531e2d8972d1a2::t_21c28806762f1b 190,193-199,490-503,1797-1810,1880-1886
+docs/reference/shaders.md
+  s_531e2d8972d1a2::t_53ce201f9862be 673-678,2281-2287,2292,2426-2432,2454-2460,2525-2546
+linux/Dockerfile
+  s_531e2d8972d1a2::t_0a6e830e1f1222 9
+linux/README.md
+  s_531e2d8972d1a2::t_31ff238fd3471b 22-24,26-28,57,64-71,82-83,86-89,201-203,208-209,221-224,227,242-270
+linux/appimage/AppRun
+  s_531e2d8972d1a2::t_f239d9a72a8f65 74-76,92-96,110,129-135,155-156,168,175-179,181-184,186-187,191,302-312,342-344,357-368,384-399
+linux/appimage/build-appimage.sh
+  s_531e2d8972d1a2::t_0660d5a38ae292 3-5,16,20-24,41-46,69-74
+linux/appimage/launcher.py
+  s_531e2d8972d1a2::t_c9fedb0a477c77 9-10,78,118-131,161-162,168-170,331-336,353-377,384,429,433-436,439,443-447,453-467,473,488,500-526,536-537,543-547,550-556,559-565,568,576,581,585-586,589-622,624
+linux/appimage/layer_watch.py
+  s_531e2d8972d1a2::t_3f5dceeb5f5f42 1-399
+linux/appimage/pack_run.py
+  s_531e2d8972d1a2::t_d580c6415b2111 1-103
+linux/appimage/pack_swap.py
+  s_531e2d8972d1a2::t_3edf7b76b73767 1-169
+linux/build-ffmpeg.sh
+  s_531e2d8972d1a2::t_f11b9fe3754dce 1-28
+linux/build.sh
+  s_531e2d8972d1a2::t_71d4476478b2bb 3-7,16-23
+linux/common.sh
+  s_531e2d8972d1a2::t_7f1631a71bd35c 1,4
+linux/host/CMakeLists.txt
+  s_531e2d8972d1a2::t_01044bae86a2f0 5,9-12,25-66,79-87,98-101,108-113,135-144,148-152,167-172,174-176
+linux/host/aarch64-clang.cmake
+  s_531e2d8972d1a2::t_065113261bff59 5,8
+linux/host/front_sdl.c
+  s_531e2d8972d1a2::t_2173f7ce50d112 17,108-152,186,188-193
+linux/host/main_linux.c
+  s_531e2d8972d1a2::t_633cbc86f5c08f 12-29,36-38
+linux/host/prepare_screen.c
+  s_531e2d8972d1a2::t_e9ecdac8915335 1-81
+linux/host/prepare_screen.h
+  s_531e2d8972d1a2::t_17dcb7c5d750fd 1-19
+linux/host/prepare_screen_test.c
+  s_531e2d8972d1a2::t_8616efcde7f0f2 1-28
+linux/shim/shim_media.c
+  s_531e2d8972d1a2::t_4512daa8a0c9c0 2
+linux/tools/linux-pack.sh
+  s_531e2d8972d1a2::t_caf300e700272a 102-104,112
+linux/tools/xlate-nuget.sha512
+  s_531e2d8972d1a2::t_fb436d7dcb84db 5,62
+wiki/Settings-Controls.md
+  s_531e2d8972d1a2::t_fc8510ec2dee89 14-23
+wiki/Settings-Overview.md
+  s_531e2d8972d1a2::t_213bfa8a7d1744 50,73-74
+wiki/Settings-Performance.md
+  s_531e2d8972d1a2::t_6364364b5628a1 20-22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a05d69a9ae567be12d8d6956f8610bdedf0902d2",
+  "prompts": {},
+  "sessions": {
+    "s_531e2d8972d1a2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29799-4ccf-7d71-88e1-a23f8c7b9fb8",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_7b55d714930000": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a29799-4ccf-7d71-88e1-a23f8c7b9fb8",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
