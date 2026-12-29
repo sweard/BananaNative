@@ -32,6 +32,9 @@ MTL_T_SRC=../nvn/hle_nvn.c ../../host/crash.c ../../host/hle_bigstack.c t_host_s
 # a fixture test_image_atomic_bounds.py builds itself (t_atomic_return), t_geometry_primitive_id (the GPU half of test_dmsh_geometry.py, which gives it the directory of
 # its translated fixtures), and t_gpuprof, which CI's CPU subset runs (.github/workflows/tests.yml), and t_ndsr_crop (Android, on a device: its own comment)
 NOT_RUN = t_host_stubs t_present_rescue_focus t_atomic_return t_geometry_primitive_id t_gpuprof t_ndsr_crop
+ifeq ($(strip $(QNN_SDK)),)
+NOT_RUN += t_vela_context
+endif
 RUN_TESTS = $(filter-out $(NOT_RUN),$(basename $(sort $(wildcard t_*.c t_*.cpp t_*.m))))
 check_t_%: t_%
 	$(RUN_ENV) ./$<
@@ -65,6 +68,8 @@ t_vela_activity: t_vela_activity.cpp ../vk_android/vela/fg_activity.hpp
 	$(CXX) -std=c++20 -O1 -g -Wall -o $@ $<
 t_vela_flow: t_vela_flow.cpp ../vk_android/vela/fg_flow.hpp
 	$(CXX) -std=c++20 -O1 -g -Wall -o $@ $<
+t_vela_context: t_vela_context.cpp ../vk_android/vela/htp_context.hpp
+	$(CXX) -std=c++20 -O1 -g -Wall -I"$(QNN_SDK)/include/QNN" -o $@ $<
 t_vela_power: t_vela_power.cpp ../vk_android/vela/power_policy.hpp
 	$(CXX) -std=c++20 -O1 -g -Wall -o $@ $<
 t_dirty_slots: t_dirty_slots.c ../nvn/nvn_dirty.c ../../host/crash.c ../nvn/nvn_dirty.h $(GAME_H)

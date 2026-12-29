@@ -29,13 +29,15 @@ def verify_graph(graph, digest):
 
 # FG2 packs both frames into one tensor with Vela's shared fused input shader.
 FG_SHADERS = {
+    'qcom_bm_luma': ('951a216e8722afe244a80cbbda2b4dec1118add6db91bae74df7c0cf1858512a', ''),
+    'qcom_bm_motion': ('920736f97c9fdd5c510e00463e40de75b10ca0df5a683e5f6b1c34d428697fbb', ''),
     'pack_mlfi_qrgb': ('c9a71f41ee66ba451316e4974b6d489d7786350563411aeb70736d610d6e6e52', '0:0'),
     'pack_mlfi_fused': ('bc6d95de60e2cfa430304b10349b2eafd51985cdf1cef8e315b8cde4dfbe5b05', '0:0'),
     'decode_mlfi_s1': ('3889c15aa396eb2e4bf46107218e554232a552a5bdd35e39c3bb8a2c77cfeeae', '0:0 1:0'),
     'decode_mlfi_s3': ('ef4b14eedef5dc8489a3340eebf5e72243093334af0dcde93d7c3c914e278a9a', ''),
     'pan_est': ('1ec8e0aac5494087a95fa6984c0a7d534001c7fa0f29dcb87d7d1a02206b3561', ''),
     'edge_snap480': ('5f7189fc500f2eee6ed4011c614d1903a56718ecab8bf57b14e5891b730a5a90', ''),
-    'warp_mlfi': ('7f277a4878d446b459736619b4eaeb2a9d313edc66e04ae16d7ed492bacdd628', '0:0 1:0 2:1 3:1'),
+    'warp_mlfi': ('2ed49f00d190b8f14d5349ab322f8148b42448a912951ab3ebd7cb8d59d3ef95', '0:0 1:0 2:1 3:1'),
 }
 
 
@@ -51,7 +53,14 @@ def variants(name, constants):
     elif name == 'warp_mlfi':
         for output, predict in (('warp_mlfi', 0), ('warp_predict', 1)):
             # No GameMV / RIFE or external occlusion buffer. Edge Snap consumes pan estimates.
-            yield f'{output}.spv', [], f'{constants} 4:{predict} 6:0 7:0 8:{predict} 9:{predict} 10:0 11:0 12:0 13:1'
+            spec = f'{constants} 4:{predict} 6:0 7:0 8:{predict} 9:{predict} 10:0 11:0 12:0 13:1'
+            yield f'{output}.spv', [], spec
+            # Hardware motion supplies an RG8 occlusion map at binding 5.
+            hardware = spec.replace('11:0', '11:1')
+            yield f'{output}_bm.spv', [], hardware
+            if predict:
+                yield 'warp_gffe.spv', ['-DWARP_GFFE_HIST=1'], spec
+                yield 'warp_gffe_bm.spv', ['-DWARP_GFFE_HIST=1'], hardware
     else:
         yield name + '.spv', [], constants
 
@@ -68,7 +77,16 @@ def check_fg_module(compiler, spv, name):
     if name == 'pan_est':
         valid = 3 in bindings and bindings <= {0, 1, 2, 3}
     elif name == 'warp_mlfi':
-        valid = bindings == {0, 1, 2, 3, 4, 6, 7}
+        expected = {0, 1, 2, 3, 4, 6, 7}
+        if spv.name.endswith('_bm.spv'):
+            expected.add(5)
+        if spv.name.startswith('warp_gffe'):
+            expected.update((14, 15))  # Earlier color and flow. No depth in the window path.
+        valid = bindings == expected
+    elif name.startswith('qcom_bm_'):
+        valid = bindings == set(range(7))
+        if name == 'qcom_bm_motion':
+            valid &= 'OpImageBlockMatchSADQCOM' in code and code.count('BlockMatchTextureQCOM') == 2
     else:
         count = {'decode_mlfi_s1': 5, 'decode_mlfi_s3': 2, 'edge_snap480': 6}.get(name, 3)
         valid = bindings == set(range(count))
@@ -76,8 +94,8 @@ def check_fg_module(compiler, spv, name):
         raise ValueError(f'Unexpected FG bindings for {spv.name}: {sorted(bindings)}')
 
 
-def stage_framegen(source, graph, fg, compiler):
-    """Stage Vela v0.32.1 SDR 2x interpolation for MLFI FG2."""
+def stage_framegen(source, graph, fg, compiler, spirv_tools=None):
+    """Stage Vela v0.35.0 SDR 2x interpolation for MLFI FG2 and Fast Hardware."""
     target = fg / 'mlfi'
     target.mkdir(parents=True, exist_ok=True)
     for name, flags in [('activity.spv', []), ('activity_detail.spv', ['-DFG_DETAIL'])]:
@@ -89,18 +107,25 @@ def stage_framegen(source, graph, fg, compiler):
         for name, (digest, constants) in FG_SHADERS.items():
             src = source / 'npu-layer/npufg/shaders' / (name + '.comp')
             if hashlib.sha256(src.read_bytes()).hexdigest() != digest:
-                raise ValueError(f'Unexpected Vela v0.32.1 shader: {name}')
-            if name == 'warp_mlfi':
+                raise ValueError(f'Unexpected Vela v0.35.0 shader: {name}')
+            motion = name == 'qcom_bm_motion'
+            if name == 'warp_mlfi' or motion:
                 local = Path(tmp) / src.name
                 local.write_text(src.read_text())
-                subprocess.run(['git', 'apply', '-C1', SOURCE / 'warp.patch'], cwd=tmp, check=True)
+                patch = 'block_match.patch' if motion else 'warp.patch'
+                subprocess.run(['git', 'apply', '-C1', SOURCE / patch], cwd=tmp, check=True)
                 src = local
+            # The NDK's bundled 2022 optimizer predates SPV_QCOM_image_processing.
+            tools = compiler
+            if motion:
+                external = shutil.which('spirv-opt')
+                tools = spirv_tools / 'spirv-opt' if spirv_tools else Path(external) if external else compiler
             for filename, flags, spec in variants(name, constants):
-                subprocess.run([compiler, '--target-env=vulkan1.2', '-O', *flags, src, '-o', intermediate], check=True)
+                subprocess.run([compiler, '--target-env=vulkan1.2', '-O0' if motion else '-O', *flags, src, '-o', intermediate], check=True)
                 specialize = ['--set-spec-const-default-value', spec, '--freeze-spec-const', '--fold-spec-const-op-composite'] if spec else []
                 spv = target / filename
-                subprocess.run([compiler.with_name('spirv-opt'), *specialize, '-O', intermediate, '-o', spv], check=True)
-                check_fg_module(compiler, spv, name)
+                subprocess.run([tools.with_name('spirv-opt'), *specialize, '-O', intermediate, '-o', spv], check=True)
+                check_fg_module(tools, spv, name)
     shutil.copy2(graph, target / MLFI_MODEL)
 
 
@@ -110,6 +135,7 @@ def main():
         parser.add_argument('--' + name, type=Path, required=True)
     parser.add_argument('--models', type=Path, help='Package 40 SM8850 SR graphs compiled from fsr4.wpack (defaults to runtime/fsr4)')
     parser.add_argument('--mlfi-graph', type=Path, required=True, help='Package 40 HTP v81 MLFI FG2 192x112 graph')
+    parser.add_argument('--spirv-tools', type=Path, help='SPIRV-Tools bin directory with SPV_QCOM_image_processing support (defaults to PATH)')
     args = parser.parse_args()
     verify_graph(args.mlfi_graph, MLFI_DIGEST)
     fg = args.out / 'assets/vela/fg'
@@ -163,7 +189,7 @@ def main():
                 for name in ('pass-27.spv', 'pass-28.spv'):
                     shutil.copy2(source / '1080' / tier / name, target)
     glslc = next((args.ndk / 'shader-tools').glob('*/glslc'))
-    stage_framegen(args.vela_provider.parent, args.mlfi_graph, fg, glslc)
+    stage_framegen(args.vela_provider.parent, args.mlfi_graph, fg, glslc, args.spirv_tools)
     subprocess.run([glslc, '--target-env=vulkan1.2', '-O', SOURCE / 'tensor_tile.comp',
                     '-o', payload / 'tensor_tile.spv'], check=True)
 

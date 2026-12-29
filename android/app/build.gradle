@@ -58,11 +58,13 @@ if (velaStage) {
     def fg = file(new File(velaStage, 'assets/vela/fg'))
     def modules = ['activity.spv', 'activity_detail.spv', 'mlfi/edge_snap480_1.spv', 'mlfi/edge_snap480_2.spv', 'mlfi/mlfi_fg2_192_s160_3lvl_u8.bin',
                     'mlfi/pack_mlfi_qrgb.spv', 'mlfi/pack_mlfi_fused.spv', 'mlfi/decode_mlfi_s1.spv',
-                    'mlfi/decode_mlfi_s3.spv', 'mlfi/warp_mlfi.spv', 'mlfi/warp_predict.spv']
+                    'mlfi/decode_mlfi_s3.spv', 'mlfi/warp_mlfi.spv', 'mlfi/warp_predict.spv', 'mlfi/warp_gffe.spv',
+                    'mlfi/qcom_bm_luma.spv', 'mlfi/qcom_bm_motion.spv', 'mlfi/warp_mlfi_bm.spv',
+                    'mlfi/warp_predict_bm.spv', 'mlfi/warp_gffe_bm.spv']
     (0..7).each { modules.add("mlfi/pan_est_${it}.spv") }
     def required = modules.collect { new File(fg, it) } as Set
     if (fileTree(fg).files != required)
-        throw new GradleException('Expected an MLFI FG2-only stage. Rebuild with scripts/build_vela_android.py in a fresh directory.')
+        throw new GradleException('Expected MLFI FG2 and Fast Hardware. Rebuild with scripts/build_vela_android.py in a fresh directory.')
 }
 def nxLsfg = providers.gradleProperty('nxLsfg').getOrElse('true') != 'false'
 // Preparing the game on the phone (android/ONDEVICE.md): "+ Add game" on a dump without a usable pack offers Prepare, which runs PackService (a foreground service

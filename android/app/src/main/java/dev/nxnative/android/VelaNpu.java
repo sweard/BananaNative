@@ -31,7 +31,9 @@ final class VelaNpu {
     static boolean fg(Context c, String id) {
         return offersFg(id) && FgChoice.vela(Prefs.store(Prefs.of(c)), id);
     }
-    private static int fgModel(Context c, String id) { return fg(c, id) ? 1 : 0; }
+    static int fgModel(Context c, String id) {
+        return offersFg(id) ? FgChoice.velaModel(Prefs.store(Prefs.of(c)), id) : 0;
+    }
     private static String latencyEnv(Context c, String id) {
         return "DM_VELA_LATENCY=" + FgChoice.latency(Prefs.store(Prefs.of(c)), id);
     }

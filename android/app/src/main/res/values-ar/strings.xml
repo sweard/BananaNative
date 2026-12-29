@@ -1733,6 +1733,7 @@
     <string name="vela_latency_smooth">Max Smooth (أعلى سلاسة)</string>
     <string name="vela_latency_follow">استخدام الإعداد العام · %1$s</string>
     <string name="vela_no_fg">لا توليد إطارات عبر NPU</string>
+    <string name="vela_fast_hardware">Vela Fast Hardware 2×</string>
     <string name="vela_fg2">MLFI FG2</string>
     <string name="vela_fg">Vela NPU 2× (%1$s)</string>
     <string name="vela_fg_experimental">Vela NPU 2× (%1$s, تجريبي)</string>

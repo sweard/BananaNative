@@ -139,7 +139,7 @@ The development app always includes all eligible experimental profiles and shows
 
 See the [Vela NPU TODO](VELA_TODO.md) for the offscreen baseline, device comparisons and remaining work.
 
-The Android bridge uses the Vulkan provider and SDR 2× frame generation shaders from [Vela v0.32.1](https://github.com/zrprod9-cmyk/vela/tree/v0.32.1) (`e724952`). Pass that checkout's `provider/` to `--vela-provider`. The staging script reads the FG2 shader sources from the sibling `npu-layer/npufg/shaders/` directory. Android uses the six FSR 4.1.1 graphs and the MLFI FG2 graph from [NPU Package 40](https://github.com/zrprod9-cmyk/vela/releases/tag/v0.25.1) for SM8850. The Android bridge handles history, queue submission and presentation. Extract `packs/fsr4.wpack` from `vela-npu-user-40.tar.zst`. Compile each of the six graph names listed in [the staging script](../scripts/build_vela_android.py) with the Package 40 Android graph compiler and the X9U's OEM QNN HTP backend:
+The Android bridge uses the Vulkan provider and SDR 2× frame generation shaders from [Vela v0.35.0](https://github.com/zrprod9-cmyk/vela/tree/v0.35.0) (`e3938d5`). Pass that checkout's `provider/` to `--vela-provider`. The staging script reads the FG2 shader sources from the sibling `npu-layer/npufg/shaders/` directory. Android uses the six FSR 4.1.1 graphs and the MLFI FG2 graph from [NPU Package 40](https://github.com/zrprod9-cmyk/vela/releases/tag/v0.25.1) for SM8850. The Android bridge handles history, queue submission and presentation. Extract `packs/fsr4.wpack` from `vela-npu-user-40.tar.zst`. Compile each of the six graph names listed in [the staging script](../scripts/build_vela_android.py) with the Package 40 Android graph compiler and the X9U's OEM QNN HTP backend:
 
 ```sh
 export ADSP_LIBRARY_PATH=/odm/lib/rfsa/adsp
@@ -150,13 +150,17 @@ vela-npu-compile --wpack fsr4.wpack --graph "$graph" --out "$graph.bin" \
   --soc-model 660 --lib /odm/lib64/libQnnHtp.so
 ```
 
+For Fast Hardware, pass `--spirv-tools <bin-directory>` to the staging script or put a current SPIRV-Tools on PATH. The motion shader uses `SPV_QCOM_image_processing` via GLSL SPIR-V intrinsics. The NDK 30 bundled optimizer predates that extension. The build checks the two block-match image decorations and the SAD instruction.
+
 Pass the directory containing the six SR binaries to `--models` and the 192×112 `mlfi_fg2_192_s160_3lvl_u8.bin` to `--mlfi-graph`. The staging script checks all seven graph digests. Use a fresh `--out` directory when upgrading from a multi-model stage. Gradle checks the FG2 asset list before packaging. The `pack_mlfi_fused` shader packs both input frames for FG2.
 
 For a local debug build, pass the [staging script](../scripts/build_vela_android.py) output to Gradle as `-PnxVelaStage=<directory>` alongside `-PnxPackStage=<packer stage>`. Use `assembleDebug` with the default LSFG support enabled so the launcher offers FG2 on compatible devices.
 
 [NPU Package 42](https://github.com/zrprod9-cmyk/vela/releases/tag/v0.28.0) and Package 44 (Vela v0.32.1) have a byte-identical `fsr4.wpack`. The FG2 weights, quantization parameters and operations also match Package 40. The SM8850 build keeps the existing four-thread binaries. When compiling FG2 from Package 42, pass `--hvx-threads 4` to preserve that setting.
 
-Select **MLFI FG2** under **Frame generation** in the defaults, game settings or in-game panel. Previous Vela selections use FG2 automatically. Off, Native FG, LSFG and the game's own settings retain their previous behavior. **Auto** selects plan B for FG2. **Adaptive** is an opt-in FG2 policy for devices with display timing. It uses the same two-thread FG context as B. Manual plans still apply and a game inherits the global plan until it has its own selection. The live switch is `DM_VELA_DISPATCH`.
+Select **MLFI FG2** or **Vela Fast Hardware 2×** under **Frame generation** in the defaults, game settings or in-game panel. Previous Vela selections use FG2 automatically.
+
+**Fast Hardware** (`DM_VELA_FG=6`) estimates motion on the GPU with four R8 luma levels, bidirectional QCOM block matching and a 480×270 flow field. It generates occlusion and blend weights without loading an FG graph. FSR 4 can still use the HTP. The device needs `VK_QCOM_image_processing`, texture block matching with 8×8 regions, compatible R8 images and compute subgroup support. If unavailable or initialization fails, the host selects MLFI FG2 when supported. Check the overlay for the active engine. Both engines support Instant and GFFE. The NPU dispatch settings below apply to MLFI FG2. Off, Native FG, LSFG and the game's own settings retain their previous behavior. **Auto** selects plan B for FG2. **Adaptive** is an opt-in FG2 policy for devices with display timing. It uses the same two-thread FG context as B. Manual plans still apply and a game inherits the global plan until it has its own selection. The live switch is `DM_VELA_DISPATCH`.
 
 | Value | Plan | Host scheduling | HVX threads (SR / FG) |
 |---|---|---|---|
@@ -176,6 +180,8 @@ Compare explicit B with Adaptive to collect the same timing counters in both. Th
 The in-game status shows requested and active plans, SR/FG thread settings, mean SR and FG graph times, generated/eligible pairs, idle pairs, busy skips, cuts and host overlaps. The Vela log summarizes up to 120 inputs at a time. Set `DM_FG_TIMINGS=1` for per-input logging. The skip rate counts busy, cut and failed pairs against adjacent pairs, excluding history warm-up and intentional idle pauses. Queue and graph times are host averages in ms, with SR measured per graph call (a frame may use multiple tiles). `host_overlaps` counts overlapping host calls. Confirm actual HTP parallelism, power and throughput on the target device.
 
 FG2 compares RGB on a 480×270 grid during input packing. A still pair puts FG in `paused` state and increments `idle`. The game frame is presented directly. Packing and history updates continue, so the first changed pair can run inference with fresh flow and HUD history. SR scheduling is unchanged.
+
+The Android bridge uses QAIRT 2.47 headers. At context creation it requests concurrent HTP resource sharing for FSR 4 and FG2. On backends that reject it, the serial group can share spill-fill memory between SR contexts and serial FG2. Parallel FG2 stays independent in that case. The first graph sets the group capacity to the larger of 32 MiB and its reported requirement. Larger graphs and rejected registrations use standalone contexts. Check `BananaNPU` for the group role, mode and byte counts. Set `DM_VELA_MULTI_CONTEXTS=0` before launch to compare with independent contexts. Run the registration tests with `make -C dm/gfx/tests GAME=<id> QNN_SDK=<absolute QAIRT directory> check_t_vela_context`.
 
 ### FG2 low-motion diagnostics
 
@@ -199,6 +205,8 @@ The in-game panel applies changes live. A manual `DM_VELA_LATENCY` line in an en
 | 0 | Fast | Same order and midpoint guard. A delayed original can take the next available refresh after the midpoint. |
 | 1 | Instant | Queue the original before inference, then predict half a source frame ahead. |
 | 2 | Max Smooth | Keep midpoint order and allow the first slot up to one source period of existing lead. |
+
+Instant also uses `warp_gffe.spv` once there are three consecutive real frames and a valid previous flow. The window path supplies SDR color and the previous decoded flow, without game depth. The first pair uses two-frame prediction. Resizes, gaps, cuts, idle pairs and skipped inference invalidate history. The two-frame path remains available if the pipeline or third image cannot be created, or with `DM_VELA_GFFE=0` at launch. Other modes keep two color images.
 
 With display timing and grid pacing, `DM_VELA_PACING=1` tightens the first presentation target for Fast and Instant. The second image still follows the fractional refresh grid. The default is off.
 
