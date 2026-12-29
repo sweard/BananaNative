@@ -1,0 +1,19 @@
+docs/advanced_settings.tsv
+  s_f9fa18d0c61f29::t_8e8a1f07fd13e9 607,610
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c59d3ef9e06c7a5d24029d65b45937baaa8f8562",
+  "prompts": {},
+  "sessions": {
+    "s_f9fa18d0c61f29": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bfd2-1da0-7420-93ae-e8048b51c9ff",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
