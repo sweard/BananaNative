@@ -3,6 +3,21 @@
 #include <cstdlib>
 #include <cstring>
 
+// qcom_bm_luma.comp samples every other texel of the half-size level.
+struct FgBlockStats {
+    uint32_t difference, weber, luma, high;
+    enum State { Moving, Still, Cut };
+    State state(uint32_t width,uint32_t height) const {
+        const float n=float((width+1)/2)*((height+1)/2);
+        const float mean=difference/(n*255), light=luma/(n*255), fraction=high/n;
+        const float limit=0.22f*(light<0.18f ? 0.55f+2.5f*light : 1.0f);
+        if(mean>limit || (weber/(n*255)>0.50f && mean>0.045f && fraction>0.40f) ||
+           (fraction>0.68f && mean>0.08f)) return Cut;
+        return mean<0.0012f && fraction<0.005f ? Still : Moving;
+    }
+};
+static_assert(sizeof(FgBlockStats)==16);
+
 // Layout shared with fg_activity.comp. Each row covers the full window width.
 struct FgActivity {
     static constexpr int width=480, height=270, rows=16;

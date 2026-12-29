@@ -93,6 +93,7 @@ struct FgPass {
     }
 };
 
+#include "fg_block_match.inc"
 #include "fg_passes.inc"
 
 struct Framegen {
@@ -113,6 +114,7 @@ struct Framegen {
     static constexpr uint32_t input_width=192, input_height=112;
     static constexpr const char *graph_name="mlfi_fg2_192_s160_3lvl_u8";
     bool pending{};
+    bool hardware{};
     VkImage last_midpoint{};
     int requested{-1};
     bool configured{};
@@ -216,10 +218,14 @@ struct Framegen {
         register_tensor(outputs[2],cut_value,"mean_dy",{1,1,1,1});
     }
 
-    void init(int plan) {
+    void init(int plan,bool use_hardware) {
+        hardware=use_hardware;
         const auto directory=sr.capture_root/"fg/mlfi";
-        open_graph(directory/(std::string(graph_name)+".bin"),plan);
-        passes.init(sr,directory,input_width,input_height);
+        if(!hardware) {
+            sr.require_htp();
+            open_graph(directory/(std::string(graph_name)+".bin"),plan);
+        }
+        passes.init(sr,directory,input_width,input_height,hardware);
         VkSamplerCreateInfo sampler_info{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
         sampler_info.minFilter=sampler_info.magFilter=VK_FILTER_LINEAR;
         sampler_info.addressModeU=sampler_info.addressModeV=sampler_info.addressModeW=VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
@@ -232,7 +238,8 @@ struct Framegen {
         check(vkAllocateCommandBuffers(sr.dev,&cmd_info,&cb),"FG command buffer");
         VkFenceCreateInfo fence_info{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
         check(vkCreateFence(sr.dev,&fence_info,nullptr,&fence),"FG fence");
-        log((std::string("Vela HTP v81: loaded MLFI FG2 ") + std::to_string(input_width) +
+        if(hardware) log("Vela Fast Hardware: QCOM block matching, 480x270 flow, no FG graph");
+        else log((std::string("Vela HTP v81: loaded MLFI FG2 ") + std::to_string(input_width) +
              "x" + std::to_string(input_height) + " flow=" + passes.flow.name() + " " +
              std::to_string(passes.flow.width) + "x" + std::to_string(passes.flow.height) +
              " pan=" + (passes.pan[0].pipeline ? "on" : "off")).c_str());
@@ -346,8 +353,9 @@ struct Framegen {
         transition(current,VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
         copy_window(frame,copy_format,current);
         transition(current,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,read);
-        passes.pack_luma(sr,cb,current,sampler,frame.ticket%2);
-        if(pair) {
+        if(hardware) passes.fast.pyramid(sr,cb,current,sampler,frame.ticket%2,pair);
+        else passes.pack_luma(sr,cb,current,sampler,frame.ticket%2);
+        if(pair && !hardware) {
             ownership(packed,VK_ACCESS_SHADER_WRITE_BIT,true);
             passes.pack_pair(cb,previous,current,sampler,packed);
             ownership(packed,VK_ACCESS_SHADER_WRITE_BIT,false);
@@ -358,14 +366,15 @@ struct Framegen {
         if(!pair) { passes.motion.reset(); passes.has_prior=false; return; }
         // Keep the new history image and luma for immediate wake-up, but never
         // reuse flow or HUD state from before the pause.
-        if(passes.is_static()) {
+        const auto activity=hardware ? passes.fast.state() : FgBlockStats::Moving;
+        if(hardware ? activity==FgBlockStats::Still : passes.is_static()) {
             status.idle=true;
             passes.has_prior=false;
             return;
         }
         // Keep mean_dy bound as a required QNN output without a CPU readback.
-        const bool cut=passes.scene_cut();
-        if(!cut) {
+        const bool cut=hardware ? activity==FgBlockStats::Cut : passes.scene_cut();
+        if(!cut && !hardware) {
             status.ran=sr.execute_graph(true,graph,&input,outputs,3,timing,true);
             out.htp_queue_ms=timing.queue_ms;
             out.htp_ms=timing.graph_ms;
@@ -378,7 +387,9 @@ struct Framegen {
 
         begin();
         transition(midpoint,last_midpoint==midpoint.image ? general : VK_IMAGE_LAYOUT_UNDEFINED,general);
-        if(!cut) {
+        if(!cut && hardware) {
+            passes.fast.estimate(sr,cb,frame.ticket%2,sampler,passes.flows[passes.slot],passes.mask);
+        } else if(!cut) {
             ownership(flow_words,VK_ACCESS_SHADER_READ_BIT,true);
             ownership(weights_words,VK_ACCESS_SHADER_READ_BIT,true);
             passes.decode(sr,cb,frame.ticket%2,current,sampler,flow_words,weights_words);
@@ -401,8 +412,9 @@ static int interpolate(bool extrapolate,int selected,const VelaFgInput *input,Vk
                                VelaFgOutput *output,VelaDispatchStats *stats,VelaSchedule *schedule) {
     static Framegen *fg{};  // Lifetime of the game; replaced only on its present thread.
     Runtime *active=runtime.load();
-    if(!active || selected!=VELA_FG_MLFI_FG2) return 0;
-    const int plan=vela_dispatch(input->dispatch);
+    const bool hardware=selected==VELA_FG_FAST_HARDWARE;
+    if(!active || (!hardware && selected!=VELA_FG_MLFI_FG2)) return 0;
+    const int plan=hardware ? VELA_SERIAL_4 : vela_dispatch(input->dispatch);
     HtpDispatch::Frame status;
     HtpDispatch::Sample timing;
     if(schedule) {
@@ -413,8 +425,8 @@ static int interpolate(bool extrapolate,int selected,const VelaFgInput *input,Vk
     try {
         // QNN cannot change HVX threads after first execution. Drain GPU users
         // of the old graph's buffers before freeing and restoring its context.
-        if(fg && (vela_fg_threads(fg->requested)!=vela_fg_threads(plan) ||
-                  (active->share_contexts && HtpGroup::rebind(fg->sharing,vela_concurrent(fg->requested),
+        if(fg && (fg->hardware!=hardware || vela_fg_threads(fg->requested)!=vela_fg_threads(plan) ||
+                  (!hardware && active->share_contexts && HtpGroup::rebind(fg->sharing,vela_concurrent(fg->requested),
                                                               vela_concurrent(plan))))) {
             fg->wait();
             delete fg;
@@ -422,7 +434,7 @@ static int interpolate(bool extrapolate,int selected,const VelaFgInput *input,Vk
         }
         if(!fg) {
             auto candidate=std::make_unique<Framegen>(*active);
-            candidate->init(plan);
+            candidate->init(plan,hardware);
             fg=candidate.release();
         }
         if(fg->requested!=plan || input->ticket==1) {

@@ -470,18 +470,23 @@ static int vela_scheduled(const vka_vela_api *api, const VelaFgInput *in, VkForm
     return ok;
 }
 
-static int vela_fg(struct vka_pair *pair, int changed, uint64_t serial, int format, const int *crop, double period, uint64_t fence, vka_img **gen,
+static int vela_fg(struct vka_pair *pair, int selected, int changed, uint64_t serial, int format, const int *crop, double period, uint64_t fence, vka_img **gen,
                    double *hold, double *out_period, double game_t) {
     static vka_img *output;
     static VkImageView output_view;
     static uint64_t ticket;
     static double last;
-    static int failed, previous_plan = -1, previous_active = -1;
+    static int failed, previous_plan = -1, previous_active = -1, bm_failed;
     static unsigned idle_count;
     static int previous_policy = VELA_AUTO;
-    const int policy = VKA_ENV("DM_VELA_DISPATCH", VELA_AUTO);
+    if (changed) bm_failed = 0;
+    const int hardware = selected == VELA_FG_FAST_HARDWARE && V.vela_bm && !bm_failed;
+    const int engine = hardware ? VELA_FG_FAST_HARDWARE : VELA_FG_MLFI_FG2;
+    vka_fps_npu_fg(engine);
+    if (changed && selected != engine) VLOG("Vela Fast Hardware unavailable on this driver, using MLFI FG2");
+    const int policy = hardware ? VELA_SERIAL_4 : VKA_ENV("DM_VELA_DISPATCH", VELA_AUTO);
     const int plan = vela_requested_plan(policy);
-    const char *model = "MLFI FG2";
+    const char *model = hardware ? "Fast Hardware" : selected != engine ? "MLFI FG2 (fallback)" : "MLFI FG2";
     if (changed || previous_plan != plan) {
         last = 0;
         ticket = 0;
@@ -490,12 +495,12 @@ static int vela_fg(struct vka_pair *pair, int changed, uint64_t serial, int form
         previous_active = -1;
     }
     extern VkResult vka_tl_wait(VkSemaphore, uint64_t, uint64_t);
-    if (!V.vela_fg || failed) {
+    if ((!hardware && !V.vela_fg) || failed) {
         atomic_store(&g_state, -1); vka_fps_fg(-1, 1); reason("%s", "Vela NPU unavailable"); return 0;
     }
     const vka_vela_api *api = vka_vela_get();
     if (!api) { failed = 1; atomic_store(&g_state, -1); vka_fps_fg(-1, 1); reason("%s", "Vela HTP unavailable"); return 0; }
-    if (!V.vela_fg40) {
+    if (!hardware && !V.vela_fg40) {
         failed = 1; atomic_store(&g_state, -1); vka_fps_fg(-1, 1); reason("%s", "MLFI shader features unavailable"); return 0;
     }
     if (fence && vka_tl_wait(V.tl, fence, vka_hang_ns()) != VK_SUCCESS) return 0;
@@ -542,12 +547,13 @@ static int vela_fg(struct vka_pair *pair, int changed, uint64_t serial, int form
         VLOG("%s midpoint target %ux%u", model, target.width, target.height);
     }
     static int previous_mode = VKFT_CONTROL, no_prediction;
+    if (changed) no_prediction = 0;
     int requested_mode = VKA_ENV("DM_VELA_LATENCY", VKFT_CONTROL);
     int mode = period > 0 ? vkft_response(requested_mode, api->extrapolate && !no_prediction) : VKFT_CONTROL;
     int instant = mode == VKFT_INSTANT;
     int mode_changed = mode != previous_mode;
     if (mode_changed || changed)
-        VLOG("Vela FG2 response requested=%d active=%d real_first=%d", requested_mode, mode, instant);
+        VLOG("Vela %s response requested=%d active=%d real_first=%d", model, requested_mode, mode, instant);
     // Changing sides of the original changes the time represented by
     // the generated slot. Prime once without reloading the graph.
     if (instant != (previous_mode == VKFT_INSTANT)) last = 0;
@@ -572,15 +578,25 @@ static int vela_fg(struct vka_pair *pair, int changed, uint64_t serial, int form
     if (instant) route.interpolate_scheduled = api->extrapolate;
     int ok;
     if (scheduled) ok = vela_scheduled(&route, &input, copy_fmt, &out, &stats, period, adaptive, reset);
-    else if (instant) ok = api->extrapolate(VELA_FG_MLFI_FG2, &input, copy_fmt, vela_fg_submit, &out, &stats, NULL);
-    else ok = api->interpolate_dispatch(VELA_FG_MLFI_FG2, &input, copy_fmt, vela_fg_submit, &out, &stats);
+    else if (instant) ok = api->extrapolate(engine, &input, copy_fmt, vela_fg_submit, &out, &stats, NULL);
+    else ok = api->interpolate_dispatch(engine, &input, copy_fmt, vela_fg_submit, &out, &stats);
     previous_policy = policy;
     vka_tex_drop(im);
+    if (!ok && hardware && V.vela_fg40) {
+        // The original may already have been presented. Prime FG2 on the
+        // next real ticket rather than submitting the same window twice.
+        bm_failed = 1;
+        last = 0;
+        previous_plan = -1;
+        no_prediction = 0;
+        VLOG("Vela Fast Hardware failed, switching to MLFI FG2");
+        return 0;
+    }
     static const char *const plans[] = {"baseline", "A", "B", "C"};
     if (instant && ok == VELA_FG_NO_PREDICTION) {
         no_prediction = 1;
         last = 0;
-        VLOG("Vela FG2: prediction unavailable, resuming midpoint interpolation");
+        VLOG("Vela %s: prediction unavailable, resuming midpoint interpolation", model);
         return 0;
     }
     int idle = ok == VELA_FG_IDLE;
@@ -591,7 +607,8 @@ static int vela_fg(struct vka_pair *pair, int changed, uint64_t serial, int form
     const char *requested = adaptive ? (scheduled ? "Adaptive" : "Adaptive (legacy bridge)") : plans[plan];
     if (reset || active != previous_active || !ok || stats.inputs == 120 || timings) {
         previous_active = active;
-        VLOG("Vela %s requested=%s active=%s %s HVX SR/FG=4/%d%s", model, requested, plans[active],
+        if (hardware) VLOG("Vela Fast Hardware: QCOM block matching, no FG inference");
+        else VLOG("Vela %s requested=%s active=%s %s HVX SR/FG=4/%d%s", model, requested, plans[active],
              vela_concurrent(active) ? "concurrent" : "serial", vela_fg_threads(active), plan != active ? " fallback" : "");
         if (stats.inputs && (stats.pairs || idle_count || !ok)) {
             unsigned attempts = stats.fg_calls + stats.busy;
@@ -613,7 +630,8 @@ static int vela_fg(struct vka_pair *pair, int changed, uint64_t serial, int form
     if (stats.pairs || idle_count) snprintf(counts, sizeof counts, " · %u/%u · idle %u · busy %u · cut %u · overlap %llu",
                                stats.generated, stats.pairs, idle_count, stats.busy, stats.cuts, (unsigned long long)stats.overlaps);
     int show_active = adaptive || plan != active;
-    snprintf(status, sizeof status, "%s %s · %s%s%s · HVX 4/%d%s%s%s%s", model, idle ? "paused" : "2x", requested,
+    if (hardware) snprintf(status, sizeof status, "%s %s · QCOM%s%s", model, idle ? "paused" : "2x", sr, counts);
+    else snprintf(status, sizeof status, "%s %s · %s%s%s · HVX 4/%d%s%s%s%s", model, idle ? "paused" : "2x", requested,
              show_active ? " -> " : "", show_active ? plans[active] : "", vela_fg_threads(active), sr, fg, counts,
              out.busy ? " · busy" : !out.image && !idle ? " · waiting" : "");
     reason("%s", status);
@@ -1150,20 +1168,20 @@ int vka_fg_frame(struct vka_pair *pair, uint64_t serial, const int *crop, double
     int npu = on && DM_GAME_VELA_FG ? VKA_ENV("DM_VELA_FG", 0) : 0;
     // Old live overrides used IDs 2 through 5 for other Vela presets.
     if (npu >= 2 && npu <= 5) npu = VELA_FG_MLFI_FG2;
-    if (npu != VELA_FG_OFF && npu != VELA_FG_MLFI_FG2) {
+    if (npu != VELA_FG_OFF && npu != VELA_FG_MLFI_FG2 && npu != VELA_FG_FAST_HARDWARE) {
         prev_npu = VELA_FG_OFF;
         vka_fps_npu_fg(0); vka_fps_fg(-1, 1);
         reason("%s", "Unknown Vela model"); atomic_store(&g_state, -1); return 0;
     }
     int changed = npu != prev_npu;
     prev_npu = npu;
-    vka_fps_npu_fg(npu);
+    if (!npu) vka_fps_npu_fg(0);
     if (npu) {
         // Drain the previous engine's slots and pins before handing the window to Vela.
         lsfg_release(); mv_release(); vka_fgmv_teardown();
         int lim = &nxhost_fps_limit_get ? nxhost_fps_limit_get() : 0;
         if (lim > 0 && period < 1.0 / lim) period = 1.0 / lim;
-        return vela_fg(pair, changed, serial, format, crop, period, fence, gen, hold, out_period, game_t);
+        return vela_fg(pair, npu, changed, serial, format, crop, period, fence, gen, hold, out_period, game_t);
     }
 #endif
     if (!on) {

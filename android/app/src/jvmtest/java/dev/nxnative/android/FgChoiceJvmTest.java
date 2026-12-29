@@ -76,6 +76,13 @@ public final class FgChoiceJvmTest {
         check(!FgChoice.vela(v, o), "GPU overrides old Vela default");
         v.m.put("vela_fg_model@" + g, 99);
         check(!FgChoice.vela(v, g), "unknown Vela selection");
+        v.m.put("vela_fg_model", FgChoice.FAST_HARDWARE);
+        check(FgChoice.velaModel(v, o) == 6 && FgChoice.velaModel(v, g) == 0, "hardware inheritance and unknown override");
+        v.m.put("vela_fg_model@" + g, 2);
+        check(FgChoice.velaModel(v, g) == 1, "retired engine still uses FG2");
+        v.m.put("vela_fg_model@" + g, FgChoice.FAST_HARDWARE);
+        v.m.put("vela_fg_model", 1);
+        check(FgChoice.velaModel(v, g) == 6 && FgChoice.velaModel(v, o) == 1, "per-game hardware");
 
         // The host uses -1 for the midpoint, not for inheritance.
         Mem latency = new Mem();

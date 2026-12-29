@@ -27,6 +27,7 @@
 #include "HTP/QnnHtpDevice.h"
 #include "HTP/QnnHtpMem.h"
 
+static PFN_vkGetMemoryFdPropertiesKHR vkGetMemoryFdPropertiesKHR; // DMA-BUF is only needed for HTP.
 #define VKI(f) static PFN_##f f;
 #define VKD(f) static PFN_##f f;
 #include "vk_functions.inc"
@@ -55,6 +56,7 @@ template <typename T> T sym(void *library, const char *name) {
 
 void init_vk(VkInstance instance,VkDevice device,PFN_vkGetInstanceProcAddr gipa,
              PFN_vkGetDeviceProcAddr gdpa) {
+    vkGetMemoryFdPropertiesKHR=reinterpret_cast<PFN_vkGetMemoryFdPropertiesKHR>(gdpa(device,"vkGetMemoryFdPropertiesKHR"));
 #define VKI(f) f=reinterpret_cast<PFN_##f>(gipa(instance,#f)); if (!f) throw std::runtime_error(#f);
 #define VKD(f) f=reinterpret_cast<PFN_##f>(gdpa(device,#f)); if (!f) throw std::runtime_error(#f);
 #include "vk_functions.inc"
@@ -139,7 +141,22 @@ struct Runtime {
         if(!s.address) throw std::runtime_error("DMA-BUF has no device address");
     }
 
-    void open_htp(const std::filesystem::path &root) {
+    // Fast Hardware can run before either NPU client. Publish the backend
+    // once, even when the replay and present threads first request it together.
+    std::once_flag htp_once;
+    bool htp_ready{};
+    void require_htp() {
+        std::call_once(htp_once,[&] {
+            try {
+                open_htp();
+                htp_ready=true;
+            } catch(const std::exception &error) { log(error.what()); }
+        });
+        if(!htp_ready) throw std::runtime_error("Vela HTP backend unavailable");
+    }
+
+    void open_htp() {
+        if(!vkGetMemoryFdPropertiesKHR) throw std::runtime_error("HTP requires Vulkan DMA-BUF import");
         Dl_info di{};
         if(!dladdr(reinterpret_cast<const void *>(&log),&di) || !di.dli_fname)
             throw std::runtime_error("QNN native library directory unavailable");
@@ -211,6 +228,7 @@ struct Runtime {
     Job &open_sr(bool ultra,unsigned kind) {
         auto &slot=models[ultra][kind];
         if(slot) return *slot;
+        require_htp();
         const auto &spec=shapes[kind];
         std::string name=ultra ? "nf4up_k1h" : "nf4_k1h";
         auto binary=fsr4core::read_bytes(capture_root/(name+spec.suffix));
@@ -485,7 +503,6 @@ int vela_init(VkInstance instance,VkPhysicalDevice pd,VkDevice dev,uint32_t fami
             state->dev=dev; state->pd=pd; state->family=family; state->capture_root=root;
             state->get_device_proc_addr=gdpa;
             setenv("VELA_PIPE_CACHE_DIR",(state->capture_root/"pipeline-cache").c_str(),0);
-            state->open_htp(root);
             runtime.store(state.release());
             return true;
         } catch(const std::exception &e) { log(e.what()); return false; }
