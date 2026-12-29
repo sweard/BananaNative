@@ -1,0 +1,76 @@
+dm/gfx/vk_android/vela/warp.patch
+  s_f9fa18d0c61f29::t_5c712839a6a5cd 3,9,21-28,33
+  s_f9fa18d0c61f29::t_c763fdea1ae66b 14
+dm/gfx/vk_android/vela/htp_context.hpp
+  s_f9fa18d0c61f29::t_f257da3fb29925 1-7,9-32,39-63,67-69
+  s_f9fa18d0c61f29::t_9e0bca230cbb53 8,33-38,64-66
+dm/gfx/vk_android/vela/provider-files.tsv
+  s_46a8289f32917c::t_e0a1d251eacc17 13,16
+android/README.md
+  s_f9fa18d0c61f29::t_22335a4503f7ba 142,180-181,205
+  s_f9fa18d0c61f29::t_314a5d7f101549 206
+dm/gfx/tests/t_vela_flow.cpp
+  s_f9fa18d0c61f29::t_e34b6d36c5ff00 12-34
+dm/gfx/vk_android/vela/framegen.inc
+  s_f9fa18d0c61f29::t_968b1f843a0497 31-34,37-38,41,75-76,79,107,112,130-131,314,317,319-321,324-335,337-338,340-341,388-389,431,438-442
+  s_f9fa18d0c61f29::t_eea8d93272614b 103,135,180-181,196,206,219,221,416,425
+  s_f9fa18d0c61f29::t_9e0bca230cbb53 315,417-418
+docs/env_switches.tsv
+  s_f9fa18d0c61f29::t_15f69eacf37117 605,608
+android/VELA_TODO.md
+  s_f9fa18d0c61f29::t_22335a4503f7ba 3-6
+dm/gfx/vk_android/vela/vela.h
+  s_f9fa18d0c61f29::t_15f69eacf37117 7
+android/app/build.gradle
+  s_46a8289f32917c::t_e0a1d251eacc17 61
+dm/gfx/tests/Makefile
+  s_f9fa18d0c61f29::t_e34b6d36c5ff00 35-37,71-72
+dm/gfx/tests/t_vela_context.cpp
+  s_f9fa18d0c61f29::t_f0001668a34cc1 1-58,70-71
+  s_f9fa18d0c61f29::t_9e0bca230cbb53 59-69
+dm/gfx/vk_android/vela/fg_passes.inc
+  s_f9fa18d0c61f29::t_15022fbc43992d 1,9,109-119,132,250,267-280
+dm/gfx/vk_android/vela/bridge.cpp
+  s_f9fa18d0c61f29::t_ebf51914d43382 24,79,180-190,192,194-210,216,218-234,246,279,283
+  s_f9fa18d0c61f29::t_3dc3581b1a575d 191,193,241,245
+  s_f9fa18d0c61f29::t_15f69eacf37117 80
+dm/gfx/vk_android/vela/fg_flow.hpp
+  s_f9fa18d0c61f29::t_d896272d564bcc 2,16-33
+  s_70cc633e2c879b::t_33a7f04e8c30c1 34
+README.md
+  s_f9fa18d0c61f29::t_22335a4503f7ba 3
+scripts/build_vela_android.py
+  s_46a8289f32917c::t_e0a1d251eacc17 38,54-57,74-77,86,98
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bd165d12982fd73a45b69b6db5083002b7b1fb19",
+  "prompts": {},
+  "sessions": {
+    "s_46a8289f32917c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a2bfd2-1da0-7420-93ae-e8048b51c9ff",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_70cc633e2c879b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ac38-effa-74d0-a184-531c31053a56",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_f9fa18d0c61f29": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bfd2-1da0-7420-93ae-e8048b51c9ff",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
