@@ -1,0 +1,102 @@
+dm/gfx/vk_android/vela/vela.h
+  s_f9fa18d0c61f29::t_388db38219ec70 53-54
+android/app/src/main/res/values-tr/strings.xml
+  s_46a8289f32917c::t_482953dab5cf31 1692
+android/app/src/main/res/values-zh-rCN/strings.xml
+  s_46a8289f32917c::t_482953dab5cf31 1542
+android/app/src/main/res/values-pt-rBR/strings.xml
+  s_46a8289f32917c::t_482953dab5cf31 1703
+android/app/build.gradle
+  s_f9fa18d0c61f29::t_daf921575089be 61-63,67
+android/app/src/main/java/dev/nxnative/android/VelaNpu.java
+  s_f9fa18d0c61f29::t_91af43a289cb73 34-36
+android/app/src/main/res/values-de/strings.xml
+  s_46a8289f32917c::t_482953dab5cf31 1692
+android/app/src/main/res/values-it/strings.xml
+  s_46a8289f32917c::t_482953dab5cf31 1703
+dm/gfx/vk_android/vka_dev.c
+  s_f9fa18d0c61f29::t_86d8c1475f20d6 204,221,373-399,402-410,501-505
+dm/tools/tests/test_android_fgchoice.py
+  s_f9fa18d0c61f29::t_91af43a289cb73 34-36
+android/app/src/main/res/values-ko/strings.xml
+  s_46a8289f32917c::t_482953dab5cf31 1681
+android/app/src/main/res/values-es/strings.xml
+  s_46a8289f32917c::t_482953dab5cf31 1703
+dm/gfx/vk_android/vela/fg_block_match.inc
+  s_f9fa18d0c61f29::t_9ebe00571ba251 1-106
+dm/gfx/vk_android/vka_framegen.c
+  s_f9fa18d0c61f29::t_55580d3ca9231d 473,479,482-487,489,498,503,550,556,581-582,585-594,599,610-611,633-634,1171,1178,1184
+android/app/src/main/res/values-pl/strings.xml
+  s_46a8289f32917c::t_482953dab5cf31 1714
+dm/gfx/vk_android/vela/bridge.cpp
+  s_f9fa18d0c61f29::t_86d8c1475f20d6 30,59,159
+  s_f9fa18d0c61f29::t_388db38219ec70 144-158,231
+dm/gfx/vk_android/vela/framegen.inc
+  s_f9fa18d0c61f29::t_388db38219ec70 96,117,221-222,224-228,241-242,356-358,369-370,376-377,390-392,415-417,428-429,437
+android/app/src/main/res/values-zh-rTW/strings.xml
+  s_46a8289f32917c::t_482953dab5cf31 1681
+android/app/src/main/java/dev/nxnative/android/FgChoice.java
+  s_f9fa18d0c61f29::t_91af43a289cb73 51-52,54-60,62
+README.md
+  s_f9fa18d0c61f29::t_3c05a3c4e5b4a1 3
+android/app/src/main/java/dev/nxnative/android/Overlay.java
+  s_f9fa18d0c61f29::t_91af43a289cb73 259-260
+android/app/src/main/res/values-fr/strings.xml
+  s_46a8289f32917c::t_482953dab5cf31 1703
+scripts/build_vela_android.py
+  s_f9fa18d0c61f29::t_95c3b2018723dc 32-33,58-60,63,81-83,86-89,97-98,111-112,115-116,118-122,124,127-128
+  s_f9fa18d0c61f29::t_daf921575089be 138,192
+android/app/src/main/res/values-ar/strings.xml
+  s_46a8289f32917c::t_482953dab5cf31 1736
+android/app/src/main/res/values/strings.xml
+  s_46a8289f32917c::t_482953dab5cf31 1636
+dm/gfx/tests/t_vela_activity.cpp
+  s_f9fa18d0c61f29::t_548249eb9b498c 65-75
+docs/env_switches.tsv
+  s_f9fa18d0c61f29::t_3c05a3c4e5b4a1 603
+  s_46a8289f32917c::t_c19d59a28fe929 606
+dm/gfx/vk_android/vka.h
+  s_f9fa18d0c61f29::t_86d8c1475f20d6 118
+android/app/src/jvmtest/java/dev/nxnative/android/FgChoiceJvmTest.java
+  s_f9fa18d0c61f29::t_91af43a289cb73 79-85
+dm/gfx/vk_android/vela/block_match.patch
+  s_f9fa18d0c61f29::t_cd735f968df0b7 1-23,25-35
+  s_f9fa18d0c61f29::t_700ecead80f0bb 24
+android/app/src/main/res/values-uk/strings.xml
+  s_46a8289f32917c::t_482953dab5cf31 1714
+android/README.md
+  s_f9fa18d0c61f29::t_3c05a3c4e5b4a1 153-154,161-163
+android/app/src/main/java/dev/nxnative/android/GameActivity.java
+  s_46a8289f32917c::t_482953dab5cf31 1455
+dm/gfx/vk_android/vela/fg_passes.inc
+  s_f9fa18d0c61f29::t_5fe0d92211fc13 8,59,66-75,109-110,119,138,148,279,285,289
+dm/gfx/vk_android/vela/fg_activity.hpp
+  s_f9fa18d0c61f29::t_5fe0d92211fc13 6-20
+android/app/src/main/java/dev/nxnative/android/Lsfg.java
+  s_f9fa18d0c61f29::t_91af43a289cb73 71-72,81-83,107,233-234,239,243-244,246,253,255,267,276-277
+  s_f9fa18d0c61f29::t_3c05a3c4e5b4a1 24-25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3dcf3dec58d13a32bbb9caf8e5cf1c42bb5b44b1",
+  "prompts": {},
+  "sessions": {
+    "s_46a8289f32917c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a2bfd2-1da0-7420-93ae-e8048b51c9ff",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_f9fa18d0c61f29": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bfd2-1da0-7420-93ae-e8048b51c9ff",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
