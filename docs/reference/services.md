@@ -168,6 +168,13 @@ Most service calls can be found before they crash, before the first boot or the 
 
 ## File system and save data
 
+### Mount roots and interrupted save swaps
+
+- **Symptom:** A game cannot write again after clearing its save, or recovery discards a pending commit after a storage error.
+- **Cause:** Recursive deletion removed the mount directory. Recovery treated failed reads as empty markers or empty staging trees.
+- **Fix:** Keep mounted roots in place and reject renames of those roots. Stop recovery on read errors so the next attempt can use the original journal and staged data.
+- **Found on:** Synthetic save mounts and injected I/O errors in the native and launcher tests.
+
 ### Directory handle allocation failure
 
 - **Symptom:** the host crashes in `h_fs_OpenDirectory` when its folder-backed directory handle allocation fails.
@@ -329,11 +336,18 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Fix:** `plat_android.c` reports `EOPNOTSUPP` from `getxattr` / `removexattr` as `ENODATA` (`PLAT_ENOATTR`): on a filesystem with no attributes, none is present, as `plat.h` promises. Setting one still fails; FUSE `/sdcard` is case-insensitive, so two guest names differing only in case (a `.dm-case-N` alias, which needs the attribute) still cannot be created there (open; no game has needed it).
 - **Found on:** [Donkey Kong Bananza](../../dm/games/040074A01BF12000/README.md) on Android, a new game in the play app (its save had only `config.sav`); the test seed already had the slot folder `0`.
 
+### Save transaction rejected before WriteFile
+
+- **Symptom:** A save file is created empty and stays empty after commit. Reloading can produce a read error and a loading screen that never finishes.
+- **Cause:** Without control metadata the host advertised a 16 MiB save journal. A game can compare the total dirty ranges against the journal minus metadata and reject the transaction before calling `WriteFile`. Free space on the host does not enter that check.
+- **Fix:** `hle_fs.c` reports a 64 MiB fallback journal for 256 MiB of data, leaving room for large transactions and keeping the journal smaller than the data area. The account maximum uses the same fallback. Declared sizes and the rules for save extensions still apply. The host does not allocate a journal of this size.
+- **Found on:** [Kirby Air Riders](../../dm/games/040077201BE50000/README.md#save-prompt-and-black-loading-screen).
+
 ### Save data size queries
 
 - **Symptom:** SIGSEGV at address 0 in `nn::fs::GetSaveDataSizeMax`, about 13 minutes into a new game.
 - **Cause:** Unreal's save system asks before its first save; the SDK's version reads the fsp-srv object the host never made.
-- **Fix:** it reports 256 MB of data and journal, as `GetSaveDataSize` does (`hle_fs.c`). `fs::GetCacheStorageSize` and `fs::GetFreeSpaceSize` give the same answers. Also hooked: `fs::GetSaveDataSize` / `ExtendSaveData` and the one-argument `fs::MountCacheStorage`.
+- **Fix:** the host implements the maximum and current size queries in `hle_fs.c` and reads the declared sizes when available. `fs::GetCacheStorageSize` and `fs::GetFreeSpaceSize` are separate queries. Also hooked: `fs::GetSaveDataSize` / `ExtendSaveData` and the one-argument `fs::MountCacheStorage`.
 - **Found on:** [Octopath Traveler 0](../../dm/games/01005270232F2000/README.md) (`GetSaveDataSizeMax`, `GetCacheStorageSize`, `GetFreeSpaceSize`, found by the import list); [Monster Hunter Rise](../../dm/games/0100B04011742000/README.md) (SDK 11: `GetSaveDataSize`, `ExtendSaveData`, `MountCacheStorage`).
 
 ### Release save mount names and resolve caller application ID
@@ -480,6 +494,13 @@ Most service calls can be found before they crash, before the first boot or the 
 
 ## Input
 
+### Phone gyroscope timestamps after sleep
+
+- **Symptom:** Motion controls stop responding after the phone wakes.
+- **Cause:** The sensor clock can lag behind the host by more than the 300 ms stale sample limit.
+- **Fix:** Estimate persistent clock lag from the newest samples in recent batches. Shift the batch together, allowing 20 ms for delivery. This works around platform clock drift.
+- **Found on:** AYN Thor in [Peanuts Native issue 3256](https://github.com/igawa6/peanuts-native/issues/3256).
+
 ### Player 1 settings wait for device enumeration
 
 - **Symptom:** Opening the picker can stall the launcher and its controller list can disagree with startup order.
@@ -561,7 +582,9 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Fix:** Apply the inverse rotation for each side so the game’s rotation restores the intended direction.
 - **Found on:** Upstream nxnative. [`145a51ae5`](https://github.com/seedds/nxnative/commit/145a51ae5)
 
-The same fallback maps the sideways face-button positions into upright Joy-Con positions and publishes the whole controller’s L/R buttons as that side’s SL/SR.
+The same fallback maps the sideways face-button positions into upright Joy-Con positions and publishes the whole controller’s L/R buttons as that side’s SL/SR. Motion is turned back the same way (`six_upright`: the six-axis states and the raw IMU samples), as the game turns that too; without it the motion is turned twice.
+
+The controller must therefore come already turned for the sideways grip, buttons, stick and motion alike (Joycon2Android: the Pro Controller switch on).
 
 ### A game that takes no full-key controller
 
@@ -610,9 +633,23 @@ The same fallback maps the sideways face-button positions into upright Joy-Con p
 
 - **Symptom:** motion controls follow the phone, or nothing, with a controller whose gyro Android does not expose (Joy-Cons and other pads through an app that relays them as a virtual gamepad); the log has `padmotion: … has no gyroscope through Android`.
 - **Cause:** on Android a controller's motion reached the host only through `InputDevice.getSensorManager()` (`PadMotion.java` → `nxhost_input_motion`); a pad without sensors there left the phone's gyro as player 1's and no motion for the others. Apps that relay such controllers serve their motion over DSU (cemuhook, UDP), which emulators read.
-- **Fix:** `DM_DSU=1` (Settings › Advanced › DSU motion server, or a game's own) starts a DSU client with the phone's sensors (`android/motion_dsu.c`, protocol in `motion_dsu.h`): it asks the server (`DM_DSU_SERVER`, default `127.0.0.1:26760`) for each slot of `DM_DSU_SLOTS` (default slot n → player n + 1; a slot named by its input device instead drives whichever player that device is, looked up for every slot before each batch of samples, so two devices that swap players both keep their motion, each starting fresh on its new player, as players change with the order controllers connect in: on an AYN Thor its built-in controls took player 1 and a Joy-Con pair player 2, so slot 0 by number fed the wrong player; one slot per player, a device name before a number, then the lower slot, so two controllers never share one orientation) every second and hands each sample to `dm_motion_set_hid`, in the Switch frame and on the host clock (the server's spacing, re-anchored on the soonest arrival). Motion a controller gives through Android still comes first, the phone's gyro is the fallback, and stopping the sensors (pause, background) clears the players' DSU motion. `t_motion_dsu` covers the packets, frame, clock, switches and routes; `t_android_dsu` the client against a loopback server.
-- **Found on:** [The Legend of Zelda: Skyward Sword HD](../../dm/games/01002DA013484000/README.md) (1.0.1) on an AYN Thor (Android 13), Joy-Con 2s through Joycon2Android's DSU server (2026-12-10): `six-axis sensor from DSU slot 0` within a second of the start and the mapped samples above. The game itself only takes motion from detached Joy-Cons, which the host does not present (every player is a full-key controller), so the check is the log, not its sword. In play: [Mario Kart 8 Deluxe](../../dm/games/0100152000022000/README.md) 4.0.0's tilt steering on the same Thor (2026-12-11, this client on Peanuts Native 0.2.0), with `DM_DSU_SLOTS` naming Joycon2Android's `Joy-Con Virtual Gamepad <n>` devices: slot 0 fed player 2 while the Thor's own controls held player 1, then player 1 when the game moved the Joy-Cons there. Both a Joy-Con pair and a lone right Joy-Con held sideways (rail up, toward the screen) steer the right way (the server turns a sideways Joy-Con's motion for a Pro Controller, as for Eden).
+- **Fix:** `DM_DSU=1` (Settings › Advanced › DSU motion server, or a game's own) starts a DSU client with the phone's sensors (`android/motion_dsu.c`, protocol in `motion_dsu.h`): it asks the server (`DM_DSU_SERVER`, default `127.0.0.1:26760`) for each slot of `DM_DSU_SLOTS` (default slot n → player n + 1; a slot named by its input device instead drives whichever player that device is, looked up for every slot before each batch of samples, so two devices that swap players both keep their motion, each starting fresh on its new player, as players change with the order controllers connect in: on an AYN Thor its built-in controls took player 1 and a Joy-Con pair player 2, so slot 0 by number fed the wrong player; one slot per player (and one per player's left Joy-Con), a device name before a number, then the lower slot, so two controllers never share one orientation) every second and hands each sample to `dm_motion_set_hid`, in the Switch frame and on the host clock (the server's spacing, re-anchored on the soonest arrival). Motion a controller gives through Android still comes first, the phone's gyro is the fallback, and stopping the sensors (pause, background) clears the players' DSU motion. `t_motion_dsu` covers the packets, frame, clock, switches and routes; `t_android_dsu` the client against a loopback server.
+- **Found on:** [The Legend of Zelda: Skyward Sword HD](../../dm/games/01002DA013484000/README.md) (1.0.1) on an AYN Thor (Android 13), Joy-Con 2s through Joycon2Android's DSU server (2026-12-10): `six-axis sensor from DSU slot 0` within a second of the start and the mapped samples above. The game itself only takes motion from detached Joy-Cons, so its sword needs `DM_PAD_STYLE` ([below](#android-a-controller-shown-as-a-joy-con-pair-or-one-joy-con)). In play: [Mario Kart 8 Deluxe](../../dm/games/0100152000022000/README.md) 4.0.0's tilt steering on the same Thor (2026-12-11, this client on Peanuts Native 0.2.0), with `DM_DSU_SLOTS` naming Joycon2Android's `Joy-Con Virtual Gamepad <n>` devices: slot 0 fed player 2 while the Thor's own controls held player 1, then player 1 when the game moved the Joy-Cons there. Both a Joy-Con pair and a lone right Joy-Con held sideways (rail up, toward the screen) steer the right way (the server turns a sideways Joy-Con's motion for a Pro Controller, as for Eden).
 - **Note:** the frame conversion is the one yuzu-lineage clients use, acc (x, -z, y) and rotation (pitch, roll, -yaw) from the DS4 frame cemuhook servers send (flat at rest (0, -1, 0)); measured on an AYN Thor with a Joy-Con 2: flat reads acc 0 0 -1, its far end up 0 -1 0, its left side down -1 0 0, and the gyro's sign agrees with each turn. `DM_MOTION_LOG=1` shows player 1's mapped sample once a second.
+
+### Android: a controller shown as a Joy-Con pair or one Joy-Con
+
+- **Symptom:** a game whose motion controls need detached Joy-Cons plays with buttons only, or asks for Joy-Cons, while the phone has a Joy-Con pair (through an app that relays it as one virtual gamepad).
+- **Cause:** every whole controller on No1..No8 was shown in one style the host chose (`pad_style`: full-key when the game takes it), with one six-axis sensor; a pair's two sensors both read the player's one motion.
+- **Fix:** `DM_PAD_STYLE` (`pad_style_rules.h`, applied by `input_android.c` whenever a controller takes a player) gives a player or a device its own style through `dm_pad_style`, shown while the game supports it, with the style event signalled and that player's rumble cleared on a change. In a one-player game player 1's npad, which the merged players' controllers feed, takes the first merged player's own style while player 1 has none (on an AYN Thor the built-in controls hold player 1 and a Joy-Con pair player 2), and a restyle stops the merged players' rumble too; not the controller last used, as rumble picks, since the style would flip each time the other one is touched. Player 1 in handheld mode stays on the Handheld npad, so its `DM_PAD_STYLE` shows only docked, and the log says so on a mode change. A pair's left sensor (JoyDual device 0) reads `dm_motion_set_hid_left` while it is fresh, the player's own motion otherwise; a DSU slot ending in `:left` feeds it, as each Joy-Con of a pair streams on a slot of its own (a lone Joy-Con streams on its player's slot). In a one-player game the controller that gives player 1 its Joy-Con style comes first for every sensor while its motion is fresh, the freshest controller otherwise (`motion_pick`): player 1's own controller would otherwise take a hand of a merged pair whenever its sample is newer. `GetNpadJoyAssignment` answers single for a controller shown as one Joy-Con, which also changes it for games where `pad_style` picks one Joy-Con with no `DM_PAD_STYLE`. Pokémon: Let's Go, Pikachu! 1.0.2 (shown as a right Joy-Con) never reads it: its `main` imports `SetNpadJoyAssignmentModeSingle` but not `GetNpadJoyAssignment`, and a run on an AYN Thor (2026-12-17) logged no call. The log gives the number of `DM_PAD_STYLE` rules and their styles, never the value, which is free text the launcher's log leaves out too (`AdvancedSettings.logValue`). `t_hid` covers the styles, merged players, the two sensors and the assignment, `t_pad_style_rules` the switch and its log text, `t_android_dsu` the `:left` slots.
+- **Found on:** [The Legend of Zelda: Skyward Sword HD](../../dm/games/01002DA013484000/README.md) (1.0.1, supported styles 0x7: full-key, handheld, pair) on an AYN Thor, Joy-Con 2s through Joycon2Android (2026-12-14): with `DM_PAD_STYLE=Joy-Con Virtual Gamepad 1=dual` and `DM_DSU_SLOTS=Joy-Con Virtual Gamepad 1,0,0,Joy-Con Virtual Gamepad 1:left` the game took its motion controls; the sword follows the right Joy-Con and the shield the left. [Mario Kart 8 Deluxe](../../dm/games/0100152000022000/README.md) (4.0.0, supported styles 0x1f) on the same Thor with two players: a full-key controller beside a pair (2026-12-17), and a single left beside a single right Joy-Con held sideways (2026-12-27), with buttons, stick and tilt steering right on each. Before `six_upright` the two single ones steered only from the wrong end, their motion turned twice.
+
+### Controller motion missing after reconnect on Android
+
+- **Symptom:** A controller can steer with the stick but loses tilt steering after it rejoins.
+- **Cause:** Android can report a gamepad before its gyroscope and accelerometer appear. PadMotion kept that first empty result for the connection.
+- **Fix:** Check pending controllers again after 100 and 500 ms and when Android reports a device change. Keep a controller pending until both listeners register, removing any partial registration. Cancel its checks on success or removal so a reused device ID cannot inherit them. Pause cancels all checks and resume starts pending controllers again.
+- **Found on:** [Mario Kart World](../../dm/games/0400C3F00006E000/README.md) (1.9.0, Android).
 
 ### Nintendo controllers' pitch and roll inverted (Android)
 
@@ -664,6 +701,20 @@ The same fallback maps the sideways face-button positions into upright Joy-Con p
 - **Resolved** on Android by [The controller applet as a join screen](#the-controller-applet-as-a-join-screen): there the applet itself assigns the players, as on a console.
 - **Found on:** [Orbitals](../../dm/games/040032B023CA4000/README.md) on an AYN Thor (the built-in Odin Controller and an Xbox Wireless Controller over Bluetooth); the controller listed again also on [Super Mario Bros. Wonder - Nintendo Switch 2 Edition](../../dm/games/040015100B514001/README.md) (device 18 on player 2, device 19 on player 3: Wonder reads players 1 to 4, and asked for three players).
 
+### Joy-Con 2 Driver face buttons reversed on Android
+
+- **Symptom:** A cancels and B confirms when both Joy-Cons act as one controller.
+- **Cause:** The Joy-Con 2 Driver exposes a virtual DualSense for motion but sends the Nintendo button labels. Position mapping swaps A with B and X with Y.
+- **Fix:** Use labels for the driver's named motion controllers with the matching vendor and product. Keep position mapping for physical DualSense controllers and respect explicit button mappings.
+- **Found on:** [Mario Kart World](../../dm/games/0400C3F00006E000/README.md) (1.9.0, Android).
+
+### Confirm and back reversed in the Android side menu
+
+- **Symptom:** A and B work in the game but trade places in the in-game menu.
+- **Cause:** The launcher chose one pair of keys at startup. It missed the controller's label layout and device mapping when resolving the game's A and B.
+- **Fix:** The drawer and its confirmation dialogs use the key event's device. GameActivity resolves the layout with OdinPad and the A/B swap setting, then applies the device map if present or the game's mapping otherwise.
+- **Found on:** [Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md) on an AYN Thor with the built-in controller reporting face buttons by label.
+
 ### A controller a remapper lists again under its own name
 
 - **Symptom:** a controller connected while the game runs is never played: the log has `input: device 15 (GameSir-G7 Pro) is player 2`, `input: device 15 (player 2) removed`, then `input: device 16 (GameSir-G7 Pro (Wayfinder)) is player 3` and `hid: player 3's controller is not used: the game supports no npad 2`; closing the game and starting it again with the controller connected gives it player 2.
@@ -671,6 +722,13 @@ The same fallback maps the sideways face-button positions into upright Joy-Con p
 - **Fix:** `pad_slot_take` gives a free player to a device whose name is its last holder's followed by ` (` (or the other way round: the controller back from the remapper), after an exact name. A longer name without ` (` is another controller.
 - **Check:** `t_hid` `t_slots_remapper` (built with the NDK and run on the Thor).
 - **Found on:** [Orbitals](../../dm/games/040032B023CA4000/README.md) on an AYN Thor (Odin Controller and a GameSir-G7 Pro through Wayfinder).
+
+### Controller stops working after the title screen in handheld mode
+
+- **Symptom:** An external controller starts the game with L + R, then only the built-in controls work in the menu.
+- **Cause:** The game asks to swap the external controller with No1. In handheld mode player 1 uses the Handheld ID, so No1 has no player and the host skips the swap.
+- **Fix:** For a swap with another controller that the game can see, resolve No1 to the handheld player and signal the active controller IDs. Leave disconnect requests and ordinary inputs alone.
+- **Found on:** [Mario Kart World](../../dm/games/0400C3F00006E000/README.md) (1.9.0, Android).
 
 ### The game swaps or disconnects controllers
 
@@ -692,6 +750,13 @@ The same fallback maps the sideways face-button positions into upright Joy-Con p
 - **Cause:** the mode change moves player 1's controller between the No1 and the Handheld npad (`dm_hid_opmode_changed`), the game sees its controller go and calls `nn::hid::ShowControllerSupport` for one player. Since [The controller applet as a join screen](#the-controller-applet-as-a-join-screen) every call opens the screen, also when one player is wanted and one controller is there.
 - **Fix:** `hle_hid.c` `ctrl_support` answers at once, without the front end, in two cases: one player wanted and no device besides player 1's holds a player (the answer is player 1); and the first applet within 5 s of an operation mode change when the connected players are at least the minimum (the players as they are, capped at the maximum). A second connected controller outside that window, or a game that asks for more players than are connected, opens the join screen as before. From Peanuts Native (igawa6/peanuts-native e368e74c2ed2); `t_hid` cannot tell it apart (it has no front end, and the applet answers at once there anyway), and it has not been run on a device here.
 - **Found on:** [The Legend of Zelda: Link's Awakening](../../dm/games/01006BB00C6F0000/README.md) on an AYN Thor (Peanuts Native).
+
+### The stall watchdog exits while Vulkan prepares the first frame
+
+- **Symptom:** With `DM_WATCH_STALL=25`, the test exits at tick 0, stage `present frame`, while the launcher counts completed pipelines and the dump shows active `vk-prewarm` threads.
+- **Cause:** Replay waits in `prep_wait` before the first pipeline. Even when workers finish records continuously, the game cannot present another frame until preparation ends.
+- **Fix:** During that wait, `prep_completed` updates the watchdog timestamp for each finished record or shader pair. It leaves the game tick and stage alone. A compiler that stops completing work can still time out. Skip ends this accounting even if background work continues. The watchdog is opt-in for tests.
+- **Found on:** [Kirby Air Riders](../../dm/games/040077201BE50000/README.md#found-on-this-game) on the AYN Thor with Turnip R3.
 
 ### A test's stall watchdog ends the run at the join screen
 
@@ -1765,6 +1830,34 @@ The same fallback maps the sideways face-button positions into upright Joy-Con p
 - **Fix:** implement eventfd counters (descriptors 512..575) directly in `dm/host/hle_net.c`: tracking counts, nonblocking modes and semaphore semantics with `pthread_cond_timedwait` for poll/select.
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md).
 
+### Loopback sockets served offline
+
+- **Symptom:** Star Fox (update v131072) crashes at start on a null pointer (`main+0xbe2ce6c`, address 0x8) after four `socket: Network is down` lines of its own.
+- **Cause:** the game carries libuv, which builds each loop's wake-up as two TCP sockets connected over 127.0.0.1 (`main+0xbe32700`: `socket` twice, `bind` to port 0, `listen`, `getsockname`, `connect`, `accept`). On a console that needs no network. Here every socket call failed, the helper returned `-errno`, `uv_loop_init` failed and left the loop without its internal fields, and the caller, which does not check, ran it (`ldr x8, [x19, #40]; ldr x9, [x8, #8]`). Until [libc errno was set on offline errors](#posix-operations-on-host-socket-descriptors) the same helper returned `-0`, success, and the loop ran with both descriptors -1: no crash, and no wake-up either.
+- **Fix:** `dm/host/hle_net.c` serves AF_INET stream sockets in the host (descriptors 576..639, in the eventfds' table so one poll waits on both): bind, listen, connect and accept on 127.0.0.1, bytes in order between the two ends, end of stream, `Poll` / `Select` readiness, O_NONBLOCK, and the C interface's `SendMsg` / `RecvMsg` over their vectors. The type must be exactly SOCK_STREAM, with or without SOCK_NONBLOCK / SOCK_CLOEXEC in FreeBSD's numbering (0x20000000, 0x10000000) or the C library's (0x800, 0x80000). Any other address (0.0.0.0 and 127.0.0.2 included), and every other kind of socket (a stream socket of a protocol other than 0 or TCP included), keeps the offline answer, ENETDOWN: as the socket error and in libc errno from the calls of `hle_net.c`; the plain-`sockaddr` overloads and `nnsocketAccept` / `Listen` / `RecvMsg` / `SendMsg` / `Shutdown` in `hle_offline.c` set the socket error only, as before this entry (`sk_plain_fail`), and now on every failing path, co-op and the in-host services included, so `GetLastErrno` does not read an earlier call's error. On a number of the loopback range every overload sets both.
+- **Descriptors:** 576..639 are these sockets' and nothing else's in this host (the C library's own are 0..63, the co-op module's 256.., eventfds 512..575, the in-host services' 768..831), so a call on a number of that range that is not open answers EBADF, not ENETDOWN (`Poll`: POLLNVAL, `Select`: EBADF); the C library's `close` / `read` / `write` / `fcntl` on one are answered here too. `nn::socket::GetLastErrno` still reads its constant ENETDOWN until a first loopback socket is made. A connection takes its slot at `Connect` but is no descriptor until `Accept` returns it: a game that guesses the number gets EBADF.
+- **Edges:** a blocked `Accept`, `Recv` or `Send` whose descriptor is closed returns EBADF, also when a new socket has taken its number meanwhile (as a blocked `EventFdRead` / `EventFdWrite` does); a `Send` that had sent a part returns that count. `SendMsg` and `RecvMsg` are one call on one socket: they hold the table's lock from their first look at the descriptor to their last vector, but in the waits, so no vector goes to a socket that took the number meanwhile. A `Poll` waits on the descriptors it was called with, not on their numbers: an eventfd or loopback socket closed meanwhile reports POLLNVAL (`Select`: EBADF, its sets untouched), reused or not. "Called with" is one look under the table's lock: `Poll`'s at its start, `Select`'s while it checks its sets, and the mixed polls wait on that same snapshot, which also says which entries were a co-op or in-host services' socket: one of those closed since reports POLLNVAL (`Select`: EBADF) too. A pass of a mixed poll looks at all the host's own descriptors under one hold of the lock, so what it reports is a state they had together. `Close` and `Fcntl` take that lock once, for a socket as for an eventfd. The C library's `close` / `read` / `write` / `fcntl` on an eventfd likewise ask whether it is open in the operation itself, not before it. After `Shutdown` of the reading side a read gives 0 and what the other end sends is dropped while its sends succeed, as FreeBSD's TCP does. Readiness is modelled on FreeBSD's `sopoll`: a socket not connected yet and an idle listener report nothing; a connected one is writable also when a write would fail at once, and has POLLHUP once it can neither receive more nor send (the other end closed, or both sides shut down). A hang-up is no exceptional condition: `Select` does not report it in its third set and goes on waiting. That is `Select`'s own doing and no bit of a caller's events: `Poll` reports POLLHUP for every event mask. An accepted socket takes the listener's O_NONBLOCK at the `Accept`.
+- **Timeouts:** a `Poll` with one of these descriptors or an eventfd lasts its timeout, whatever happens meanwhile to descriptors it does not list. Its deadline is read on the monotonic clock. Each wait towards it, 100 ms at most, is on the condition variable's clock: monotonic on Android (and the Linux host, built as Android); the wall clock on Apple, which has no `pthread_condattr_setclock`, so there a wall clock set back during a wait lengthens that one wait by as much. The polls that also hold a co-op or in-host services' socket keep the same monotonic deadline over 2 ms sleeps. `Select`'s timeout is rounded up to a millisecond and held to `INT32_MAX` ms; a negative field is EINVAL.
+- **Not BSD** (each a choice, none an oversight):
+  - An endless wait returns: `Poll` with a negative timeout (any, not only -1) and `Select` without one give 0 once 100 ms have passed with no change to any eventfd or loopback socket (a wake-up with no change does not start that time again, and neither does a call that succeeds without changing anything: a write of 0 to an eventfd, a shutdown of a side already shut, a send or a read of no bytes, a peek; the descriptors are looked at once more before the 0), or after 100 ms when the list holds a co-op or in-host services' socket. The rule is the eventfds' and the offline `Poll`'s: a thread inside a host call pauses for a garbage collector only when the call returns. Blocking `Accept`, `Recv`, `Send` and the eventfd calls do wait without end.
+  - Only 127.0.0.1 is here. `Bind` to 0.0.0.0, `Listen` on a socket never bound, and any other address of 127/8 get ENETDOWN, where BSD would serve them. An address longer than 16 bytes is taken (FreeBSD: EINVAL).
+  - `Connect` is done when it returns, on a nonblocking socket as well (no EINPROGRESS). `Listen`'s backlog is not kept: connections wait for `Accept` until the 64 slots are used, then `Connect` is ENOBUFS.
+  - `Bind` acts as if every socket had SO_REUSEADDR: a port is in use while a socket bound to it is open, not while a connection its listener accepted is. There is no TIME_WAIT.
+  - No resets: a `Send` to a closed end is EPIPE at once (FreeBSD: after the reset comes back) and raises no signal; a close with bytes unread, or of a listener with connections nobody accepted, is an end of stream at the other end, never ECONNRESET; and POLLHUP comes as soon as the other end closes (FreeBSD: POLLIN alone until its reset). `Poll` never reports POLLERR, POLLPRI or the band events.
+  - Flags: MSG_PEEK and MSG_DONTWAIT; MSG_WAITALL and any other are ignored (a `Recv` returns what is there). `SendMsg` / `RecvMsg` carry no address and no control data, and a `RecvMsg` takes 65,536 bytes at most.
+  - Options: `SetSockOpt` accepts everything and keeps nothing; `GetSockOpt` knows SO_TYPE and SO_ACCEPTCONN and reads 0 for every other (SO_ERROR: nothing pending).
+  - `Fcntl` keeps O_NONBLOCK alone (F_GETFL returns that flag only, no access mode). `GetSockName`, `GetPeerName` and `Accept` write no more than the caller's length but give back 16 (FreeBSD: the truncated length).
+  - Each direction buffers 65,536 bytes, whatever SO_SNDBUF / SO_RCVBUF say.
+  - Arguments: a missing buffer with a length is EFAULT before anything is taken (`Recv`, `Send`, a vector of `RecvMsg` / `SendMsg`, `EventFdRead`'s count); a missing address or length in `GetSockName`, `GetPeerName`, `GetSockOpt` and `Accept` is taken as "not wanted" and the call succeeds. `Poll` of more than 65,536 entries is EINVAL. `Select` with a negative `nfds` has nothing to wait on and gives 0 at its timeout (FreeBSD: EINVAL), and looks at 1,024 descriptors at most. `EventFd` ignores flag bits it does not know.
+  - A blocked `Recv`, `Send` or `Accept` looks at O_NONBLOCK again every 100 ms: another thread setting it ends the call with EAGAIN (BSD: it stays blocked). `Select` takes microseconds of a million or more (BSD: EINVAL). A `Send` longer than `INT64_MAX` is EINVAL.
+  - A timed `Poll` / `Select` stays in the host for its whole timeout (before, an eventfd's returned 0 after 100 quiet ms whatever it asked): a thread there cannot be paused by a collector, the reason an endless wait still returns.
+  - Not hooked for any kind of socket, so they still reach the SDK's own code, which has no service session: `nn::socket::Ioctl` (FIONBIO, FIONREAD), `Dup`, the C++ `SendMsg` / `RecvMsg`. The C library's `poll` events are taken as the socket library's numbers (POLLIN 1 and POLLOUT 4 are the same in both; its POLLWRNORM 0x100 is not known here).
+  - An eventfd's number that is not open keeps its earlier answers: no event in `Poll`, ENETDOWN from `Close`, `Fcntl` and `Select`.
+- **What changes for other games:** a TCP socket meant for another machine is now made, and gets that answer one call later, at `Connect` or `Bind`, not at `Socket`. Until then that socket answers as an unconnected one, not with ENETDOWN: ENOTCONN from `Send` / `Recv` / `Read` / `Write` / `GetPeerName` / `Shutdown`, EINVAL from `Accept`, and success from `GetSockName`, `GetSockOpt`, `SetSockOpt`, `Fcntl`, `Close` and `Select`. There are 64 slots, a connection waiting for its `Accept` holding one; with all in use `Socket` is EMFILE. Once a game has made one, `GetLastErrno` reads the error the host keeps, as with co-op, not a constant ENETDOWN. With the in-host online services or a co-op node on, `Socket` is theirs and no loopback socket is made.
+- **The C library's descriptors:** SDK 21's nnmusl returns a socket as `0x03030000 | descriptor` and takes the mark off in each call of its own, `poll` included. The host replaces `poll`, so it takes the mark off itself.
+- **O_NONBLOCK:** that C library passes `fcntl`'s flags to `nn::socket::Fcntl` unchanged (0x800), while the eventfd callers use FreeBSD's 4: a loopback socket takes either and reads it back as set.
+- **Found on:** [Star Fox](../../dm/games/0400E88025B1A000/README.md).
+
 ### An asynchronous play report opens prepo:u
 
 - **Symptom:** crash or abort at the first gameplay transition when sending an asynchronous play report (`nn::prepo::PlayReport::Send`).
@@ -1884,3 +1977,10 @@ The same fallback maps the sideways face-button positions into upright Joy-Con p
 - **Cause:** Both guest Vulkan capability queries used fixed Switch 1 dimensions.
 - **Fix:** Share the VI tier for docked Switch 2 Vulkan and OE, expose 1080p handheld Vulkan and keep the maximum at least as large as the current extent.
 - **Found on:** Super Mario Galaxy 2 Switch 2 Edition upstream. Checked with the VI mode matrix.
+
+### POSIX operations on host socket descriptors
+
+- **Symptom:** A game opens a socket through the SDK but libc cannot set its flags or close it. Offline calls leave libc errno unchanged.
+- **Cause:** SDK file operations look up descriptors in a table that has no entries for the host’s virtual sockets and event counters.
+- **Fix:** Route POSIX read, write, close and fcntl on live host descriptors to their owners. Forward ordinary files to the SDK. Translate the nonblocking flag and report offline errors in both numbering systems.
+- **Found on:** Chained Beasts in [nxnative](https://github.com/seedds/nxnative/commit/eda38e79607407ec371f4167045c78c9d7c794c6).

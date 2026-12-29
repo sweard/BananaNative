@@ -34,6 +34,10 @@ def dlc_index(tid, app):
     return (tid & TITLE_NUMBER) - (app & TITLE_NUMBER & ~0xFF) - 0x1000
 
 
+def of_game(tid, app):   # whether title tid is of app's application: the game, its other programs, or an ID in its add-ons' range (dlc_index's numbers, 1..2000)
+    return 0 <= (tid & TITLE_NUMBER) - (app & TITLE_NUMBER & ~0xFF) < 0x2000
+
+
 class Error(Exception): pass
 
 
@@ -165,7 +169,11 @@ def nup_scan(path):
     if True:   # NSP Box writes each DLC, and each version of the game, as an NSP of its own, and a .nup can be split the same way: the NSPs and .nup files beside the game's that are of it (found by their content, whatever they are called)
         for f in map(Path, nup.beside(Path(n.path).parent)):   # with the files DM_NUP_FD names there (a games folder read through the provider)
             if str(f) == n.path: continue
-            try: m = nup.open_nup(f)
+            try:
+                # a folder of many games: the others are told by their title IDs alone (opening 36 other games' .nx whole took 12 s on the phone, in the split and again
+                # in the pack step, and pushed the game's own archive out of open_nup's cache)
+                if (ids := nup.titles(f)) is not None and not any(of_game(t, app) for t in ids): continue
+                m = nup.open_nup(f)
             except (nup.Error, OSError): continue
             for p in m.packages:
                 if p.kind == nup.ADDON and 0 < (index := dlc_index(p.title_id, app)) <= 2000 and p.romfs != nup.NONE:

@@ -2,6 +2,14 @@
 
 A Switch 2 game: update v458752 over the base game, SDK 20.5.19 built for the Switch 2 (`sdk` names its spec `Ounce`), NVN2. Nintendo EPD's engine (sead / agl / gsys, Phive), modules `main` + `sdk`. **Plays on the Mac** (M4 Pro): three play sessions of about 5 minutes each and scripted runs of up to 15,900 frames, through the opening, the mining tunnel and the areas after it, with the guide movies in their panel, at 60 fps; in busy scenes the game drops itself to 30 fps for a few seconds ([Open](#open)). The first start with no pipeline archive builds the pipelines for about 4 minutes, once. Nothing past the first level's opening areas is tested; iOS is untested.
 
+**Android prewarm (v458752, 2026-12-24, open).** Turnip captures supplied 41 additional [draw recipes](vk_prewarm.tsv). The frame-path log recorded a link of at least 16 ms for each pair. Each pair matched only one state in its capture. Startup and gameplay impact remain unmeasured.
+
+**Android prewarm (v458752, 2026-12-27, current).** On an AYN Thor with Turnip R4 the driver cache started empty. Frame 9112 spent 5,786 ms of 5,937 ms creating 57 pipelines. Build-matched histories from the release and test apps added 792 distinct [recipes](vk_prewarm.tsv) with at least 16 ms each of creation and blocking time, bringing the total to 833. The effect on a repeat of that route remains open.
+
+Two cold Turnip R4 launches with separate empty caches and copies of the same test save reached the 6,844-draw level marker. In the 450 frames starting there, the intermediate 724-recipe build had 10 frames over 100 ms (worst 2,485 ms, 8,835 ms creating pipelines across those frames). With 833 recipes there were three (worst 433 ms, 310 ms creating pipelines). Preparation took 37.7 and 44.5 s respectively, overlapping boot for 7.8 and 12.3 s. The first run also received live A presses.
+
+On the 833-recipe build the first launch blocked for 32.2 s. Two relaunches loaded 195 learned keys each and 46.5 then 62.8 MB of driver data. Preparation took 16.3 then 11.4 s, of which the game waited 4.6 then 0.2 s. On the first relaunch the same 450-frame window had two frames over 100 ms (worst 239 ms), both with zero reported pipeline time.
+
 ## What it needs
 
 | Setting | Where | Why |
@@ -149,6 +157,11 @@ Current (2026-11-13, branch `dkb-wide`): the 3D camera and the 2D layer follow t
 9. Shader updates (2026-11-04, android-int `06dfc6c7`, library `6607c8d19abc`): from the release library `66d1dd2cd5ff` the phone's automatic delta update kept all 22,852 shaders and translated none (split 4 min 51 s, shaders step 2 min 33 s; Play stayed on); with the profile's `stamp` row the launcher instead takes the release library over in 1.4 s, byte for byte the Mac's (`60022b17…`), no job ([android/SHADERS.md, Restamp](../../../android/SHADERS.md#restamp)). The level at 32.7 s, about 30 fps, the 14 known `[RED]` lines. A start from the official `.nup` ([android/NUP.md](../../../android/NUP.md)) reached the level at 30 s, 27-29 fps.
 
 ## Found on this game
+
+- [Early prewarm built incomplete pipeline layouts](../../../docs/reference/rendering.md#early-prewarm-built-incomplete-pipeline-layouts-android) (resolved, 2026-12-27). On Turnip R4 with 54.3 MB of old cache data the corrected layouts needed 691 graphics builds. After saving, the same queue had 1,070 graphics and 181 compute requests ready without compilation. Preparation fell from 31.6 to 1.2 s, the hold from 23.6 to 0.0 s. The repeat included 0.83 s on speculative library parts.
+
+- **Resolved:** [The phone's Python compresses, inflates and hashes at a fraction of the CPU's speed](../../../docs/reference/packing.md#the-phones-python-compresses-inflates-and-hashes-at-a-fraction-of-the-cpus-speed), found on a full library build on the phone.
+- [Short sleeps and multi-site yield rings](../../../docs/reference/threads.md#exact-20-µs-barrier-sleeps-and-multi-site-yield-rings)
 
 - [Masked depth prepasses on older Qualcomm drivers](../../../docs/reference/rendering.md#masked-depth-prepasses-on-older-qualcomm-drivers-android)
 - [Partial descriptor pushes across graphics pipeline changes](../../../docs/reference/rendering.md#partial-descriptor-pushes-across-graphics-pipeline-changes-on-older-qualcomm-drivers-android).

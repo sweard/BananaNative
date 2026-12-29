@@ -141,7 +141,7 @@ jobs:
           mkdir -p coverage
           for f in dm/tools/tests/test_*.py; do
             echo "::group::$f"
-            python -m coverage run -m unittest "$f" 2>&1 | tee -a coverage/python.log || echo "::warning::$f failed (the tool-test job reports it)"
+            python -m coverage run -m unittest discover -s "$(dirname "$f")" -p "$(basename "$f")" 2>&1 | tee -a coverage/python.log || echo "::warning::$f failed (the tool-test job reports it)"
             echo "::endgroup::"
           done
           python -m coverage combine -q
@@ -188,11 +188,27 @@ jobs:
         env:
           HOMEBREW_NO_AUTO_UPDATE: 1
         run: brew install spirv-tools
-      - name: Build the mesh-test translator from source
+      - name: Build the mesh-test translator and stage pending translator changes
         run: |
-          project=dm/gfx/tools/dmsh_xlate/dmsh_xlate.csproj
+          tools=dm/gfx/tools
+          project="$tools/dmsh_xlate/dmsh_xlate.csproj"
+          managed="$RUNNER_TEMP/mesh-test-translator"
+          source_sha=$(python "$tools/dmsh_chain.py" --xlate-source-sha)
           dotnet restore "$project" --source https://api.nuget.org/v3/index.json
-          dotnet publish "$project" -c Release --no-restore -o "$RUNNER_TEMP/mesh-test-translator"
+          dotnet publish "$project" -c Release --no-restore -p:XlateSourceSha="$source_sha" -o "$managed"
+          # Source PRs cannot ship the rebuilt DLLs, lock or headers. When the
+          # translator changed, stage them in this disposable job as for release.
+          # Otherwise test the checked-in chain, including its freshness checks.
+          pinned=$(awk '$1 == "xlate_source" {print $2}' "$tools/dmsh_chain.lock")
+          test "$pinned" = "$("$tools/dmsh_xlate_bin/dmsh_xlate" --source-sha)"
+          if [ "$pinned" != "$source_sha" ]; then
+            echo "Testing pending translator sources $source_sha (published $pinned)"
+            cp "$managed/"*.dll "$managed/"*.json "$managed/dmsh_xlate.pdb" "$tools/dmsh_xlate_bin/"
+            python "$tools/tool_lock.py" --update-lock
+            python "$tools/tool_lock.py" --check-tools
+            python "$tools/dmsh_chain.py" --header
+            python "$tools/vk_android_build.py" --header
+          fi
       - name: Run the test files
         env:
           DM_GAME: ${{ env.GAME }}   # test_tbdr_budget runs a tool that needs a profile
@@ -200,13 +216,14 @@ jobs:
         run: |
           mkdir -p logs
           failed=0
+          # Discovery records module-level SkipTest (Linux tools on macOS) as a skip.
           for f in dm/tools/tests/test_*.py dm/ios/tests/test_*.py dm/gfx/tests/test_*.py; do
             echo "::group::$f"
             xlate="$DMSH_TEST_XLATE"
             if [ "$f" = dm/gfx/tests/test_dmsh_ampere_mesh.py ]; then
               xlate="$RUNNER_TEMP/mesh-test-translator/dmsh_xlate"
             fi
-            DMSH_TEST_XLATE="$xlate" python -m unittest -v "$f" 2>&1 | tee "logs/$(basename "$f").log" || { echo "::error::$f failed"; failed=1; }
+            DMSH_TEST_XLATE="$xlate" python -m unittest discover -s "$(dirname "$f")" -p "$(basename "$f")" -v 2>&1 | tee "logs/$(basename "$f").log" || { echo "::error::$f failed"; failed=1; }
             echo "::endgroup::"
           done
           exit $failed

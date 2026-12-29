@@ -29,6 +29,9 @@
 #include "vka_lowram.h"
 #include "vka_spvpatch.h"
 #include "game_profile.h"
+#ifndef DM_GAME_LOW_RAM_TEX_SOFT
+#define DM_GAME_LOW_RAM_TEX_SOFT 0
+#endif
 #ifndef DM_GAME_LOW_RAM_ADDR_NOPLACE
 #define DM_GAME_LOW_RAM_ADDR_NOPLACE 0   // (an older header)
 #endif
@@ -1092,20 +1095,34 @@ void vka_tex_gw_copy(uint64_t src, uint64_t dst, uint64_t n) { gw_add(GW_COPY, d
 void vka_tex_gw_fill(uint64_t dst, uint64_t n, uint32_t value) { gw_add(GW_FILL, dst, n, 0, value, NULL); }
 void vka_tex_gw_update(uint64_t dst, uint64_t n, const void *data) { gw_add(GW_UPDATE, dst, n, 0, 0, data); }
 void vka_tex_gw_opaque(uint64_t dst, uint64_t n) { gw_add(GW_OPAQUE, dst, n, 0, 0, NULL); }
-// Stores through raw global memory (an address the shader loaded: dmsh_abi.h DMSH_GMEM_LOG_*) land where only the GPU knows: each draw or dispatch with such stores gets a write
+// Stores through raw global memory (an address the shader loaded: dmsh_abi.h DMSH_GMEM_LOG_*) land where only the GPU knows: each submission with such stores gets a write
 // log of its own, read once its submission is done; its pools (or, in an older ABI's page-hash log, its pages) become writes of unknown bytes, done (the images over them are
-// uploaded again). The log's format is the playing library's (vka_gml.h, vka_shader_lib_differs): each buffer holds either, each log is bound at its format's size
+// uploaded again). The log's format follows the writing shader's library (vka_gml.h): each buffer holds either, each log is bound at its format's size
 enum { GML_N = 256 };
-static struct { vka_span s; uint64_t fence; int used; unsigned differs; } g_gml[GML_N]; static int g_gml_init; static uint64_t g_gml_pages, g_gml_full, g_gml_none;
-int vka_tex_gml_take(VkDescriptorBufferInfo *bi) {   // 0 = no log free (the caller binds an unread one)
-    unsigned differs = vka_shader_lib_differs(); uint32_t n = vka_gml_bytes(differs);
+static struct { vka_span s; uint64_t fence; int used; unsigned differs; } g_gml[GML_N]; static int g_gml_count; static uint64_t g_gml_pages, g_gml_full, g_gml_none;
+int vka_tex_gml_take(VkDescriptorBufferInfo *bi, unsigned differs) {   // 0 = no log free (the caller binds an unread one)
+    uint32_t n = vka_gml_bytes(differs);
     pthread_mutex_lock(&g_tmu);
-    if (!g_gml_init) { g_gml_init = 1; for (int i = 0; i < GML_N; i++) if (!vka_static(VKA_GML_MAX_BYTES, V.sb_align, &g_gml[i].s)) break; }
-    for (int i = 0; i < GML_N; i++) if (!g_gml[i].used && g_gml[i].s.ptr) {
-        g_gml[i].used = 1; g_gml[i].fence = 0; g_gml[i].differs = differs; memset(g_gml[i].s.ptr, 0, n);
-        *bi = (VkDescriptorBufferInfo){g_gml[i].s.buf, g_gml[i].s.off, n}; pthread_mutex_unlock(&g_tmu); return 1; }
+    // GlobalToStorage atomically ORs a bit per pool, and gml_poll only needs the union at the fence. Reuse the open
+    // submission's bitmap. The old page hash can fill up, so each of those draws still gets a separate log.
+    int slot = -1;
+    for (int i = 0; i < g_gml_count; i++) {
+        if (!g_gml[i].used) { if (slot < 0) slot = i; continue; }
+        if (vka_gml_share(g_gml[i].fence, g_gml[i].differs, differs)) {
+            *bi = (VkDescriptorBufferInfo){g_gml[i].s.buf, g_gml[i].s.off, n};
+            pthread_mutex_unlock(&g_tmu); return 1;
+        }
+    }
+    if (slot < 0 && g_gml_count < GML_N && vka_static(VKA_GML_MAX_BYTES, V.sb_align, &g_gml[g_gml_count].s))
+        slot = g_gml_count++;
+    if (slot >= 0) {
+        g_gml[slot].used = 1; g_gml[slot].fence = 0; g_gml[slot].differs = differs;
+        memset(g_gml[slot].s.ptr, 0, n);
+        *bi = (VkDescriptorBufferInfo){g_gml[slot].s.buf, g_gml[slot].s.off, n};
+        pthread_mutex_unlock(&g_tmu); return 1;
+    }
     g_gml_none++; pthread_mutex_unlock(&g_tmu);
-    VRED_ONCE("more than %d raw global memory write logs in flight: stores of later draws are not followed into textures", GML_N);
+    VRED_ONCE("no raw global memory write log available (%d allocated): stores of later draws are not followed into textures", g_gml_count);
     return 0;
 }
 static int img_by_mem(const void *a, const void *b) { uintptr_t x = (uintptr_t)(*(vka_img *const *)a)->mem, y = (uintptr_t)(*(vka_img *const *)b)->mem; return x < y ? -1 : x > y; }
@@ -1125,7 +1142,7 @@ static void gml_page(void *arg, uint64_t a) {   // the page-hash set of an older
 static void gml_poll(void) {   // caller holds g_tmu
     uint64_t done = vka_done();
     static gml_ctx c; c.nchunks = -1;   // (the chunks are read once a poll, at the first entry: gmem_map's numbering of this moment)
-    for (int i = 0; i < GML_N; i++) {
+    for (int i = 0; i < g_gml_count; i++) {
         if (!g_gml[i].used || !g_gml[i].fence || g_gml[i].fence > done) continue;
         c.fence = g_gml[i].fence;
         int full = vka_gml_walk((const uint32_t *)g_gml[i].s.ptr, g_gml[i].differs, gml_entry, gml_page, &c); g_gml_full += full;
@@ -1228,7 +1245,7 @@ static void watch_scan(VkCommandBuffer cb) {   // caller holds g_tmu and nvn_poo
 void vka_tex_gw_commit(uint64_t fence) {   // the writes recorded since the last commit belong to this submission
     pthread_mutex_lock(&g_tmu);
     for (int i = g_ngw - 1; i >= 0 && !g_gw[i].fence; i--) g_gw[i].fence = fence;
-    for (int i = 0; i < GML_N; i++) if (g_gml[i].used && !g_gml[i].fence) g_gml[i].fence = fence;
+    for (int i = 0; i < g_gml_count; i++) if (g_gml[i].used && !g_gml[i].fence) g_gml[i].fence = fence;
     pthread_mutex_unlock(&g_tmu);
 }
 // The storage [mem, mem + n) as the GPU sees it after the writes recorded so far: NULL = memory as it is (no pending write over it), else a malloc'd copy with the pending writes
@@ -1884,7 +1901,8 @@ static uint32_t d_levels_of(const tex_t *t) { return t->d.levels ? (uint32_t)t->
 // dropping those pages (madvise) frees nothing; releasing them would take splitting the pool's allocation (open). DM_VK_TEX_SOFT=0 / 1 overrides the profile (live: images made from then on)
 static int soft_on(void) {
     // RAM saver (DM_VK_RAM_SAVER) turns it on for a game whose profile does not forbid it (ram_saver_soft off); DM_VK_TEX_SOFT=0 / 1 still wins
-    int on = VKA_ENV("DM_VK_TEX_SOFT", DM_GAME_TEX_SOFT || (DM_GAME_RAM_SAVER_SOFT && VKA_ENV("DM_VK_RAM_SAVER", 0))) != 0;
+    int profile = DM_GAME_TEX_SOFT || (DM_GAME_LOW_RAM_TEX_SOFT && vka_low_ram());
+    int on = VKA_ENV("DM_VK_TEX_SOFT", profile || (DM_GAME_RAM_SAVER_SOFT && VKA_ENV("DM_VK_RAM_SAVER", 0))) != 0;
     static _Atomic int logged; if (on && !atomic_exchange(&logged, 1)) VLOG("soft textures: large block-compressed textures from the game's files kept without their finest level (profile tex_soft; DM_VK_TEX_SOFT=0 turns it off)");
     return on;
 }
@@ -2139,7 +2157,7 @@ int vka_low_ram(void) {
     static _Atomic int on = -1;
     int r = atomic_load(&on);
     if (r >= 0) return r;
-    int has = DM_GAME_LOW_RAM_PLACE_PART_MB || DM_GAME_LOW_RAM_IMG_CACHE_MAX_MB || DM_GAME_LOW_RAM_APP_POOL_MB || DM_GAME_LOW_RAM_ADDR_NOPLACE, force = VKA_ENV("DM_VK_LOW_RAM", -1);
+    int has = DM_GAME_LOW_RAM_PLACE_PART_MB || DM_GAME_LOW_RAM_IMG_CACHE_MAX_MB || DM_GAME_LOW_RAM_APP_POOL_MB || DM_GAME_LOW_RAM_ADDR_NOPLACE || DM_GAME_LOW_RAM_TEX_SOFT, force = VKA_ENV("DM_VK_LOW_RAM", -1);
     uint64_t total = 0;
     if (has) {
         int fd = open("/proc/meminfo", O_RDONLY | O_CLOEXEC);
@@ -2890,10 +2908,16 @@ int mtl_tex_release(tex_t *t) {
 // copied back into the storage. On the Switch every texture is memory the CPU can map, block-linear ones too: Xenoblade Chronicles X: Definitive Edition's engine measures
 // the scene's brightness into 1x1 block-linear render targets (written by compute stores, flags IMAGE | COMPRESSIBLE) and reads them on the CPU to set the exposure, which
 // read zeros (a dark scene: the highest exposure, the picture blown out to white). The render-written mips below (tiled_wb_kind) take neither stores nor those flags, and
-// are off by default; a block-linear texture whose one level fits one GOB (64 bytes by 8 rows) is copied back after any GPU write as a linear one is, which costs as little
+// are on only for a profile with tiled_wb; a block-linear texture whose one level fits one GOB (64 bytes by 8 rows) is copied back after any GPU write as a linear one is, which costs as little
 // (img_wb_gob). DM_VK_TILED_WB=0 (live) leaves those out too: read when a write queues the copy-back, whose kind (im->wb_gob) the copy then keeps, so a switch
 // while one is queued never sends a block-linear texture through the linear copy
 static vka_img **g_wb; static int g_nwb, g_wbcap;
+// DM_VK_TILED_WB (live): 1 the render-written mips (tiled_wb_kind) and the one-GOB textures (img_wb_gob), 2 only the one-GOB ones, 0 neither. Unset: 1 with the profile's
+// tiled_wb, else 2
+#ifndef DM_GAME_TILED_WB
+#define DM_GAME_TILED_WB 0   // (game.tsv tiled_wb)
+#endif
+static int tiled_wb_mode(void) { return VKA_ENV("DM_VK_TILED_WB", DM_GAME_TILED_WB ? 1 : 2); }
 // A block-linear colour texture whose only level fits one GOB: its layout (nvn_deswizzle_geom: row bytes, block rows, the level's start, the tile height and depth), else 0.
 // 2D, one layer, single-sample, plain texels whose size divides 16 bytes (each 16-byte piece of a GOB is contiguous in memory, in either GOB order: nvn_bl_offset).
 // Not in a pool the CPU cannot access (CPU_NO_ACCESS): the CPU never reads it, so nothing is copied back (Ocarina of Time's 1x1 RGBA32F targets)
@@ -2911,7 +2935,7 @@ static int img_wb_kind(const vka_img *im) {
     uint32_t rb, rows; uint64_t base; unsigned th, td;
     if (!im->mem || im->samples != 1 || im->f.kind >= 3 || im->f.bw != 1) return 0;
     if (img_wb_linear(im)) return 1;
-    return VKA_ENV("DM_VK_TILED_WB", 2) != 0 && img_wb_gob(im, &rb, &rows, &base, &th, &td) ? 2 : 0;
+    return tiled_wb_mode() != 0 && img_wb_gob(im, &rb, &rows, &base, &th, &td) ? 2 : 0;
 }
 // Render-written mips of storage-backed 2D block-linear textures, copied back into their storage (tiled_wb_record). Packing on the GPU keeps
 // the pool bytes in queue order and makes them visible to guest CPU fence waiters.
@@ -3175,20 +3199,25 @@ void vka_img_written_lv_at(vka_img *im, uint32_t lv, int color_level, const char
     { uint64_t f = vka_frame(); if (im->wr_frame != f) { im->wr_prev = im->wr_frame; im->wr_frame = f; } }   // (vka_draw.c pass_redrawn)
     touch_fence_locked(im);
     bc_sync_queue_locked(im);
+    const void *place = NULL; uint64_t place_len = 0;
     int wbk = img_wb_kind(im);
     if (wbk) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 32)   // which GPU writes a copied-back texture takes (the copy-back covers the whole image)
         VLOG("%s texture serial %llu %ux%u format %#x pool flags %#x: GPU write at frame %llu (%s:%d)%s", wbk == 1 ? "linear" : "block-linear",
              (unsigned long long)im->serial, im->w, im->h, im->d.format, im->pool ? pool_flags(im->pool) : 0, (unsigned long long)vka_frame(), file, line, im->wb_pending ? ", a copy-back already queued" : ""); }
     if (wbk) {   // a whole-image copy-back of the kind found now (im->wb_gob), or below the render-written mips of a block-linear texture
         if (!im->wb_pending) { wb_queue_locked(im); if (im->wb_pending) im->wb_gob = wbk == 2; }
+        if (wbk == 2) { place = im->mem; place_len = im->L.size > 512 ? im->L.size : 512; }
     }
     else if (color_level >= 0 && color_level < 32 && V.push_desc
-             && ((VKA_ENV("DM_VK_TILED_WB", 2) == 1 && tiled_wb_kind(im))   // off by default until the compute pass's GPU cost per submission is measured (DM_VK_TILED_WB=1 on)
+             && ((tiled_wb_mode() == 1 && tiled_wb_kind(im))   // only for a profile with tiled_wb (Tears of the Kingdom's terrain tiles), or with DM_VK_TILED_WB=1
                  || twb_tgt_kind(im, color_level))) {                  // the profile's target (tiled_wb_target, DM_VK_TILED_WB_TARGET), whatever DM_VK_TILED_WB is
         wb_queue_locked(im);
         if (im->wb_pending) im->tiled_wb_levels |= UINT32_C(1) << color_level;
     }
     pthread_mutex_unlock(&g_tmu);
+    // The copy-back writes the storage on the GPU, so it must be placed memory. A linear texture asks when it is made (hle_nvn.c nvnTextureInitialize); a small block-linear one
+    // here, at its first GPU write: most are never written, and an ask can place 16 MiB or a whole pool. Without g_tmu: placing takes vka_mem.c's locks
+    if (place) mtl_pool_need(place, place_len, "a block-linear texture's copy-back");
 }
 void vka_tex_writeback(VkCommandBuffer cb) {
     pthread_mutex_lock(&g_tmu);
@@ -3214,9 +3243,11 @@ void vka_tex_writeback(VkCommandBuffer cb) {
             if (!gob || !img_wb_gob(im, &trb, &trows, &tbase, &th, &td)) {
                 VRED_ONCE("block-linear texture serial %llu %ux%u format %#x queued for a copy-back of no known kind: not copied, the CPU reads what its storage held", (unsigned long long)im->serial, im->w, im->h, im->d.format);
                 unref_locked(im); continue; }
-            if ((im->pgen && nvn_pool_live(im->pool, NULL, NULL) != im->pgen) || !vka_addr((uint64_t)(uintptr_t)im->mem, tbase + 512, &b, &o, NULL) || o % 16) {
-                VRED_ONCE("block-linear texture serial %llu (format %#x, pool flags %#x) cannot be copied back into its storage: the CPU reads what it held", (unsigned long long)im->serial, im->d.format,
-                          im->pool ? pool_flags(im->pool) : 0); unref_locked(im); continue; }
+            const char *no = im->pgen && nvn_pool_live(im->pool, NULL, NULL) != im->pgen ? "its pool is gone" :
+                             !vka_addr((uint64_t)(uintptr_t)im->mem, tbase + 512, &b, &o, NULL) ? "not in placed memory" : o % 16 ? "not aligned to 16 bytes" : NULL;
+            if (no) {
+                VRED_ONCE("block-linear texture serial %llu (format %#x, pool flags %#x) cannot be copied back into its storage (%s): the CPU reads what it held", (unsigned long long)im->serial, im->d.format,
+                          im->pool ? pool_flags(im->pool) : 0, no); unref_locked(im); continue; }
             VkBufferImageCopy c[32]; uint32_t n = 0;
             for (uint32_t y = 0; y < trows && y < h; y++)
                 for (uint32_t x = 0; x < trb && x < im->w * bpb; x += 16) {
@@ -3513,8 +3544,7 @@ static void pfb_consume_locked(void) {
     }
 }
 
-static void bindless_init(void) {
-    static int done; if (done) return; done = 1;
+void vka_bindless_init(void) {
     if (!V.uab) { VRED("no update-after-bind descriptor indexing: the texture and sampler pools have no tables"); return; }
     VkPhysicalDeviceVulkan12Properties p12 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES};
     VkPhysicalDeviceProperties2 p2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &p12}; vk.vkGetPhysicalDeviceProperties2(V.pd, &p2);
@@ -4197,6 +4227,23 @@ void vka_tex_id_check(int id) {
     }
     pthread_mutex_unlock(&g_tmu); nvn_pool_use(0);
 }
+// Copy metadata under the registry lock. Following descriptors must not
+// instantiate images, change layouts or retain a pointer after unlocking.
+uint64_t vka_tex_trace_id(int id, int all, uint32_t shape[3]) {
+    if (id <= 0) return 0;
+    pthread_mutex_lock(&g_tmu);
+    const treg_ent *e = treg_lookup(id);
+    uint64_t serial = e->t.serial;
+    if (serial) {
+        shape[0] = e->t.d.width;
+        shape[1] = e->t.d.height;
+        shape[2] = e->t.d.depth;
+        // Depth also counts array layers. The shader dimension identifies volumes.
+        if (!all && (shape[0] != 1 || shape[1] != 1)) serial = 0;
+    }
+    pthread_mutex_unlock(&g_tmu);
+    return serial;
+}
 // What texture ID id is, for a report: its texture, the registration's view and the image (or why there is none)
 void vka_tex_id_desc(int id, char *b, size_t n) {
     pthread_mutex_lock(&g_tmu);
@@ -4319,7 +4366,6 @@ VkSampler vka_samp_pool_zero(void) {
 
 void vka_tex_prepare(VkCommandBuffer cb, uint64_t fence) {
     g_tex_fence = fence;
-    bindless_init();
     nvn_pool_use(1);   // the re-uploads below read guest storage: no pool is finalized (and unmapped) under them. Taken before g_tmu, as write_tex does
     pthread_mutex_lock(&g_tmu);
     pfb_consume_locked();   // the texture IDs read through the pool in submissions done: their images stamped used, null slots written again with their images ("Texture pool reads")

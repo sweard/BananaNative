@@ -65,6 +65,7 @@ void nxhost_motion_sens(float factor);
 #pragma weak nxhost_audio_volume
 void nxhost_audio_volume(float gain);
 #pragma weak nxhost_fps
+#pragma weak nxhost_has_picture
 #pragma weak nxhost_display_rate
 #pragma weak nxhost_display_revote
 #pragma weak nxhost_overlay_set
@@ -530,6 +531,11 @@ JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_amiiboRemove(JNIEnv *env
 }
 JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_audioVolume(JNIEnv *env, jclass cls, jfloat gain) { (void)env; (void)cls; if (nxhost_audio_volume) nxhost_audio_volume(gain); }
 
+JNIEXPORT jboolean JNICALL Java_dev_nxnative_android_Native_hasPicture(JNIEnv *env, jclass cls, jboolean logHint) {
+    (void)env; (void)cls;
+    return nxhost_has_picture ? (jboolean)nxhost_has_picture() : logHint;
+}
+
 // The overlay's frame rate (nxhost_fps): fills out (base fps, output fps, frame time ms, frame generation state, images per game frame, GPU ms a frame or -1); false = stale or not in this host
 JNIEXPORT jboolean JNICALL Java_dev_nxnative_android_Native_fps(JNIEnv *env, jclass cls, jfloatArray out) {
     (void)cls; if (!nxhost_fps || !out) return JNI_FALSE;
@@ -578,7 +584,7 @@ JNIEXPORT jstring JNICALL Java_dev_nxnative_android_Native_frameGenStatus(JNIEnv
     return (*env)->NewStringUTF(env, out);
 }
 
-// The frame rate cap (nxhost_fps_cap_set / _status): "<cap> <rates> <game fps> <limit held>" (input_android.h), "-1 0 0" when this host has no cap
+// The frame rate cap (nxhost_fps_cap_set / _status): "<cap> <rates> <game fps> <limit held> <hold 60>" (input_android.h), "-1 0 0" when this host has no cap
 JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_fpsCapSet(JNIEnv *env, jclass cls, jint fps) { (void)env; (void)cls; if (nxhost_fps_cap_set) nxhost_fps_cap_set(fps); }
 JNIEXPORT jstring JNICALL Java_dev_nxnative_android_Native_fpsCapStatus(JNIEnv *env, jclass cls) {
     (void)cls; char buf[64] = "-1 0 0";

@@ -144,6 +144,7 @@ static void host_preload(int argc, char **argv) {
         char why[256]; snprintf(why, sizeof why, "%s renders with Vulkan (it imports the Vulkan entry points), which the host on Android does not have yet (guest Vulkan): it cannot run here", DM_GAME_NAME);
         dm_program_refuse(strdup(why));
     }
+    { void dm_mewg_ram_start(void) __attribute__((weak)); if (&dm_mewg_ram_start) dm_mewg_ram_start(); }   // Mewgenics with RAM saver on (android/mewg_ram.c)
 #endif
     dm_cheats_init();   // the Atmosphère cheat files for this build (hle_cheats.c): picked by first 16 hex digits of main's build ID, which the loader knows now
     dm_sdk_major();   // logs the SDK version, which SDK-dependent behaviour follows (loader.c)

@@ -134,6 +134,7 @@ static VkFormat own_fmt(const vka_img *im, int format, uint8_t *kind) {
     return w;
 }
 // The game's frame limit (hle_fpslock.c) and whether its speed follows its measured rate (sead_rate); weak: a host without them
+int dm_movie_hz(void) __attribute__((weak));
 int nxhost_fps_limit_get(void) __attribute__((weak)), nxhost_fps_decoupled(void) __attribute__((weak));
 
 // ---------- LSFG (GPL-3.0-or-later code in lsfg/: only with NX_LSFG) ----------
@@ -763,7 +764,7 @@ static int lsfg_frame(uint64_t serial, const int *crop, double period, uint64_t 
         else if (fit_n == F.fit_held) { F.fit_pending = fit_n; F.fit_since = 0; }
         else if (fit_n != F.fit_pending || !F.fit_since) { F.fit_pending = fit_n; F.fit_since = tnow; }
         else if (tnow - F.fit_since >= (fit_n < F.fit_held ? hold_s / 3 : hold_s)) { F.fit_held = fit_n; F.fit_since = 0; }
-        fit_n = F.fit_held;
+        fit_n = vka_fg_movie_fit(F.fit_held, rns, dm_movie_hz ? dm_movie_hz() : 0);
         if (ng > fit_n) { ng = fit_n; capped = 1; pace_issued(ng); }   // the pacer counts what was generated (its unloaded rate is measured on frames without)
     }
 
@@ -1017,7 +1018,7 @@ static int mv_frame(uint64_t serial, const int *crop, double period, uint64_t fe
         else if (fit_n == N.fit_held) { N.fit_pending = fit_n; N.fit_since = 0; }
         else if (fit_n != N.fit_pending || !N.fit_since) { N.fit_pending = fit_n; N.fit_since = tnow; }
         else if (tnow - N.fit_since >= (fit_n < N.fit_held ? hold_s / 3 : hold_s)) { N.fit_held = fit_n; N.fit_since = 0; }
-        fit_n = N.fit_held;
+        fit_n = vka_fg_movie_fit(N.fit_held, rns, dm_movie_hz ? dm_movie_hz() : 0);
         if (ng > fit_n) { ng = fit_n; capped = 1; }
     }
 

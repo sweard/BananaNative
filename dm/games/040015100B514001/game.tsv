@@ -5,6 +5,9 @@
 title_id	040015100B514001
 program_id	040015100B514001
 
+# The update divides 60 by the controller's rate to get its floating-point step (README).
+fps_decouple	sead
+
 # ---- App ----
 name	Super Mario Bros. Wonder - Nintendo Switch 2 Edition
 ipa	040015100b514001.ipa

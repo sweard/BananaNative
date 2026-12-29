@@ -64,6 +64,22 @@ def bnsh(v, p):
     return bytes(d)
 
 
+class OptionalShaderVersions(unittest.TestCase):
+    def test_registered_versions_account_for_every_optional_key(self):
+        for path in sorted((REPO / 'dm/games').glob('*/shader_optional.tsv')):
+            with self.subTest(game=path.parent.name):
+                game = ss._game.Game(path.parent)
+                versions = game.words('shader_versions', '')
+                if len(versions) < 2: continue
+                with mock.patch.object(ss, 'GAME', game):
+                    keys = ss.optional_keys()
+                    self.assertLessEqual(keys, ss.map_keys(game.table('shader_map.tsv')))
+                    # Each exclusive key must be required by exactly its owning build.
+                    required = [keys - ss.optional_keys(version) for version in versions]
+                    self.assertEqual(len(set.union(*required)), len(keys))
+                    self.assertEqual(sum(map(len, required)), len(keys), 'each optional key needs one registered (v<number>) only suffix')
+
+
 class HyruleWarriorsSources(unittest.TestCase):
     def test_definitive_edition_includes_terrain_without_new_keys(self):
         with mock.patch.object(ss, 'GAME', ss._game.load('0100AE00096EA000')):
@@ -245,6 +261,19 @@ class Targeted(unittest.TestCase):
         stamp(BUILD.hex())
         self.write('Zdup/cross.bnsh', bnsh(vs(2), ps(1)))
         self.assertIn('not taken', self.split('different', True)[1])
+
+    def test_registered_scan_preserves_bundled_build(self):
+        full, _ = self.split('original', False)
+        self.profile_from(full)
+        with (self.prof / 'game.tsv').open('a') as f:
+            f.write('shader_versions\tv0\nbuild\tv1\t1.0.1\tmain=' + 'ab' * 16 + '\nshader_scan\tv1\t6\n')
+        old, _ = self.split('old', True)
+        self.same(full, old)
+        self.main.write_bytes(b'NSO0' + bytes(60) + bytes.fromhex('ab' * 16) + bytes(176))
+        self.write('Shader/new.bnsh', bnsh(vs(3), ps(3)))
+        new, _ = self.split('new', True)
+        self.assertEqual((new / 'pkg/scan-version.txt').read_text(), 'v1\n')
+        self.assertNotEqual((new / 'shader_map.tsv').read_bytes(), (old / 'shader_map.tsv').read_bytes())
 
     def test_another_build_takes_the_full_scan(self):
         full, _ = self.split('full', False); self.profile_from(full)

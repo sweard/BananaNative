@@ -28,15 +28,53 @@ def header(rows):
     return r.returncode, (r.stderr + r.stdout).strip()
 
 
+class PhxTiming(unittest.TestCase):
+    def test_registered_controller(self):
+        main = 'a' * 32
+        build = f'build\tv1\t1.0.0\tmain={main}\n'
+        row = f'fps_decouple\tphx\t{main}\t0x100\t0xa1234567\n'
+        self.assertEqual(header(build + row), (0, ''))
+        for rows in (row, build + row + row, build + row.replace('0x100', '0x104'),
+                     build + row.replace('0xa1234567', '0x100000000')):
+            rc, out = header(rows)
+            self.assertNotEqual(rc, 0)
+            self.assertIn('fps_decouple', out)
+
+
 class DepthCopy(unittest.TestCase):
     def test_shader_pair(self):
         pair = 'vk_depth_copy\t0123456789abcdef\tfedcba9876543210\n'
         self.assertEqual(header(pair), (0, ''))
-        for rows in (pair + pair, pair.replace('0123456789abcdef', '123'),
+        self.assertEqual(header(pair.replace('\n', '\tdown\n')), (0, ''))
+        for rows in (pair + pair, pair.replace('\n', '\tup\n'), pair.replace('\n', '\tdown\tdown\n'), pair.replace('0123456789abcdef', '123'),
                      pair.replace('fedcba9876543210', 'invalid'), 'vk_depth_copy\t0123456789abcdef\n'):
             rc, out = header(rows)
             self.assertNotEqual(rc, 0)
             self.assertIn('vk_depth_copy', out)
+
+
+class ConcurrentHeaders(unittest.TestCase):
+    def test_host_and_graphics_publish_the_same_header(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        from unittest.mock import patch
+        from dm.games.game import write_if_changed
+
+        ready = Barrier(2)
+        replace = Path.replace
+        def publish(path, target):
+            ready.wait(timeout=10)   # both writers have finished their temporary file
+            return replace(path, target)
+
+        with tempfile.TemporaryDirectory() as d:
+            header = Path(d, 'game_profile.h')
+            with patch.object(Path, 'replace', publish), ThreadPoolExecutor(2) as pool:
+                list(pool.map(lambda _: write_if_changed(header, 'profile'), range(2)))
+            self.assertEqual(list(Path(d).iterdir()), [header])
+            self.assertEqual(header.read_bytes(), b'profile')
+            before = header.stat().st_mtime_ns
+            write_if_changed(header, 'profile')
+            self.assertEqual(header.stat().st_mtime_ns, before)
 
 
 class HeaderEncoding(unittest.TestCase):
@@ -424,6 +462,13 @@ class LowRam(unittest.TestCase):
             self.assertNotEqual(rc, 0, rows)
             self.assertIn(msg, out, rows)
 
+    def test_low_ram_tex_soft(self):
+        for value, flag in [('on', 1), ('off', 0)]:
+            self.assertIn(f'#define DM_GAME_LOW_RAM_TEX_SOFT {flag}', self.macros(f'low_ram_tex_soft\t{value}\n'))
+        rc, out = header('low_ram_tex_soft\tyes\n')
+        self.assertNotEqual(rc, 0)
+        self.assertIn('low_ram_tex_soft must be on or off', out)
+
     def test_addr_noplace(self):   # on / off only (vka_mem.c mtl_addr_noplace); it counts as a low-RAM key for the device line (vka_tex.c vka_low_ram)
         self.assertEqual(self.macros('low_ram_addr_noplace\ton\n')[0], '#define DM_GAME_LOW_RAM_ADDR_NOPLACE 1')
         self.assertEqual(self.macros('low_ram_addr_noplace\toff\n')[0], '#define DM_GAME_LOW_RAM_ADDR_NOPLACE 0')
@@ -731,6 +776,33 @@ class XfbGs(unittest.TestCase):   # xfb_gs (vka_tf.c): on or off (the default); 
         self.assertEqual(on, ['040074F013262001'])
 
 
+class TiledWb(unittest.TestCase):   # tiled_wb (vka_tex.c tiled_wb_mode, DM_VK_TILED_WB's default 1): on or off (the default); no line when unset
+    def test_rows(self):
+        for rows, want in (('', None), ('tiled_wb\ton\n', '1'), ('tiled_wb\toff\n', '0')):
+            with tempfile.TemporaryDirectory() as d:
+                Path(d, ID).mkdir()
+                (Path(d, ID) / 'game.tsv').write_text(TSV + rows)
+                r = subprocess.run([sys.executable, str(GAME), 'header', ID, str(Path(d, ID) / 'game.h')], env={**os.environ, 'DM_GAMES_DIR': d}, capture_output=True, text=True)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                h = (Path(d, ID) / 'game.h').read_text()
+                if want is None: self.assertNotIn('#define DM_GAME_TILED_WB ', h)   # no key, no line (vka_tex.c: off): other games' headers unchanged
+                else: self.assertIn('#define DM_GAME_TILED_WB ' + want + '\n', h, rows)
+
+    def test_rejected(self):
+        for rows in ('tiled_wb\tyes\n', 'tiled_wb\tOn\n', 'tiled_wb\t1\n'):
+            rc, out = header(rows)
+            self.assertNotEqual(rc, 0, rows)
+            self.assertIn('tiled_wb must be', out, rows)
+
+    def test_reader(self):   # one reader of the switch, with the profile's default
+        src = (REPO / 'dm/gfx/vk_android/vka_tex.c').read_text(encoding='utf-8')
+        self.assertEqual(re.findall(r'VKA_ENV\("DM_VK_TILED_WB", ([^)]*)\)', src), ['DM_GAME_TILED_WB ? 1 : 2'])
+
+    def test_totk(self):   # both editions of Tears of the Kingdom: the terrain tiles' normal maps, moved by the CPU after the GPU drew them
+        on = sorted(p.parent.name for p in (REPO / 'dm/games').glob('*/game.tsv') if re.search(r'^tiled_wb\ton$', p.read_text(encoding='utf-8'), re.M))
+        self.assertEqual(on, ['0100F2C0115B6000', '0400F2C0115B6001'])
+
+
 class TurnipEnv(unittest.TestCase):   # turnip_env (vka_driver.c turnip_env): Mesa variables as NAME=value words, the header's string
     def macro(self, rows):
         with tempfile.TemporaryDirectory() as d:
@@ -753,6 +825,17 @@ class TurnipEnv(unittest.TestCase):   # turnip_env (vka_driver.c turnip_env): Me
 
 
 class NdsrInput(unittest.TestCase):
+    def test_kirby_air_riders_dynamic_resolution(self):
+        # A scale change selects a different network behind the same RGB10 preprocessing pass.
+        folder = GAME.parent / '040077201BE50000'
+        shaders = (folder / 'shader_map.tsv').read_text(encoding='utf-8').splitlines()
+        networks = {line.split('\t')[3] for line in shaders
+                    if '\tcompute\t' in line and '\t/Bin/Nvn2-upper_left.ndsr#' in line}
+        self.assertTrue(networks)
+        profile = (folder / 'game.tsv').read_text(encoding='utf-8').splitlines()
+        self.assertCountEqual([line for line in profile if line.startswith('ndsr_input\t')],
+                              [f'ndsr_input\t{key}\trgb10_sqrt' for key in networks])
+
     def test_network_formats(self):
         row = 'ndsr_input\t0123456789abcdef\t'
         valid = row + 'rgb10_sqrt\n'

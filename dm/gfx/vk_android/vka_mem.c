@@ -1109,7 +1109,7 @@ static void rss_start(void);
 // Reserve before changing any mappings. Other callers can add pools while this thread places its own.
 static int pool_inflight;   // under g_pmu
 void mtl_pool_add(const void *mem, uint64_t size) {
-    vka_init(); swap_hooks(); maps_start(); rss_start();
+    vka_init(); swap_hooks(); maps_start(); rss_start(); vka_pso_ahead();
     pthread_mutex_lock(&g_pmu);
     if (g_npool + pool_inflight == g_poolcap) {
         pool_ent *t = vka_array_grow(g_pool, &g_poolcap, 64, sizeof *t);

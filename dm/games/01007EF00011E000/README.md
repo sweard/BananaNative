@@ -201,6 +201,11 @@ The v1114112 NX and NUP scans returned identical tables for 19,592 shaders. The 
 
 ## Found on this game
 
+- **Current, reported upstream.** [Direct quad strip assembly](../../../docs/reference/rendering.md#direct-quad-strip-assembly). Android reproduction is pending.
+
+- [The pipeline preparation waited for the game's first pipeline](../../../docs/reference/rendering.md#the-pipeline-preparation-waited-for-the-games-first-pipeline-android). Resolved.
+- The first Android [draw recipes](../../../docs/reference/rendering.md#graphics-library-preparation-from-metal-captures) include 20 measured draws from v1114112 on Turnip R4 through the Great Plateau. At frame 1800, ready requests went from 315/387 to 335/387 and graphics lookups of 16 ms or more from 23 to 11. Startup preparation took 5.0 seconds versus 4.5 in the earlier run.
+- Current on Turnip R4. Four more measured draws brought the total to 24. With the shared prediction budget, startup preparation took 3.0 seconds. By frame 1800, 339/388 requests were ready and 11 lookups took at least 16 ms. Cumulative lookup time for requests of 1 ms or more rose from 557 to 618 ms.
 - [Vulkan texture scans overcount pixels](../../../docs/reference/rendering.md#vulkan-texture-scans-overcount-pixels). In the shrine on Qualcomm, 225 of 2,232 attachment scans exceeded the image size with aligned offsets alone. Separate descriptor sets brought this to zero in 1,395 scans.
 
 - [Duplicate colour attachments](../../../docs/reference/rendering.md#duplicate-colour-views-lose-the-written-tile) in Maka Rah and Kaya Wan. Open for Android verification on both driver families. Upstream still saw a dark scene on the system driver.

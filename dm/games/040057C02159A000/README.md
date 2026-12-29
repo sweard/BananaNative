@@ -52,6 +52,8 @@ The v262144 full scan on the AYN Thor matched the profile and found [59 shader s
 
 ## Found on this game
 
+- [Background shader checks](../../../docs/reference/shaders.md#slow-background-checks-of-older-shader-libraries) (baseline). The check took 166 seconds and rejected the older library after 259 of 300 entries differed. Timing with early rejection remains open.
+
 - [Targeted scan fell back on legacy mesh pairs](../../../docs/reference/packing.md#legacy-mesh-pairs-trigger-a-full-shader-scan-android).
 
 - [`vi::InitializeWithVrrLfcEnabled`](../../../docs/reference/services.md#viinitializewithvrrlfcenabled): the first crash at boot.

@@ -339,10 +339,25 @@ int main(void) {
       setenv("DM_FPS_TARGET","30",1);g_present_cap=-1;
       EXPECT("display mode under a 30 cap: the game reads back 2",2,window_interval(&w));
       setenv("DM_FPS_TARGET","0",1);g_present_cap=-1;nvn_present_config(60,0);
+      g_steps_fast_stub=1;
+      EXPECT("a second simulation update costs no extra refresh",16666666,present_period(&w));
+      EXPECT("catch-up preserves window readback",2,window_interval(&w));
+      g_steps_fast_stub=0;
       EXPECT("no cap preserves game pacing",2,present_itv(&w));
       EXPECT("game mode: the game reads back the interval it set",2,window_interval(&w));
       _Alignas(8) uint8_t state[64]={0};float cap=60;memcpy(state,&cap,4);dm_fps_state=state;
       EXPECT("stub state takes precedence over env",60,fps_present_cap());
+      extern int test_step_limit, test_movie_hz;
+      test_step_limit=40;
+      EXPECT("elapsed update: exact 40 fps period",25000000,present_period(&w));
+      EXPECT("elapsed update: game fps",40,nvn_game_fps());
+      test_step_limit=45;
+      EXPECT("elapsed update: exact 45 fps period",22222222,present_period(&w));
+      test_movie_hz=60;
+      EXPECT("60 fps movie overrides the limit",16666666,present_period(&w));
+      test_movie_hz=30;
+      EXPECT("30 fps movie overrides the limit",33333333,present_period(&w));
+      test_movie_hz=test_step_limit=0;
       *(uint32_t *)(state+4)=1;
       EXPECT("the state page's movie flag is the host's copy, not read for the cap",60,fps_present_cap());
       dm_fps_state=NULL;unsetenv("DM_FPS_TARGET");g_present_cap=-1;nvn_present_config(0,0);
@@ -977,6 +992,28 @@ int main(void) {
         memset(d1, 0x11, sizeof d1); memset(d2, 0x22, sizeof d2);
         #define CALLEE() do { P(nvnCommandBufferAddCommandMemory)(&ca, &mp, 0, 1024); P(nvnCommandBufferAddControlMemory)(&ca, ctl_a, sizeof ctl_a); \
             P(nvnCommandBufferBeginRecording)(&ca); P(nvnCommandBufferUpdateUniformBuffer)(&ca, (uintptr_t)dst, DSTN, 0, sizeof d1, d1); hc = P(nvnCommandBufferEndRecording)(&ca); } while (0)
+        {   // The index uses canonical offsets, including expansion, pending bulk copies and list ends.
+            _Alignas(8) uint8_t bytes[64] = {0};
+            put_hdr(bytes, OPC_BARRIER, 8);
+            put_hdr(bytes + 8, OP_BEGIN, 8);
+            put_hdr(bytes + 16, OP_FENCE_SYNC, 16);
+            put_hdr(bytes + 32, OP_WAIT_SYNC, 16);
+            uint64_t list[] = {ctl_e(CTL_CHUNK, bytes, 32), ctl_e(CTL_CHUNK, bytes + 32, 16) | CTL_LAST};
+            nvn_cmdindex ix = {0}; linear_rec_block block = {.sync = &ix};
+            rec_linear(&block, (uintptr_t)list); rec_linear(&block, (uintptr_t)list);
+            unsigned k = 0;
+            for (size_t pos = 0; pos < block.n;) {
+                op_hdr h; memcpy(&h, block.buf + pos, sizeof h);
+                if (h.op == OP_FENCE_SYNC || h.op == OP_WAIT_SYNC) {
+                    EXPECT("sync index matches linear walk", pos, ix.at[k]); k++;
+                }
+                if (!h.size) break;
+                pos += h.size;
+            }
+            EXPECT("sync records from both lists", 4, k);
+            EXPECT("no unrelated records", k, ix.n);
+            free(block.buf);
+        }
         NVNcommandHandle hc; CALLEE(); size_t rec_sz = P(nvnCommandBufferGetCommandMemoryUsed)(&ca);
         P(nvnCommandBufferAddCommandMemory)(&cc, &mp, 1024, 1024); P(nvnCommandBufferAddControlMemory)(&cc, ctl_b, sizeof ctl_b);
         P(nvnCommandBufferBeginRecording)(&cc); P(nvnCommandBufferCallCommands)(&cc, 1, &hc);

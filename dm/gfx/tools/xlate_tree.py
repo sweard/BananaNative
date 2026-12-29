@@ -36,7 +36,7 @@ def files(repo=REPO):
 
 def sha():
     h = hashlib.sha256()
-    for f in files(): h.update(f.encode() + b'\0' + open(os.path.join(REPO, f), 'rb').read() + b'\0')
+    for f in files(): h.update(f.encode() + b'\0' + open_bytes(os.path.join(REPO, f)) + b'\0')
     return h.hexdigest()[:16]
 
 

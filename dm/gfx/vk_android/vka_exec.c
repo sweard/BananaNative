@@ -164,6 +164,7 @@ void mtl_set_frame(uint64_t f) {
     }
 }
 uint64_t vka_frame(void) { return __atomic_load_n(&g_frame, __ATOMIC_RELAXED); }
+uint64_t vka_exec_frame(void) { return g_job_frame_set ? g_job_frame : vka_frame(); }
 void vka_exec_counts(uint64_t *ops, uint64_t *subs, uint64_t *rec_ns) { *ops = g_stat_ops; *subs = g_n_sub; *rec_ns = g_rec_ns; }
 void mtl_stats(uint64_t *passes, uint64_t *draws) { if (passes) *passes = g_stat_ops; if (draws) *draws = g_stat_draws; }
 void mtl_prepare(void) { vka_init(); }
@@ -1188,7 +1189,7 @@ static uint64_t sub_commit(uint64_t reserved, int has_sig, uint64_t signal) {
     if (vka_nan_on() || vka_texstats_on()) vka_nan_commit(fence);
     vka_rt_retire(fence);
     vka_scratch_retire(fence);
-    vka_memu_retire(fence);   // (mesh draws through compute: the submission's arena)
+    vka_memu_retire(fence);   // (mesh draws through compute: the submission's feedback)
     if (r) {
         static _Atomic int nred; if (atomic_fetch_add(&nred, 1) < 8) VRED("submission %llu: %d (its effects run without the GPU)", (unsigned long long)fence, r);
         vka_qtrace(QT_SUBMIT_ERR, S.serial, fence, 0, (uint32_t)r, 0, 0, 0, NULL);
@@ -1476,6 +1477,143 @@ static void clear_tex(const p_clear_tex *c) {
 }
 
 // ---------- Copies ----------
+static const uint32_t d24s8_words[] =
+#include "pack_d24s8_words.h"
+;
+static VkPipeline g_d24s8_pipe;
+static VkPipelineLayout g_d24s8_layout;
+static VkDescriptorSetLayout g_d24s8_set;
+
+static int d24s8_pipeline(void) {
+    static int tried;
+    if (tried) return g_d24s8_pipe != VK_NULL_HANDLE;
+    tried = 1;
+    VkDescriptorSetLayoutBinding bindings[3];
+    for (uint32_t i = 0; i < 3; i++)
+        bindings[i] = (VkDescriptorSetLayoutBinding){i, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL};
+    VkDescriptorSetLayoutCreateInfo dl = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+        .bindingCount = 3, .pBindings = bindings};
+    VkDescriptorSetLayout descriptors = VK_NULL_HANDLE;
+    VkShaderModule module = VK_NULL_HANDLE;
+    VkPushConstantRange pc = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 3 * sizeof(uint32_t)};
+    VkPipelineLayoutCreateInfo pl = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+        .setLayoutCount = 1, .pSetLayouts = &descriptors, .pushConstantRangeCount = 1, .pPushConstantRanges = &pc};
+    VkShaderModuleCreateInfo sm = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = sizeof d24s8_words, .pCode = d24s8_words};
+    VkResult r = vk.vkCreateDescriptorSetLayout(V.dev, &dl, NULL, &descriptors);
+    if (!r) r = vk.vkCreatePipelineLayout(V.dev, &pl, NULL, &g_d24s8_layout);
+    if (!r) r = vk.vkCreateShaderModule(V.dev, &sm, NULL, &module);
+    if (!r) {
+        VkComputePipelineCreateInfo ci = {VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+            .stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = module, .pName = "main"},
+            .layout = g_d24s8_layout};
+        r = vk.vkCreateComputePipelines(V.dev, VK_NULL_HANDLE, 1, &ci, NULL, &g_d24s8_pipe);
+    }
+    if (module) vk.vkDestroyShaderModule(V.dev, module, NULL);
+    if (!r) g_d24s8_set = descriptors;
+    else if (descriptors) vk.vkDestroyDescriptorSetLayout(V.dev, descriptors, NULL);
+    if (r && g_d24s8_layout) vk.vkDestroyPipelineLayout(V.dev, g_d24s8_layout, NULL);
+    return !r && g_d24s8_pipe;
+}
+
+// Vulkan copies the aspects as separate planes. Pack NVN's depth-in-high-bits
+// words in scratch, then copy only the active bytes of each guest row.
+static void copy_d24s8(const p_copy_b2t *c, vka_img *im, unsigned lv, unsigned l0, int is3d, unsigned nz) {
+    uint32_t width = (uint32_t)c->r.width, height = (uint32_t)c->r.height;
+    uint32_t mw, mh;
+    level_size(im, lv, &mw, &mh);
+    uint32_t md = im->depth >> lv;
+    if (!md) md = 1;
+    uint32_t x = (uint32_t)c->r.xoffset, y = (uint32_t)c->r.yoffset, z0 = (uint32_t)c->r.zoffset;
+    uint64_t first = is3d ? z0 : (uint64_t)l0 + z0;
+    if (x > mw || y > mh || width > mw - x || height > mh - y ||
+        first + nz > (is3d ? md : im->layers)) {
+        VRED_ONCE("D24S8 readback region exceeds the image subresource");
+        return;
+    }
+    uint64_t rows = (uint64_t)height * nz, bytes_per_row = (uint64_t)width * 4;
+    uint32_t gx = (width + 7) / 8;
+    if (rows > UINT32_MAX || gx > V.props.limits.maxComputeWorkGroupCount[0] ||
+        (rows + 7) / 8 > V.props.limits.maxComputeWorkGroupCount[1] ||
+        rows > V.sb_range / bytes_per_row) {
+        VRED_ONCE("D24S8 readback exceeds the compute or storage-buffer limits");
+        return;
+    }
+    uint64_t row = S.copy_stride ? (uint64_t)S.copy_stride : bytes_per_row;
+    if (S.copy_stride < 0 || row < bytes_per_row || row > UINT64_MAX / height) {
+        VRED_ONCE("D24S8 readback has an invalid row stride");
+        return;
+    }
+    uint64_t slice = (height - 1) * row + bytes_per_row;
+    uint64_t image = S.copy_img_stride ? (uint64_t)S.copy_img_stride : row * height;
+    if (nz > 1 && (S.copy_img_stride < 0 || image < slice || image > (UINT64_MAX - slice) / (nz - 1))) {
+        VRED_ONCE("D24S8 readback has an invalid image stride");
+        return;
+    }
+    uint64_t span = (nz - 1) * image + slice;
+    VkBuffer dst;
+    VkDeviceSize off;
+    if (span > UINT64_MAX - c->src) {
+        VRED_ONCE("D24S8 readback destination range overflows");
+        return;
+    }
+    if (!vka_addr(c->src, span, &dst, &off, NULL)) {
+        mtl_pool_need((const void *)(uintptr_t)c->src, span, "a D24S8 readback's destination");
+        if (!vka_addr(c->src, span, &dst, &off, NULL)) {
+            VRED_ONCE("D24S8 readback destination is not in placed guest RAM");
+            return;
+        }
+    }
+    if (!d24s8_pipeline()) {
+        VRED_ONCE("D24S8 readback could not create its compute pipeline");
+        return;
+    }
+    // Use one set per copy, including on devices without push descriptors.
+    VkDescriptorSet set = vka_draw_set_alloc(g_d24s8_set);
+    if (!set) return;
+    VkDeviceSize bytes = rows * bytes_per_row, stencil_bytes = ((bytes / 4) + 3) & ~(VkDeviceSize)3;
+    VkDeviceSize align = V.sb_align > 4 ? V.sb_align : 4;
+    vka_span depth, stencil, packed;
+    if (!vka_scratch(bytes, align, &depth) || !vka_scratch(stencil_bytes, align, &stencil) ||
+        !vka_scratch(bytes, align, &packed)) return;
+
+    VkBufferImageCopy copy = {.bufferOffset = depth.off,
+        .imageSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, lv, is3d ? 0 : (uint32_t)first, is3d ? 1 : nz},
+        .imageOffset = {c->r.xoffset, c->r.yoffset, is3d ? c->r.zoffset : 0},
+        .imageExtent = {width, height, is3d ? nz : 1}};
+    vk.vkCmdCopyImageToBuffer(g_cb, im->img, VK_IMAGE_LAYOUT_GENERAL, depth.buf, 1, &copy);
+    copy.bufferOffset = stencil.off;
+    copy.imageSubresource.aspectMask = VK_IMAGE_ASPECT_STENCIL_BIT;
+    vk.vkCmdCopyImageToBuffer(g_cb, im->img, VK_IMAGE_LAYOUT_GENERAL, stencil.buf, 1, &copy);
+    vka_barrier(g_cb);
+
+    VkDescriptorBufferInfo buffers[3] = {{depth.buf, depth.off, bytes}, {stencil.buf, stencil.off, stencil_bytes}, {packed.buf, packed.off, bytes}};
+    VkWriteDescriptorSet writes[3];
+    for (uint32_t i = 0; i < 3; i++)
+        writes[i] = (VkWriteDescriptorSet){VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = set, .dstBinding = i,
+            .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &buffers[i]};
+    uint32_t params[] = {width, (uint32_t)rows, im->f.vk == VK_FORMAT_D32_SFLOAT_S8_UINT};
+    vk.vkCmdBindPipeline(g_cb, VK_PIPELINE_BIND_POINT_COMPUTE, g_d24s8_pipe);
+    vk.vkUpdateDescriptorSets(V.dev, 3, writes, 0, NULL);
+    vk.vkCmdBindDescriptorSets(g_cb, VK_PIPELINE_BIND_POINT_COMPUTE, g_d24s8_layout, 0, 1, &set, 0, NULL);
+    vk.vkCmdPushConstants(g_cb, g_d24s8_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof params, params);
+    vk.vkCmdDispatch(g_cb, gx, (uint32_t)((rows + 7) / 8), 1);
+    vka_dyn_invalidate();
+    vka_barrier(g_cb);
+
+    vka_tex_gw_opaque(c->src, span);
+    if (row == bytes_per_row && image == row * height) {
+        VkBufferCopy region = {packed.off, off, bytes};
+        vk.vkCmdCopyBuffer(g_cb, packed.buf, dst, 1, &region);
+    } else {
+        for (unsigned z = 0; z < nz; z++) for (uint32_t y = 0; y < height; y++) {
+            VkBufferCopy region = {packed.off + ((uint64_t)z * height + y) * bytes_per_row, off + z * image + y * row, bytes_per_row};
+            vk.vkCmdCopyBuffer(g_cb, packed.buf, dst, 1, &region);
+        }
+    }
+    g_stat_ops++;
+    vka_barrier(g_cb);
+}
+
 static VkImageAspectFlags copy_aspect(const vka_img *im, const char *what) {
     if (im->f.kind == 0 || im->f.kind == 1 || im->f.kind == 2) return VK_IMAGE_ASPECT_COLOR_BIT;
     if (im->f.vk == VK_FORMAT_D16_UNORM || im->f.vk == VK_FORMAT_D32_SFLOAT) return VK_IMAGE_ASPECT_DEPTH_BIT;
@@ -1489,15 +1627,19 @@ static void copy_bt(const p_copy_b2t *c, int to_tex) {
     vka_img *im = vka_tex_get(c->tex, g_cb);
     if (!im) return;
     if (to_tex && !vka_tex_own(im, g_cb)) return;
-    VkImageAspectFlags asp = copy_aspect(im, to_tex ? "buffer → texture copy" : "texture → buffer copy"); if (!asp) return;
     if (im->samples > 1) { VRED_ONCE("buffer copy of a multisampled texture"); return; }
     const vka_fmt *f = &im->f;
     unsigned lv = c->has_view && c->view.set_levels ? c->view.base_level : 0, l0 = c->has_view && c->view.set_layers ? c->view.min_layer : 0;
     vka_tex_soft_copy(im, to_tex ? (int)lv : -1, g_cb);   // (a soft texture copied from, or into at level 0: made whole first)
     if (!vka_img_lv(im, &lv) || c->r.width <= 0 || c->r.height <= 0) return;
+    int is3d = im->depth > 1 || c->tex->d.target == NVN_TEXTURE_TARGET_3D, nz = c->r.depth > 0 ? c->r.depth : 1;
+    if (!to_tex && im->d.format == NVN_FORMAT_DEPTH24_STENCIL8) {
+        copy_d24s8(c, im, lv, l0, is3d, (unsigned)nz);
+        return;
+    }
+    VkImageAspectFlags asp = copy_aspect(im, to_tex ? "buffer → texture copy" : "texture → buffer copy"); if (!asp) return;
     size_t row = S.copy_stride ? (size_t)S.copy_stride : (size_t)((c->r.width + f->bw - 1) / f->bw) * f->bpb, rows = (size_t)(c->r.height + f->bh - 1) / f->bh;
     size_t img = S.copy_img_stride ? (size_t)S.copy_img_stride : row * rows;
-    int is3d = im->depth > 1 || c->tex->d.target == NVN_TEXTURE_TARGET_3D, nz = c->r.depth > 0 ? c->r.depth : 1;
     if (row % f->bpb) { VRED_ONCE("buffer copy row stride %zu is not a whole number of %u-byte blocks", row, f->bpb); return; }
     uint64_t span = img * (size_t)(nz - 1) + row * (rows - 1) + (size_t)((c->r.width + f->bw - 1) / f->bw) * f->bpb;
     VkBuffer b; VkDeviceSize o;
@@ -2213,6 +2355,7 @@ int vka_qdx_args(uint64_t ind, VkBuffer *b, VkDeviceSize *o) {
 // Why a look-ahead stopped (the replay statistics' "look-ahead stops" part): the record kind, by op; MEMU_STOP_LIMIT the batch's 128 draws, _HOIST a draw past a barrier
 enum { MEMU_BEGIN, MEMU_ADD, MEMU_SETUP, MEMU_TASK, MEMU_DIST, MEMU_MESH, MEMU_END };
 int vka_memu_batch(int phase, const vka_dstate *d, const p_draw *dw, const uint8_t *p, int idx, int bars);
+int vka_memu_batch_limit(void);
 int vka_memu_on(void); int vka_memu_has(const uint8_t *p); void vka_memu_cur(const uint8_t *p); void vka_memu_bar_met(int kept);
 static int g_memu_cover; static uint64_t g_memu_sub = ~0ull; static vka_dstate g_memu_st;
 enum { MEMU_STOP_BARRIER, MEMU_STOP_UB, MEMU_STOP_RT, MEMU_STOP_DISPATCH, MEMU_STOP_COPY, MEMU_STOP_WAIT, MEMU_STOP_COND, MEMU_STOP_OTHER, MEMU_STOP_LIMIT, MEMU_STOP_HOIST, MEMU_STOP_N };
@@ -2234,7 +2377,7 @@ static int memu_stop_kind(uint32_t op) {
 void vka_memu_stop_stats(char *b, size_t n, double frames) {
     static uint64_t s0[MEMU_STOP_N]; uint64_t t = 0; for (int i = 0; i < MEMU_STOP_N; i++) t += g_memu_stop[i] - s0[i];
     if (frames <= 0 || !t) { if (n) b[0] = 0; memcpy(s0, g_memu_stop, sizeof s0); return; }
-    static const char *const nm[MEMU_STOP_N] = {"barrier", "inline update", "render targets", "dispatch", "copy / clear", "wait / event", "render condition", "other", "128 draws", "a draw past a barrier"};
+    static const char *const nm[MEMU_STOP_N] = {"barrier", "inline update", "render targets", "dispatch", "copy / clear", "wait / event", "render condition", "other", "batch limit", "a draw past a barrier"};
     size_t o = (size_t)snprintf(b, n, "mesh look-ahead stops per frame:");
     for (int i = 0; i < MEMU_STOP_N && o < n; i++) if (g_memu_stop[i] != s0[i]) o += (size_t)snprintf(b + o, n - o, " %s %.1f,", nm[i], (g_memu_stop[i] - s0[i]) / frames);
     if (o < n && o && b[o - 1] == ',') b[o - 1] = 0;
@@ -2252,7 +2395,7 @@ static int memu_allowed(uint32_t op) {
 }
 // One walk from record p; phase MEMU_ADD counts the mesh draws it hands over (the later walks meet the same ones in the same order, and pass over those MEMU_ADD did not
 // take); phase -1 only says whether there is one, without the state. Game barriers are crossed when memu_cross (counted: each draw's entry keeps how many it crossed)
-static int memu_walk(const uint8_t *p, int phase) {
+static int memu_walk(const uint8_t *p, int phase, int limit) {
     const uint8_t *ret[17]; int nret = g_nxret, n = 0, bars = 0, cross = memu_cross(), stop = -1; memcpy(ret, g_xret, sizeof(ret[0]) * (size_t)nret);
     if (phase >= 0) memcpy(&g_memu_st, &S.d, sizeof g_memu_st);
     for (int guard = 0; guard < 200000; guard++) {
@@ -2264,7 +2407,7 @@ static int memu_walk(const uint8_t *p, int phase) {
         if (!memu_allowed(h.op) || h.size < 8) { stop = memu_stop_kind(h.op); break; }
         if (h.op == OP_DRAW) { p_draw t; const p_draw *d = draw_rec(a, h.size, &t);
             if (d->prim == NVN_PRIM_MESH && !d->mdi_cnt) {
-                if (n == 128) { stop = MEMU_STOP_LIMIT; break; }
+                if (n >= limit) { stop = MEMU_STOP_LIMIT; break; }
                 if (phase < 0) return 1;
                 if (!vka_memu_batch(phase, &g_memu_st, d, p, n, bars)) { stop = MEMU_STOP_HOIST; break; }
                 n++; } }
@@ -2277,12 +2420,15 @@ static int memu_walk(const uint8_t *p, int phase) {
 static void memu_scan(const uint8_t *p) {
     g_memu_cover = 1;
     vka_memu_batch(MEMU_BEGIN, NULL, NULL, NULL, 0, 0);   // (also with no mesh draw ahead: an entry of the last batch the replay passed over is not taken later)
-    if (S.rc_skip || !memu_walk(p, -1)) return;   // (most passes have no mesh draw: no state copied for them)
-    if (!memu_walk(p, MEMU_ADD)) return;
+    if (S.rc_skip || !memu_walk(p, -1, 1)) return;   // (most passes have no mesh draw: no state copied for them)
+    // Setup can consume fenced overflow feedback and lower the next batch's limit.
+    // Finish every record already collected, including repeated calls of the same list.
+    int count = memu_walk(p, MEMU_ADD, vka_memu_batch_limit());
+    if (!count) return;
     vka_memu_batch(MEMU_SETUP, NULL, NULL, NULL, 0, 0);
-    memu_walk(p, MEMU_TASK);
+    memu_walk(p, MEMU_TASK, count);
     vka_memu_batch(MEMU_DIST, NULL, NULL, NULL, 0, 0);
-    memu_walk(p, MEMU_MESH);
+    memu_walk(p, MEMU_MESH, count);
     vka_memu_batch(MEMU_END, NULL, NULL, NULL, 0, 0);
 }
 static void memu_before_draw(const uint8_t *p, const p_draw *d) {

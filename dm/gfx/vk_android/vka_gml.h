@@ -19,6 +19,11 @@ enum {
 // The bytes a log of a library with these differences (vka_abi_compat_of) is bound with
 static inline uint32_t vka_gml_bytes(unsigned differs) { return differs & VKA_ABI_LOG_PAGES ? VKA_GML_PAGES_BYTES : VKA_GML_BITMAP_BYTES; }
 
+// Only open bitmap logs can accumulate more writes. A page hash has a fixed capacity per dispatch.
+static inline int vka_gml_share(uint64_t fence, unsigned current, unsigned requested) {
+    return !fence && current == requested && !(current & VKA_ABI_LOG_PAGES);
+}
+
 // Reads a done log of that format: entry(arg, i) for each table entry i >= 1 of the bitmap (entry 0, the empty one, is never a pool), page(arg, address) for each 4 KiB guest
 // page of the page set. Returns 1 when the page set ran out of slots (some stores are not in it), else 0
 static inline int vka_gml_walk(const uint32_t *w, unsigned differs, void (*entry)(void *, int), void (*page)(void *, uint64_t), void *arg) {

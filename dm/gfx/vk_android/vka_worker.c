@@ -57,6 +57,7 @@ static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g
 static int g_on = -1, g_frames = 1, g_up;
 // The submission being gathered on the game's thread (the host submits under its own lock: one at a time)
 static job_t g_cur; static int g_cur_cap, g_in_sub; static uint64_t g_pend_serial; static int g_pend_origin; static void *g_cur_blk;
+static const nvn_cmdindex *g_cur_index;   // borrowed only until mtl_sub_commit, never queued
 
 int vka_worker_on(void) {
     if (g_on < 0) { const char *e = getenv("DM_VK_WORKER"); g_on = !e || atoi(e); e = getenv("DM_VK_WORKER_FRAMES"); g_frames = e && atoi(e) > 0 ? atoi(e) : 1; }
@@ -527,6 +528,21 @@ static uint64_t push(const job_t *j) {
 
 // Syncs fenced inside the submission's command lists (OP_FENCE_SYNC), given the submission's fence now: the lists are walked as exec walks them (jumps, calls). On the
 // way, each WAIT_SYNC record's sync as it stands at that point (a fence earlier in the same submission included): what the replay's wait looks at (vka_qsched.h qs_wait_sync)
+static void sync_record(const uint8_t *p, uint32_t op, uint64_t fence, job_t *j, int *cap) {
+    const void *a = p + 8;
+    if (op == OP_FENCE_SYNC) { sync_t *s; memcpy(&s, a, 8); s->fence = fence; s->fenced = 1; }
+    if (op == OP_WAIT_SYNC && j) {
+        const sync_t *s; memcpy(&s, a, 8);
+        uint64_t f = s && s->fenced ? s->fence : 0;
+        if (s && s->fenced == 4) { uint64_t tk = 0; nvn_acq_gpu_wait(s, &f, &tk); if (tk > j->pwait) j->pwait = tk; }   // an acquire sync: its fence, and its texture's previous present
+        if (j->nws == *cap) { *cap = *cap ? 2 * *cap : 8; j->ws = realloc(j->ws, (size_t)*cap * sizeof *j->ws); }
+        j->ws[j->nws++] = (qs_wsnap){p, f};
+        if (!j->w0done) { j->w0done = 1; j->w0kind = 2; j->w0fence = j->ws[j->nws - 1].fence; }
+    }
+    if (op == OP_WAIT_EVENT && j && !j->w0done) { p_wait_event w; memcpy(&w, a, sizeof w); j->w0done = 1; if (w.val) { j->w0kind = 1; j->w0word = w.val; j->w0mode = w.mode; j->w0value = w.value; } }
+    if (op == OP_SIGNAL_EVENT && j) j->w0done = 1;   // a wait after a signal of its own: another queue may wait for that signal, so it is cut at the wait instead
+}
+
 static void fence_syncs(const uint8_t *p, uint64_t fence, int depth, job_t *j, int *cap) {
     for (;;) {
         op_hdr h; memcpy(&h, p, sizeof h);
@@ -534,17 +550,7 @@ static void fence_syncs(const uint8_t *p, uint64_t fence, int depth, job_t *j, i
         if (h.op == OP_END) return;
         if (h.op == OP_JUMP) { memcpy(&p, a, 8); continue; }
         if (h.op == OP_CALL) { uint64_t t; memcpy(&t, a, 8); if (depth < 16) fence_syncs((const uint8_t *)(uintptr_t)t, fence, depth + 1, j, cap); }
-        if (h.op == OP_FENCE_SYNC) { sync_t *s; memcpy(&s, a, 8); s->fence = fence; s->fenced = 1; }
-        if (h.op == OP_WAIT_SYNC && j) {
-            const sync_t *s; memcpy(&s, a, 8);
-            uint64_t f = s && s->fenced ? s->fence : 0;
-            if (s && s->fenced == 4) { uint64_t tk = 0; nvn_acq_gpu_wait(s, &f, &tk); if (tk > j->pwait) j->pwait = tk; }   // an acquire sync: its fence, and its texture's previous present
-            if (j->nws == *cap) { *cap = *cap ? 2 * *cap : 8; j->ws = realloc(j->ws, (size_t)*cap * sizeof *j->ws); }
-            j->ws[j->nws++] = (qs_wsnap){p, f};
-            if (!j->w0done) { j->w0done = 1; j->w0kind = 2; j->w0fence = j->ws[j->nws - 1].fence; }
-        }
-        if (h.op == OP_WAIT_EVENT && j && !j->w0done) { p_wait_event w; memcpy(&w, a, sizeof w); j->w0done = 1; if (w.val) { j->w0kind = 1; j->w0word = w.val; j->w0mode = w.mode; j->w0value = w.value; } }
-        if (h.op == OP_SIGNAL_EVENT && j) j->w0done = 1;   // a wait after a signal of its own: another queue may wait for that signal, so it is cut at the wait instead
+        sync_record(p, h.op, fence, j, cap);
         if (h.size < 8) return;
         p += h.size;
     }
@@ -569,17 +575,40 @@ void mtl_exec(const uint8_t *handle) {
 }
 // The submission's record block (hle_nvn.c nvnQueueSubmitCommands): the worker replays it after the game's thread goes on, so the job keeps it and frees it once replayed
 // (with its handles: here, or with its qs_sub). Replayed inline, the submission is done when mtl_sub_commit returns and the caller frees it
-int mtl_sub_keep(void *block) { if (!g_in_sub) return 0; g_cur_blk = block; return 1; }
+int mtl_sub_keep(void *block, const nvn_cmdindex *index) { if (!g_in_sub) return 0; g_cur_blk = block; g_cur_index = index; return 1; }
 uint64_t mtl_sub_commit(void) {
     if (!g_in_sub) { uint64_t f = vka_fp_host(NULL), r = vka_rp_sub_commit(0); vka_fp_back(f); return r; }
     g_in_sub = 0;
     job_t j = {J_SUB}; j.serial = g_pend_serial; j.origin_ll = g_pend_origin; j.nh = g_cur.nh; j.blk = g_cur_blk; g_cur_blk = NULL;
     j.h = malloc((size_t)(j.nh ? j.nh : 1) * sizeof *j.h); if (j.nh) memcpy(j.h, g_cur.h, (size_t)j.nh * sizeof *j.h);
     j.fence = vka_fence_next(); j.frame = vka_frame();
-    int cap = 0; for (int i = 0; i < j.nh; i++) fence_syncs(j.h[i], j.fence, 0, &j, &cap);
+    const nvn_cmdindex *index = g_cur_index; g_cur_index = NULL;
+    int cap = 0;
+    if (nvn_sync_complete(index)) {
+        for (unsigned i = 0; i < index->n; i++) {
+            const uint8_t *p = (const uint8_t *)j.blk + index->at[i];
+            op_hdr h; memcpy(&h, p, sizeof h);
+            sync_record(p, h.op, j.fence, &j, &cap);
+        }
+    } else for (int i = 0; i < j.nh; i++) fence_syncs(j.h[i], j.fence, 0, &j, &cap);
     if (j.pwait) { job_t w = {J_PWAIT}; w.ticket = j.pwait; push(&w); }
     push(&j);
     return j.fence;
+}
+// Flush through the last submit on this queue at entry. A finite SyncWait after
+// the flush must not spend its GPU budget compiling host pipelines. Stop at
+// replay (including a submission parked on another queue), never GPU completion.
+void mtl_queue_flush(uint64_t serial) {
+    if (t_worker) return;
+    pthread_mutex_lock(&g_mu);
+    uint64_t end = g_qin;
+    while (end > g_qout) {
+        const job_t *j = &g_q[(end - 1) % NJOB];
+        if (j->kind == J_SUB && j->serial == serial) break;
+        --end;
+    }
+    while (g_qout < end) pthread_cond_wait(&g_cv, &g_mu);
+    pthread_mutex_unlock(&g_mu);
 }
 // nvnQueueWaitSync on a fenced sync (hle_nvn.c): the queue's later work waits for that fence's submission
 void mtl_queue_wait_fence(uint64_t serial, uint64_t fence) {

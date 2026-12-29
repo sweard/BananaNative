@@ -28,6 +28,9 @@ mem_alias	0x10000000
 mem_stack	0x10000000
 # the sdk is built for the Switch 2 (spec: Ounce): its 9 GB pool
 app_pool	0x240000000
+# The race loads over 2 GiB of images alongside 17 placed pools. Keep the
+# finest compressed mip on larger devices (README.md, Rendering and memory).
+low_ram_tex_soft	on
 # the NPDM declares no system resource: IsVirtualAddressMemoryEnabled is false, as on Horizon
 sys_resource	0x0
 

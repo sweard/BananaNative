@@ -415,9 +415,9 @@ final class DumpLayout {
         List<Long> have = versions(dump);
         if (have.isEmpty()) {
             if (!nup && new File(dump, "exefs/main.npdm").isFile())
-                return fn + " is one version's folder. Pick the dump folder above it, the one with base/ (and updates/).";
+                return fn + " is one version's folder. Pick the game folder above it, the one with base/ (and updates/).";
             return nup ? fn + " holds no game code: no exefs/main in its base or an update package."
-                    : dump + " is not a dump folder: it has no base/exefs/main and no updates/<version>/exefs/main. Pick the folder with base/ or updates/ (and dlc/).";
+                    : dump + " is not a game folder: it has no base/exefs/main and no updates/<version>/exefs/main. Pick the folder with base/ or updates/ (and dlc/).";
         }
         try {
             f.titleId = Pack.titleIdOf(dump);
@@ -462,13 +462,13 @@ final class DumpLayout {
         if (f.version < 0) {
             f.otherBuild = true;
             f.detail = "The dump holds " + describe(dump) + ".\n" + prof.supported();
-            return "This dump holds " + prof.name + " (" + Profile.versionName(have.get(have.size() - 1)) + "), not a build this app supports (it supports " + prof.supportedShort()
+            return "These game files hold " + prof.name + " (" + Profile.versionName(have.get(have.size() - 1)) + "), not a build this app supports (it supports " + prof.supportedShort()
                     + "). Dump that version, or Try anyway: parts of the picture are likely to be missing, or it may not start or crash.";
         }
         long v = f.version;
         String where = nup ? fn + ":" + selector(dump, v, false) : name(v);
-        if (!exists(dump, v, "exefs/main.npdm")) return where + " has no exefs/main.npdm: the dump is incomplete.";
-        if (!hasRomfs(dump, v)) return name(v) + " of " + fn + " has no RomFS with files (neither its own nor the base's): the dump is incomplete.";
+        if (!exists(dump, v, "exefs/main.npdm")) return where + " has no exefs/main.npdm: the game files are incomplete.";
+        if (!hasRomfs(dump, v)) return name(v) + " of " + fn + " has no RomFS with files (neither its own nor the base's): the game files are incomplete.";
         try {
             String id = npdmTitle(dump, v);
             if (!id.equals(f.titleId)) return where + " is of " + id + ", the game is " + f.titleId + ".";

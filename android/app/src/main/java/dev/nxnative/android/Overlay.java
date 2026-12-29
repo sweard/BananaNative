@@ -67,26 +67,39 @@ final class Overlay {
     /** The three choices of the "Building shaders" label (Prefs.layerLabel, LayerStatus.LABEL_*), in that order */
     static String[] labelChoices() { return Tx.arr(R.array.arr_layer_label); }
 
-    /** The master switch and, below it, one switch per item: the main screen's dialog (titleId null: the defaults), a game's Game settings and the in-game panel (that game's own values) */
+    /** The short form (key "simple", on by default): one line with the frame rate and the battery's temperature; off: every item that is on, one a line. The build tag is apart */
+    static boolean simple(Context c, String titleId) { return Prefs.overlayItem(c, "simple", titleId); }
+
+    /** The master switch, the short form, and, below it, one switch per item: the main screen's dialog (titleId null: the defaults), a game's Game settings and the in-game panel (that game's own values) */
     static void rows(Context c, LinearLayout box, String masterNote, String titleId) {
         CheckBox master = new CheckBox(c);
         master.setText(Tx.s(R.string.game_show_overlay) + (masterNote != null ? masterNote : ""));
         master.setChecked(Prefs.overlay(c, titleId));
         box.addView(master);
+        CheckBox brief = new CheckBox(c);
+        brief.setText(Tx.s(R.string.game_overlay_simple));
+        brief.setChecked(simple(c, titleId));
+        brief.setEnabled(master.isChecked());
+        box.addView(brief);
         List<CheckBox> items = new ArrayList<>();
         int indent = Math.round(24 * c.getResources().getDisplayMetrics().density);
         for (String[] it : ITEMS) {
             CheckBox b = new CheckBox(c);
             b.setText(it[1]);
             b.setChecked(Prefs.overlayItem(c, it[0], titleId));
-            b.setEnabled(master.isChecked());
+            b.setEnabled(master.isChecked() && (it[0].equals("tag") || !brief.isChecked()));
             b.setOnCheckedChangeListener((v, on) -> Prefs.overlayItem(c, it[0], titleId, on));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             lp.leftMargin = indent;
             box.addView(b, lp);
             items.add(b);
         }
-        master.setOnCheckedChangeListener((v, on) -> { Prefs.overlay(c, titleId, on); for (CheckBox b : items) b.setEnabled(on); });
+        master.setOnCheckedChangeListener((v, on) -> { Prefs.overlay(c, titleId, on); brief.setEnabled(on); enable(master, brief, items); });
+        brief.setOnCheckedChangeListener((v, on) -> { Prefs.overlayItem(c, "simple", titleId, on); enable(master, brief, items); });
+    }
+
+    private static void enable(CheckBox master, CheckBox brief, List<CheckBox> items) {
+        for (int k = 0; k < items.size(); k++) items.get(k).setEnabled(master.isChecked() && (ITEMS[k][0].equals("tag") || !brief.isChecked()));   // the short form has its own content
     }
 
     // ---- Readings ----
@@ -122,10 +135,12 @@ final class Overlay {
 
     private void askMemory() {
         if (ticks % 4 != 1 && memTotal > 0) return;   // every 2 s
-        synchronized (Overlay.class) {
-            if (memThread == null) memThread = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "overlay-mem"); t.setDaemon(true); return t; });
-        }
-        memThread.execute(readMem);
+        onMemoryThread(readMem);
+    }
+
+    static synchronized void onMemoryThread(Runnable task) {
+        if (memThread == null) memThread = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "overlay-mem"); t.setDaemon(true); return t; });
+        memThread.execute(task);
     }
 
     private static long readLong(File f) {
@@ -201,9 +216,21 @@ final class Overlay {
 
     private static final int[] DOT = {0xFF4CAF50, 0xFFFFC107, 0xFFF44336};
 
+    /** The short form: "● 60 fps · 27°C"; the dot as in the long one */
+    private CharSequence brief() {
+        readCpu(); readThermal(); level = level(); note(); readBattery();
+        SpannableStringBuilder s = new SpannableStringBuilder("●");
+        s.setSpan(new ForegroundColorSpan(level >= 0 ? DOT[level] : Color.GRAY), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        boolean fresh = Native.fps(rate);
+        s.append(fresh ? String.format(Locale.ROOT, rate[3] == 1 ? " %.0f\u2192%.0f fps" : " %.0f fps", rate[0], rate[1]) : " -- fps");
+        if (!Float.isNaN(batTemp)) s.append(String.format(Locale.ROOT, " \u00b7 %.0f°C", batTemp));
+        return s;
+    }
+
     /** The text for the top-right view, or null when no item there is on */
     CharSequence tick() {
         ticks++;
+        if (simple(ctx, game)) return brief();
         boolean fps = Prefs.overlayItem(ctx, "fps", game), dot = Prefs.overlayItem(ctx, "throttle", game), gpu = Prefs.overlayItem(ctx, "gpu", game),
                 cpu = Prefs.overlayItem(ctx, "cpu", game), bat = Prefs.overlayItem(ctx, "battery", game), mem = Prefs.overlayItem(ctx, "memory", game);
         if (!fps && !dot && !gpu && !cpu && !bat && !mem) return null;

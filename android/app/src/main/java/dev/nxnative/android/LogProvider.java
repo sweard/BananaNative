@@ -50,16 +50,21 @@ public final class LogProvider extends ContentProvider {
             Uri du = LogProvider.uri(digest);
             send = new Intent(Intent.ACTION_SEND_MULTIPLE).setType("text/plain").putParcelableArrayListExtra(Intent.EXTRA_STREAM, new ArrayList<>(List.of(uri, du)));
         }
-        send.putExtra(Intent.EXTRA_SUBJECT, "nxnative log " + log.getName());
+        boolean pipelines = log.getName().endsWith("-pipelines.txt");
+        send.putExtra(Intent.EXTRA_SUBJECT, pipelines ? log.getName() : "nxnative log " + log.getName());
         ClipData clip = ClipData.newRawUri(log.getName(), uri);
         if (digest != null) clip.addItem(new ClipData.Item(LogProvider.uri(digest)));
         send.setClipData(clip);
         send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        activity.startActivity(Intent.createChooser(send, Tx.s(R.string.common_share_log)));
+        activity.startActivity(Intent.createChooser(send, Tx.s(pipelines ? R.string.home_pipeline_share : R.string.common_share_log)));
     }
 
     private File file(Uri uri) throws FileNotFoundException {
         String n = uri.getLastPathSegment();
+        if (n != null && n.matches("[0-9A-F]{16}-pipelines[.]txt")) {
+            File export = new File(getContext().getCacheDir(), n);
+            if (export.isFile()) return export;
+        }
         if (n == null || n.contains("/") || !(n.endsWith(".log") || n.endsWith(DIGEST))) throw new FileNotFoundException(String.valueOf(uri));
         File f = new File(dir(getContext()), n);
         if (!f.isFile()) throw new FileNotFoundException(f.getPath());

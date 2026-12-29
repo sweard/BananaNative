@@ -375,10 +375,11 @@ elif ue_region_why.startswith('[RED] '): print(f'[RED] {NAME}: {ue_region_why[6:
 # ---- sead's frame-rate controller (main: nso_code.sead_find finds its sdiv of 60 by the interval by the controller's own code, without a build ID) ----
 # For a profile that opts in (game.tsv fps_decouple sead, read with the build rows: pack_android.py build_rows keys them), observation gate OBS_SEAD_RATE goes on that sdiv
 # (below), its registers in the gate number's upper bits: the host makes the rate the measured one there (hle_fpslock.c sead_rate), so the game keeps its speed at any frame
-# rate. Another game's main is searched too and the site logged, its code left as it is: whether a game steps its world by that rate is checked per game. A build's own OBS
+# rate: whether a game steps its world by that rate is checked per game. Every other main with the controller gets gate OBS_SEAD_CTL there, which only tells the host where the
+# controller is, for the frame rate cap and Hold 60 fps (nso_code.py sead_observe); not a main with a frame step (FRAME_STEP), whose interval the host picks. A build's own OBS
 # row for the gate (its patches.py) is taken instead of the search, after the same checks of the place
-from nso_code import OBS_SEAD_RATE, sead_check, sead_find, sead_param
-SEAD_RATE = SEAD_REGS = None
+from nso_code import OBS_SEAD_CTL, OBS_SEAD_RATE, OBS_SEAD_STEP, sead_step_find, sead_check, sead_ctl_param, sead_find, sead_observe, sead_param
+SEAD_STEP = SEAD_RATE = SEAD_REGS = SEAD_CTL = SEAD_CTL_REGS = None
 def profile_rows(key):
     prof = os.path.basename(os.environ.get('DM_GAME', '').rstrip('/'))
     try:
@@ -393,11 +394,16 @@ if NAME == 'main':
         assert sead_on, f'{NAME} {BUILD_ID}: an OBS row for sead\'s frame-rate controller at {o:#x}, but the profile has no fps_decouple sead'
         assert regs and sead_param(regs) == oid >> 8, f'{NAME} {BUILD_ID}: the OBS row for sead\'s frame-rate controller at {o:#x}: {why or "its registers are not the site\'s"}'
         print(f'{NAME}: sead\'s frame-rate controller: 60 / interval at {o:#x} (the build\'s OBS row)')
-    if not own:
-        off, regs, sead_why = sead_find(bytes(IMG), TEXT_END)
+    if TARGET == 'android' and ['step'] in profile_rows('fps_decouple'):
+        SEAD_STEP, why = sead_step_find(IMG, TEXT_END)
+        if why: print(f'[RED] {NAME}: {why}, keeping the original simulation step')
+        else: print(f'{NAME}: floating-point simulation step at {SEAD_STEP:#x}')
+    elif not own:
+        off, regs, sead_why = (sead_find if sead_on else sead_observe)(bytes(IMG), TEXT_END)
         if sead_why.startswith('[RED] '): print(f'[RED] {NAME}: {sead_why[6:]}: the game\'s speed keeps following its present interval' if sead_on else f'{NAME}: {sead_why[6:]}')
         elif off is not None and sead_on: SEAD_RATE, SEAD_REGS = off, regs; print(f'{NAME}: {sead_why}')
-        elif off is not None: print(f'{NAME}: sead rate site found at main+{off:#x}; not used: the profile has no fps_decouple sead')
+        elif off is not None and (BUILD_ID in PATCHES['FRAME_STEP'] or FS_MATCH): print(f'{NAME}: {sead_why}; not used: the host\'s frame step picks the interval')
+        elif off is not None: SEAD_CTL, SEAD_CTL_REGS = off, regs; print(f'{NAME}: {sead_why}; observed for the frame rate cap')
 
 # ---- A frame-counting game's own draw flag (a build's OBS rows of kind OBS_MTF_SKIP in its profile's patches.py) ----
 # For a profile that opts in (game.tsv fps_decouple skip, keyed with the build rows as above): the host skips the submit and present of frames behind real time there
@@ -1833,10 +1839,19 @@ if UE_REGION is not None:
         assert UE_REGION_X1 not in kinds and not in_windows(UE_REGION_X1), f'engine region size conflicts with a rewrite site {UE_REGION_X1:#x}'
         struct.pack_into('<I', IMG, UE_REGION_X1, 0xAA0003E1 | UE_REGION_REG << 16)
 # sead's frame-rate controller (above): the gate on its sdiv, the dividend, the divisor and the controller's registers in the gate number's upper bits
+if SEAD_STEP is not None:
+    assert SEAD_STEP not in kinds and not in_windows(SEAD_STEP), f'floating-point step conflicts with a rewrite site {SEAD_STEP:#x}'
+    region_obs.append((SEAD_STEP, OBS_SEAD_STEP, f'{struct.unpack_from("<I", IMG, SEAD_STEP)[0]:08x}',
+                       'the framework stores its simulation step from s0 (hle_fpslock.c sead_step)'))
 if SEAD_RATE is not None:
     assert SEAD_RATE not in kinds and not in_windows(SEAD_RATE), f'frame-rate controller gate conflicts with a rewrite site {SEAD_RATE:#x}'
     region_obs.append((SEAD_RATE, OBS_SEAD_RATE | sead_param(SEAD_REGS) << 8, f'{struct.unpack_from("<I", IMG, SEAD_RATE)[0]:08x}',
                        f'sead\'s frame-rate controller: 60 / interval (w{SEAD_REGS[0]} / w{SEAD_REGS[1]}, the controller in x{SEAD_REGS[2]}); the host makes it the measured rate (hle_fpslock.c sead_rate)'))
+if SEAD_CTL is not None and (SEAD_CTL in kinds or in_windows(SEAD_CTL)):
+    print(f'{NAME}: the frame-rate controller at {SEAD_CTL:#x} is inside another rewrite: no frame rate cap through it'); SEAD_CTL = None
+if SEAD_CTL is not None:
+    region_obs.append((SEAD_CTL, OBS_SEAD_CTL | sead_ctl_param(SEAD_CTL_REGS) << 8, f'{struct.unpack_from("<I", IMG, SEAD_CTL)[0]:08x}',
+                       f'sead\'s frame-rate controller in x{SEAD_CTL_REGS[2]}, observed: the host sets its shortest and longest interval (hle_fpslock.c sead_ctl)'))
 for off, oid, ow, why in region_obs:
     replay = emit_ue_malloc_publication if oid == OBS_UE_MALLOC and UE_PUBLISH else None
     use_area(off); put_branch(off, site_obs(off, oid, int(ow, 16), replay)); stat('obs')
@@ -2301,7 +2316,7 @@ else:
     open(P('patched.bin'), 'wb').write(IMG + bytearray(PATCH_OFF - len(IMG)) + patch)
 import hashlib
 with open(os.path.join(outdir, 'build_src.sha256'), 'w', encoding='utf-8', newline='\n') as f:   # the same for every module: the rewriter and every patch file, by path from dm/tools
-    for src_ in (os.path.abspath(__file__), nso.__file__, mod_layout.__file__, nso_code.__file__, nso_asm.__file__, ue_cvar.__file__, ue_malloc.__file__, fps_target.__file__, monolith_fps.__file__, ue_fixed_rate.__file__, unity_fps.__file__, unity_bucket.__file__, ue_region.__file__, ue_ring.__file__, snowdrop_pools.__file__, os.path.join(os.path.dirname(ue_malloc.__file__), 'loader_census.py'), *PATCH_FILES): f.write(hashlib.sha256(open(src_, 'rb').read()).hexdigest() + f'  {os.path.relpath(os.path.abspath(src_), os.path.dirname(os.path.abspath(__file__))).replace(os.sep, "/")}\n')
+    for src_ in (os.path.abspath(__file__), nso.__file__, mod_layout.__file__, nso_code.__file__, nso_asm.__file__, ue_cvar.__file__, ue_malloc.__file__, fps_target.__file__, monolith_fps.__file__, ue_fixed_rate.__file__, unity_fps.__file__, unity_bucket.__file__, ue_region.__file__, ue_ring.__file__, snowdrop_pools.__file__, os.path.join(os.path.dirname(ue_malloc.__file__), 'loader_census.py'), os.path.join(os.path.dirname(ue_malloc.__file__), 'totk_screen_pick.py'), *PATCH_FILES): f.write(hashlib.sha256(open(src_, 'rb').read()).hexdigest() + f'  {os.path.relpath(os.path.abspath(src_), os.path.dirname(os.path.abspath(__file__))).replace(os.sep, "/")}\n')
 with open(P('fixups.tsv'), 'w', encoding='utf-8', newline='\n') as f:
     f.write(f'# PATCH_OFF\t{PATCH_OFF:#x}\n# KEY_PAGE_OFF\t{KEY_PAGE_OFF:#x}\n# KEY_PAGE_SIZE\t0x4000\n# TEXT_END\t{TEXT_END:#x}\n# RO_OFF\t{RO_OFF:#x}\n# DATA_OFF\t{DATA_OFF:#x}\n')
     for off, old, new, _ in cuts:
@@ -2316,6 +2331,7 @@ with open(P('fixups.tsv'), 'w', encoding='utf-8', newline='\n') as f:
     if LIMIT_ONLY: f.write(f'# FPS_LIMIT_STATE_OFF\t{FS_STATE_OFF:#x}\n')
     elif FS_STATE_OFF: f.write(f'# FPS_STATE_OFF\t{FS_STATE_OFF:#x}\n')   # frame step state page (FRAME_STEP): the loader writes the target fps there
     if OOT_PATCHES: f.write('# OOT_PATCHES\t1\n')
+    if SEAD_CTL is not None: f.write('# SEAD_CTL\t1\n')   # gate OBS_SEAD_CTL is in: the launcher offers the frame rate cap and Hold 60 fps (Prefs.seadCtl)
     if UE_CALLS: f.write(f'# UE_MALLOC_VT\t{UE_VT:#x}\n# UE_MALLOC_SLOT\t{UE_SLOT:#x}\n')   # Unreal's FMallocBinned3 (ue_malloc.py): its vtable and the slot of its name getter, which names the slot layout
     if FPS_TARGET_PTR is not None: f.write(f'# FPS_TARGET_PTR\t{FPS_TARGET_PTR:#x}\n# FPS_TARGET_FIELD\t{FPS_TARGET_FIELD:#x}\n')   # a target frame rate the game steps by (fps_target.py)
     if FPS_TARGET_F32: f.write('# FPS_TARGET_F32\t0x1\n')

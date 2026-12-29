@@ -406,11 +406,12 @@ class ArchiveReader:
 
     def find(self, needle, start=0, end=None):
         start, end, _ = slice(start, end).indices(self.length)
+        step = 4 << 10   # doubled up to 1 MiB: the next entry of an archive is mostly just past some padding
         while start < end:
-            chunk = self.read(start, min((1 << 20) + len(needle) - 1, end - start))
+            chunk = self.read(start, min(step + len(needle) - 1, end - start))
             found = chunk.find(needle)
             if found >= 0: return start + found
-            start += 1 << 20
+            start += step; step = min(2 * step, 1 << 20)
         return -1
 
     def search(self, pattern, width, start, end):

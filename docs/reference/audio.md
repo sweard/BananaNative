@@ -389,6 +389,14 @@ For a replaced DSP renderer the size query keeps the service's work-buffer contr
 
 ## Timing and catch-up
 
+### Audio consumption during graphics preparation on Android
+
+- **Symptom:** AAudio reports almost a full preparation window of underruns at startup. Queued audio plays before the guest resumes.
+- **Cause:** Graphics preparation blocks guest clock reads. The producer stops advancing while the device and feeder continue to drain the queue on wall time.
+- **Fix:** Publish the active clock wait reasons atomically. During graphics holds (3 and 4), keep the device heartbeat running and return silence without advancing the queue, ring or resampler. Pause the feeder and silent sink too. The watchdog reports held callbacks separately from active playback underruns. With `DM_AUDIO_CONTINUITY=1`, the device callback also checks resampled PCM before muting. It compares steps within each channel at callback boundaries and inside each buffer. Holds and underruns break the comparison. The callback keeps at most 4,096 samples for exact repeat detection and publishes aggregate counts through the existing watchdog snapshot. Lifecycle pauses retain their own handling.
+- **Check:** `t_audio_feed.c` checks the queue across a hold and release. `test_cnt_fast.py` covers overlapping clock holds.
+- **Found on:** [Mario Kart World](../../dm/games/0400C3F00006E000/README.md#found-on-this-game).
+
 ### At least one rendered frame between two updates
 
 - **Symptom:** the light limiter crashed on a null state pointer (`ApplyLightLimiterEffect`, `sdk+0x228494` / `sdk+0x228614`).
@@ -461,3 +469,11 @@ For a replaced DSP renderer the size query keeps the service's work-buffer contr
 - **Cause:** A normal latency mixer can request several bursts back to back before the producer runs.
 - **Fix:** Buffer one mixer period plus the usual margin for short bursts on normal latency streams. Keep renderer output direct by default.
 - **Found on:** Dragon Ball Sparking! ZERO upstream. Reproduced with 384-frame callbacks in `t_audio_feed`.
+
+### Game volume follows the other screen on AYN Thor
+
+- **Symptom:** The volume buttons move the main slider but the game stays audible at zero. More presses at the end of the range can change the sound.
+- **Cause:** The Thor applies the lower display's volume to audio from the process showing the black window. The game and `SecondScreenActivity` used to share a process. Making the window non-focusable or returning activity focus to display 0 left the AAudio track at −20 dB through speaker steps 0, 1, 2, 1, 0 with the secondary volume at 6.
+- **Fix:** Run the black window in `:secondary` and leave audio in `:game`. The game [binds the other process while playing](memory.md#a-launcher-on-a-two-screen-phones-other-display-takes-the-games-place-android). No volume setting or game gain needs to change.
+- **Check:** On both the system and Turnip drivers, with both displays held, the same five steps in `dumpsys media.audio_flinger` gave mute, −51 dB, −42 dB, −51 dB and mute, including after a tap on the lower display. The secondary volume stayed at 6. After Home and a return through the launcher on Turnip, one press up gave −51 dB and one down muted the same track.
+- **Found on:** [Mario Kart World](../../dm/games/0400C3F00006E000/README.md#found-on-this-game) on the AYN Thor.

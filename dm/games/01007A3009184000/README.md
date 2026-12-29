@@ -46,6 +46,8 @@ The base NX full scan matched the profile with 56,594 shaders. The Unreal archiv
 
 ## Found on this game
 
+- **Current, reported upstream.** [Single invocation buffer writes during pipeline compilation](../../../docs/reference/rendering.md#single-invocation-buffer-writes-during-pipeline-compilation). Android reproduction is pending.
+
 - [Prepare fails on a virtual NX archive entry](../../../docs/reference/packing.md#prepare-fails-on-a-virtual-nx-archive-entry) (resolved).
 
 - [Shader extraction retained whole source files in memory](../../../docs/reference/memory.md#shader-extraction-retained-whole-source-files-in-memory).

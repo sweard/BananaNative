@@ -131,6 +131,17 @@ int main(void) {
     assert(!h_spt_request(spt, &sync) && !ev_set(spt) && SPT(spt)->armed);
     assert(!h_cv_vp9submit(&id, dec, vp9, sizeof vp9, 3000, false) && ev_set(spt) && !SPT(spt)->armed && h_gs_trywait(&sync));
 
+    // A buffered decoder returns a previous packet's picture on an empty drain.
+    vpx_image_t *late = vpx_img_alloc(NULL, VPX_IMG_FMT_I420, 16, 16, 1);
+    int64_t late_ts = 3001;
+    assert(late && !d->nheld);
+    cv_deliver(d, &late, &late_ts, 1, true, 0, 0);
+    assert(d->nheld == 1 && !d->held_eos[0] && d->eos_pending);
+    h_cv_vp9rel(dec, 2, sync); assert(!h_cv_vp9acq(&idx, &sync, dec) && idx == 2);
+    assert(!h_cv_vp9props(&w, &h, &cw, &ch, &ts, &eos, dec, 2) && !eos && ts == late_ts && w == 16);
+    h_cv_vp9rel(dec, 2, sync); assert(!h_cv_vp9acq(&idx, &sync, dec) && idx == 2);
+    assert(!h_cv_vp9props(&w, &h, &cw, &ch, &ts, &eos, dec, 2) && eos && !w && !h);
+
     // End of stream with no data: the next released buffer carries it, with no picture
     assert(!h_cv_vp9submit(&id, dec, NULL, 0, 0, true) && d->eos_pending);
     h_cv_vp9rel(dec, 2, sync); assert(!h_cv_vp9acq(&idx, &sync, dec) && idx == 2 && h_gs_trywait(&sync));

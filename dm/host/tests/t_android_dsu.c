@@ -11,6 +11,13 @@ void dm_motion_set_hid(int p, const float acc[3], const float rot[3], uint64_t t
     (void)rot; pthread_mutex_lock(&g_rec_mu); g_set_player = p; g_sets++; memcpy(g_acc, acc, sizeof g_acc); g_t = t; pthread_mutex_unlock(&g_rec_mu);
 }
 void dm_motion_clear_hid(int p) { pthread_mutex_lock(&g_rec_mu); g_cleared = p; g_clears++; pthread_mutex_unlock(&g_rec_mu); }
+static int g_left_player = -1, g_left_sets, g_left_cleared = -1;   // dm_motion_set_hid_left / _clear_hid_left
+void dm_motion_set_hid_left(int p, const float acc[3], const float rot[3], uint64_t t) {
+    (void)acc; (void)rot; (void)t; pthread_mutex_lock(&g_rec_mu); g_left_player = p; g_left_sets++; pthread_mutex_unlock(&g_rec_mu);
+}
+void dm_motion_clear_hid_left(int p) { pthread_mutex_lock(&g_rec_mu); g_left_cleared = p; pthread_mutex_unlock(&g_rec_mu); }
+static int left_sets(void) { pthread_mutex_lock(&g_rec_mu); int s = g_left_sets; pthread_mutex_unlock(&g_rec_mu); return s; }
+static int recorded(const int *v) { pthread_mutex_lock(&g_rec_mu); int x = *v; pthread_mutex_unlock(&g_rec_mu); return x; }   // a value the client thread writes
 static _Atomic int g_pad_a_player = -1, g_pad_b_player = -1;   // the players input_android.c would say the devices "Pad A" and "Pad B" are
 int nxhost_input_player_named(const char *name) {
     return !strcmp(name, "Pad A") ? atomic_load(&g_pad_a_player) : !strcmp(name, "Pad B") ? atomic_load(&g_pad_b_player) : -1;
@@ -103,6 +110,32 @@ int main(void) {
     usleep(200000); assert(sets() == base + 1 && g_set_player == 0 && g_acc[0] == 0.5f);
     atomic_store(&g_pad_a_player, 1);
     reply(fd, &from, 0, 0.25f); reply(fd, &from, 1, 0.5f); assert(wait_sets(base + 3) == base + 3);
+    dm_dsu_motion_stop();
+
+    // A ':left' slot feeds the left Joy-Con of the device's pair, not the player's own motion
+    setenv("DM_DSU_SLOTS", "0,Pad A:left", 1); atomic_store(&g_pad_a_player, 2); g_cleared = -1;
+    while (next(fd, r, sizeof r, &from, 50) > 0) {}
+    dm_dsu_motion_start();
+    n = next(fd, r, sizeof r, &from, 1000); assert(n == DSU_REQUEST_SIZE && r[21] == 1);   // asks for slot 1
+    base = sets();
+    reply(fd, &from, 1, 0.5f);
+    for (int i = 0; i < 100 && !left_sets(); i++) usleep(10000);
+    assert(left_sets() == 1 && recorded(&g_left_player) == 2 && sets() == base);
+    dm_dsu_motion_stop();
+    assert(recorded(&g_left_cleared) == 2 && recorded(&g_cleared) == -1);   // the left Joy-Con's motion ends with the client, the player's own is untouched
+
+    // A pair's two slots: the device moving player hands both streams over and clears neither on the player they move to
+    setenv("DM_DSU_SLOTS", "Pad A,0,0,Pad A:left", 1); atomic_store(&g_pad_a_player, 0); g_cleared = -1; g_left_cleared = -1;
+    while (next(fd, r, sizeof r, &from, 50) > 0) {}
+    dm_dsu_motion_start();
+    n = next(fd, r, sizeof r, &from, 1000); assert(n == DSU_REQUEST_SIZE);
+    base = sets(); int left_base = left_sets();
+    reply(fd, &from, 0, 0.5f); reply(fd, &from, 3, 0.5f); assert(wait_sets(base + 1) == base + 1);
+    for (int i = 0; i < 100 && left_sets() < left_base + 1; i++) usleep(10000);
+    atomic_store(&g_pad_a_player, 1);
+    reply(fd, &from, 0, 0.5f); assert(wait_sets(base + 2) == base + 2 && g_set_player == 1);
+    for (int i = 0; i < 100 && recorded(&g_left_cleared) < 0; i++) usleep(10000);
+    assert(recorded(&g_cleared) == 0 && recorded(&g_left_cleared) == 0);   // player 1 loses both streams on the first sample after the move
     dm_dsu_motion_stop();
     close(fd);
     puts("t_android_dsu: passed");

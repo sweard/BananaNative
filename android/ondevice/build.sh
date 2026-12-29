@@ -1,6 +1,6 @@
 #!/bin/zsh
 # Builds the on-device packer's native side (android/ONDEVICE.md) on the Mac, the stage the APK takes (build.gradle -PnxPackStage=<work dir>/stage):
-#   python: the official CPython 3.14 Android build, Capstone 5 and python-lz4 built with the NDK, libnxpack.so (dm_pack.c), libzbicdec.so (dm/third_party/zstd-zbic)
+#   python: the official CPython 3.14 Android build with its _zstd, _lzma and _sha2 modules built again (optimized), Capstone 5 and python-lz4 built with the NDK, libnxpack.so (dm_pack.c), libzbicdec.so (dm/third_party/zstd-zbic)
 #           and libcra.so (dm/gfx/tools/cra_unscramble.c)
 #   tools:  the translator (dm/gfx/tools/dmsh_xlate_android/build.sh lib: libdmsh_xlate.so, NativeAOT, .NET 10 SDK) and SPIRV-Tools' validator
 #           (build_spirv_tools.sh: libSPIRV-Tools-shared.so), which vk_android_build.py loads through ctypes on the phone
@@ -29,10 +29,16 @@ if [[ $WHAT == all || $WHAT == python ]]; then
 fetch https://www.python.org/ftp/python/$PYV/python-$PYV-aarch64-linux-android.tar.gz 7d4ee7897a964d7045a4f0938d19491583a5e747165d69ad25dfa038189e8ab4
 fetch https://files.pythonhosted.org/packages/39/01/6516910f546fbb996068207b9dd0229b14bc8dae223114d5e0e27d3cad11/capstone-5.0.9.tar.gz 0429af292ddc604d3c9344696807e281d5e728db029f00e6a4ea9e3bff1aac9e
 fetch https://files.pythonhosted.org/packages/57/51/f1b86d93029f418033dddf9b9f79c8d2641e7454080478ee2aab5123173e/lz4-4.4.5.tar.gz 5f0b9e53c1e82e88c10d7c180069363980136b9d7a8306c4dca4f760d60c39f0
+fetch https://www.python.org/ftp/python/$PYV/Python-$PYV.tar.xz 700b6544c39dab58dcde2d9358e77a3408995aa1bf9fa6eb51105432fe4e6335
+fetch https://github.com/facebook/zstd/releases/download/v1.6.0/zstd-1.6.0.tar.gz 2ba599ae2a257976278e7e71e998433a387bfd18aa7b78678229fd5d84f5e9b8
+fetch https://github.com/tukaani-project/xz/releases/download/v5.4.6/xz-5.4.6.tar.bz2 913851b274e8e1d31781ec949f1c23e8dbcf0ecf6e73a2436dc21769dd3e6f49
 rm -rf $W/src $W/py; mkdir -p $W/src $W/py
 tar -xzf $W/dl/python-$PYV-aarch64-linux-android.tar.gz -C $W/py
 tar -xzf $W/dl/capstone-5.0.9.tar.gz -C $W/src
 tar -xzf $W/dl/lz4-4.4.5.tar.gz -C $W/src
+tar -xzf $W/dl/zstd-1.6.0.tar.gz -C $W/src
+tar -xjf $W/dl/xz-5.4.6.tar.bz2 -C $W/src
+tar -xJf $W/dl/Python-$PYV.tar.xz -C $W/src Python-$PYV/Modules Python-$PYV/Android
 P=$W/py/prefix; INC=$P/include/python3.14; SFX=cpython-314-aarch64-linux-android.so
 S=$W/stage; rm -rf $S $W/build; mkdir -p $S/lib $S/bin $S/python/lib $W/build
 cp -R $P/lib/python3.14 $S/python/lib/
@@ -53,6 +59,25 @@ cp $L/lz4/block/__init__.py $SP/lz4/block/
 EXT=(-shared -fPIC -O2 -I$INC -I$L/lz4libs -L$P/lib -lpython3.14 -Wl,-z,max-page-size=16384)
 $=CC $EXT -o $SP/lz4/_version.$SFX $L/lz4/_version.c $L/lz4libs/lz4.c $L/lz4libs/lz4hc.c
 $=CC $EXT -o $SP/lz4/block/_block.$SFX $L/lz4/block/_block.c $L/lz4libs/lz4.c $L/lz4libs/lz4hc.c
+# _zstd and _lzma again, from the same sources (CPython's modules, zstd 1.6.0, xz 5.4.6; single-threaded as there), optimized. python.org's Android build has both libraries
+# unoptimized (its CFLAGS replace their own -O3 / -O2): shaders compressed 8 times slower and packs, .zs files and LZMA bundles read 5 to 9 times slower on the phone
+# (docs/reference/packing.md). The compressed bytes are the same. The library sources must stay at the versions of CPython's Android/android.py
+M=$W/src/Python-$PYV/Modules; Z=$W/src/zstd-1.6.0/lib; X=$W/src/xz-5.4.6; DL=$S/python/lib/python3.14/lib-dynload
+grep -q '"zstd-1.6.0-' $W/src/Python-$PYV/Android/android.py && grep -q '"xz-5.4.6-' $W/src/Python-$PYV/Android/android.py || { echo "[RED] CPython $PYV is built with another zstd or xz than this script"; exit 1; }
+OPT=(-shared -fPIC -O3 -DNDEBUG -fvisibility=hidden -D__BIONIC_NO_PAGE_SIZE_MACRO -I$INC -I$INC/internal -ffile-prefix-map=$W/src=. -L$P/lib -lpython3.14 -Wl,-z,max-page-size=16384)
+$=CC $OPT -DPy_BUILD_CORE_MODULE -DZSTDLIB_VISIBLE= -DZSTDLIB_HIDDEN= -DZDICTLIB_VISIBLE= -DZSTDERRORLIB_VISIBLE= -I$Z -I$M/_zstd -o $DL/_zstd.$SFX \
+  $M/_zstd/*.c $Z/common/*.c $Z/compress/*.c $Z/decompress/*.c $Z/dictBuilder/*.c
+cmake -S $X -B $W/build/xz -G Ninja -DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-31 \
+  -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DCMAKE_C_FLAGS="-fvisibility=hidden -ffile-prefix-map=$W/src=." > $W/build/xz.log
+ninja -C $W/build/xz liblzma.a >> $W/build/xz.log
+$=CC $OPT -DPy_BUILD_CORE_MODULE -DLZMA_API_STATIC -I$X/src/liblzma/api -o $DL/_lzma.$SFX $M/_lzmamodule.c $W/build/xz/liblzma.a
+# _sha2 again, with the CPU's SHA-256 instructions (sha256_armv8.c): hashlib uses it, as OpenSSL (4.5 MB) is not shipped, and its portable C was a quarter as fast
+$=CC -fPIC -O3 -DNDEBUG -fvisibility=hidden -ffile-prefix-map=$W/src=. -I$M/_hacl -I$M/_hacl/include -DSHA256_WEAK -include $HERE/sha256_armv8.c -c $M/_hacl/Hacl_Hash_SHA2.c -o $W/build/Hacl_Hash_SHA2.o
+$=CC $OPT -DPy_BUILD_CORE_MODULE -I$M/_hacl -I$M/_hacl/include -o $DL/_sha2.$SFX $M/sha2module.c $W/build/Hacl_Hash_SHA2.o $HERE/sha256_armv8.c
+for m in _zstd _lzma _sha2; do
+  $BIN/llvm-strip --strip-debug $DL/$m.$SFX
+  if grep -qaF -e "$HOME" -e "$W" $DL/$m.$SFX; then echo "[RED] $DL/$m.$SFX names this machine's folders"; exit 1; fi
+done
 # libnxpack.so (dm_pack.c: the C entry and the JNI one, class dev.nxnative.android.PackNative) and the test runner
 cp $P/lib/libpython3.14.so $S/lib/
 $=CC -shared -fPIC -O2 -Wall -I$INC -o $S/lib/libnxpack.so $HERE/dm_pack.c $HERE/../../dm/gfx/tools/yaz0.c -L$P/lib -lpython3.14 -Wl,-z,max-page-size=16384

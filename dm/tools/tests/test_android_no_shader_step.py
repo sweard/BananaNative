@@ -122,15 +122,12 @@ class Wiring(unittest.TestCase):
     def test_no_shader_build_is_offered(self):
         od = (OD / 'Ondevice.java').read_text(encoding='utf-8')
         self.assertIn('shaders = lp != null && !ShaderLibs.noShaderStep(r.titleId);', od)
-        self.assertIn('covered && !ShaderLibs.noShaderStep(r.titleId) ? alsoShaders() : null', od)
-        self.assertIn('Ui.Setting all = alsoShaders();', od)
-        self.assertIn('.toggle(a, true, null)', od.split('Ui.Setting alsoShaders() {', 1)[1].split('}', 1)[0])
-        self.assertIn('go.accept(all != null && all.toggle.isChecked())', od)
-        self.assertIn('adopt(r, pd, true, all.toggle.isChecked())', od)
-        self.assertIn('PrepareText.codeOnlyText(ShaderLibs.minutesText(prof.shaderTotal), !ShaderLibs.noShaderStep(r.titleId))', od)   # the dialog does not name the box
-        self.assertIn('String text = covered || ShaderLibs.noShaderStep(r.titleId) ? head + PrepareText.codeOnlyText(', od)   # code only also with DM_VK_LAYER=0
-        pt = (MAIN / 'PrepareText.java').read_text(encoding='utf-8')
-        self.assertIn('if (!offer) return code.replaceAll(', pt)
+        setup = od.split('void askSetup(', 1)[1].split('void adopt(', 1)[0]
+        self.assertIn('boolean none = ShaderLibs.noShaderStep(r.titleId);', setup)
+        self.assertIn('Ui.Choices c = covered && !none ? new Ui.Choices(a)', setup)   # Full or Quick setup only where there is a shader set to choose
+        self.assertIn('none ? Tx.s(R.string.setup_takes_few)', setup)   # code only also with DM_VK_LAYER=0: the time of the code alone
+        self.assertIn('go.accept(c != null && c.picked() == 0)', setup)
+        self.assertIn('adopt(f, pd, true, c.picked() == 0)', od)
         gs = (MAIN / 'GameSettings.java').read_text(encoding='utf-8')
         self.assertIn('boolean build = dump && !ShaderLibs.noShaderStep(g.titleId);', gs)
         self.assertIn('else if (build && w == 1) a.prepareShaders(g);', gs)

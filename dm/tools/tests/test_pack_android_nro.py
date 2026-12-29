@@ -28,6 +28,11 @@ def nrr(hashes):
     return bytes(d) + b''.join(hashes)
 
 
+def yaz0_literals(body):
+    return b'Yaz0' + struct.pack('>I', len(body)) + bytes(8) + b''.join(
+        b'\xff' + body[i:i + 8] for i in range(0, len(body), 8))
+
+
 class Collect(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
@@ -61,6 +66,17 @@ class Collect(unittest.TestCase):
         self.assertEqual(list(got), ['nro0'])
         self.assertEqual(got['nro0'].read_bytes(), self.body)
 
+        # An add-on may use the application's dictionary alongside Yaz0 modules.
+        addon = self.rom.parent / 'addon'
+        addon.mkdir()
+        (self.rom / 'mod.nro.zs').rename(addon / 'mod.nro.zs')
+        other = nro(tag=b'y')
+        (self.rom / 'second.snro').write_bytes(yaz0_literals(other))
+        (addon / 'extra.nrr').write_bytes(nrr([hashlib.sha256(other).digest()]))
+        got = pack_android.collect_nros(self.exe, self.rom, self.work, in_process=True, extra_romfs=(addon,))
+        self.assertEqual({p.read_bytes() for p in got.values()}, {self.body, other})
+        self.assertIn('zstd addon1/mod.nro.zs', (self.work / 'android-nro/nro.tsv').read_text())
+
     def test_collected_once_then_reused(self):
         got = self.collect()
         self.assertEqual(list(got), ['nro0']); self.assertEqual(got['nro0'].read_bytes(), self.body)
@@ -71,6 +87,46 @@ class Collect(unittest.TestCase):
         other = nro(tag=b'y'); (self.rom / 'two.nro').write_bytes(other)
         (self.rom / 'game.nrr').write_bytes(nrr([hashlib.sha256(self.body).digest(), hashlib.sha256(other).digest()]))
         self.assertEqual(sorted(self.collect()), ['nro0', 'nro1'])
+
+    def test_compressed_addon_nros_and_cache_invalidation(self):
+        import romfs_image
+
+        addon = self.rom.parent / 'addon'
+        addon.mkdir()
+        other = nro(tag=b'd')
+        (self.rom / 'game.nrr').write_bytes(nrr([hashlib.sha256(self.body).digest(), hashlib.sha256(other).digest()]))
+        for suffix in ('.snro', '.nro.szs'):
+            with self.subTest(suffix=suffix):
+                compressed = addon / ('module' + suffix)
+                compressed.write_bytes(yaz0_literals(other))
+                image = addon.with_suffix(suffix + '.img')
+                romfs_image.pack(addon, image)
+                got = pack_android.collect_nros(self.exe, self.rom, self.work, in_process=True, extra_romfs=(image,))
+                self.assertEqual({p.read_bytes() for p in got.values()}, {self.body, other})
+                self.assertIn(f'yaz0 addon1/module{suffix}', (self.work / 'android-nro/nro.tsv').read_text())
+                with mock.patch.object(pack_android, 'run_in_process', side_effect=AssertionError('collected again')):
+                    self.assertEqual(pack_android.collect_nros(self.exe, self.rom, self.work, in_process=True, extra_romfs=(image,)), got)
+                compressed.unlink()
+        with self.assertRaises(pack_android.Error): self.collect()
+
+    def test_addon_can_supply_the_only_nrr(self):
+        (self.rom / 'game.nrr').unlink()
+        addon = self.rom.parent / 'addon'
+        addon.mkdir()
+        (addon / 'module.nrr').write_bytes(nrr([hashlib.sha256(self.body).digest()]))
+        got = pack_android.collect_nros(self.exe, self.rom, self.work, in_process=True, extra_romfs=(addon,))
+        self.assertEqual(got['nro0'].read_bytes(), self.body)
+
+    def test_same_size_addon_nrr_change_recollects(self):
+        addon = self.rom.parent / 'addon'
+        addon.mkdir()
+        for tag in (b'a', b'b'):
+            (addon / (tag.decode() + '.snro')).write_bytes(yaz0_literals(nro(tag=tag)))
+        for tag in (b'a', b'b'):
+            other = nro(tag=tag)
+            (addon / 'extra.nrr').write_bytes(nrr([hashlib.sha256(other).digest()]))
+            got = pack_android.collect_nros(self.exe, self.rom, self.work, in_process=True, extra_romfs=(addon,))
+            self.assertEqual({p.read_bytes() for p in got.values()}, {self.body, other})
 
     def test_no_nrr_no_nros(self):
         (self.rom / 'game.nrr').unlink()

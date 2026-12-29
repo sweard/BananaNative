@@ -195,6 +195,24 @@ class LauncherJvm(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which('cc'), 'no C compiler')
+class RecoveryErrors(unittest.TestCase):
+    def test_unreadable_journal_and_staging_tree(self):
+        for call, definition in (
+            ('metadata', '#define lstat(p,s) (strstr(p, ".restore/") ? (errno = EIO, -1) : lstat(p,s))'),
+            ('read', '#define read(fd,p,n) (errno = EIO, -1)'),
+            ('readdir', '#define readdir(d) (errno = EIO, (struct dirent *)0)'),
+        ):
+            with self.subTest(call=call), tempfile.TemporaryDirectory() as tmp:
+                d = Path(tmp)
+                save = scenarios(d)['pend1'](d / 'case')
+                (d / 'recover.c').write_text(HARNESS % (definition + '\n' + swap_code()))
+                subprocess.run(['cc', '-std=gnu11', '-o', str(d / 'recover'), str(d / 'recover.c')], check=True)
+                before = tree(d / 'case')
+                subprocess.run([str(d / 'recover'), str(save)], check=True)
+                self.assertEqual(tree(d / 'case'), before)
+
+
+@unittest.skipUnless(shutil.which('cc'), 'no C compiler')
 class Delta(unittest.TestCase):
     def test_stage_and_publish(self):
         # Exercise the actual Android staging and publication functions on a temporary filesystem.

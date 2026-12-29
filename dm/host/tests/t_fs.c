@@ -619,6 +619,26 @@ int main(void) {
     const char *sp = getenv("TMPDIR"); snprintf(root, sizeof root, "%s/t_fs.XXXXXX", sp ? sp : "/private/tmp");
     if (!mkdtemp(root)) { perror("mkdtemp"); return 1; }
     bcat_test(root);
+    {
+        int64_t s, j, ms, mj;
+        unsetenv("DM_SAVE");
+        snprintf(p, sizeof p, "%s/control.nacp", root);
+        setenv("DM_CONTROL_NACP", p, 1);
+        CHECK(h_fs_SaveSize(&s, &j, NULL) == RES_OK && s > j && j >= 0x1e00040 + 0x8000,
+              "without control data the journal holds a 30 MiB transaction plus header and metadata");
+        CHECK(h_fs_SaveSizeMax(&ms, &mj) == RES_OK && ms == s && mj == j,
+              "fallback maximum agrees with the account save");
+        CHECK(h_fs_DeviceSaveSize(&ms, &mj) == RES_OK && ms == s && mj == j,
+              "device and account saves use the same fallback");
+        int64_t base[] = {8 << 20, 1 << 20};
+        int fd = open(p, O_CREAT | O_WRONLY, 0600);
+        CHECK(fd >= 0 && pwrite(fd, base, sizeof base, 0x3080) == sizeof base, "write control sizes");
+        if (fd >= 0) close(fd);
+        CHECK(h_fs_SaveSize(&s, &j, NULL) == RES_OK && s == base[0] && j == base[1],
+              "a smaller declared journal takes precedence");
+        unsetenv("DM_CONTROL_NACP");
+        unlink(p);
+    }
     {   // cache storage mounts: <DM_TEMP>_cache<index>
         char temp[1100], c[1200]; snprintf(temp, sizeof temp, "%s/temp2", root); setenv("DM_TEMP", temp, 1);
         {   // one mount name for the cache storages in turn, unmounted in between (Taiko no Tatsujin: Rhythm Festival mounts index 1, unmounts, mounts index 2, all as "MyIndexCache")

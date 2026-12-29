@@ -230,6 +230,11 @@ public final class LauncherJvmTest {
         wtQuality();
         otherGames();
         // The default frame limit (build.gradle fpsLimitOf, the 16th column): game.tsv fps_limit, 0 without the column, an empty one or a bad value
+        String prefix = "010015100B514000\tWonder\t0\tx" + "\t".repeat(10);
+        Profile step = Profile.parse(prefix + "step").get(0);
+        Profile rate = Profile.parse(prefix + "1").get(0);
+        check(step.decoupled && step.floatStep, "floating step needs game interval fallback");
+        check(rate.decoupled && !rate.floatStep, "rate division keeps display pacing");
         Profile lim = Profile.parse("0400486024DEC000\tO\t0\tx\t\t\t\t\t\t\t\t\t\t\t\t30").get(0);
         check(lim.fpsLimit == 30 && !lim.decoupled && !lim.drs, "fps_limit column: " + lim.fpsLimit);
         check(l.get(0).fpsLimit == 0 && Profile.parse("0400486024DEC000\tO\t0\tx\t\t\t\t\t\t\t\t\t\t1\t\t").get(0).fpsLimit == 0
@@ -688,6 +693,12 @@ public final class LauncherJvmTest {
         SaveStore.copyTree(new File(b.dir, "device"), ad);
         write(SaveStore.setFile(s), s.getAbsolutePath() + "\t" + am.getAbsolutePath() + "\n" + d.getAbsolutePath() + "\t" + ad.getAbsolutePath() + "\n");
         write(SaveStore.marker(s, 1), am.getAbsolutePath());
+        File blocked = SaveStore.marker(d, 2);
+        check(blocked.mkdir(), "block access to the second device marker");
+        try { SaveStore.recover(s); check(false, "unknown device journal must stop both parts"); }
+        catch (IOException expected) { n++; }
+        check(SaveStore.setFile(s).isFile() && am.isDirectory() && ad.isDirectory(), "restore stays staged on marker error");
+        check(blocked.delete(), "remove the synthetic obstruction");
         check(SaveStore.recover(s), "recover finds the set file");
         check(SaveStore.scan(s).diff(wantMain) == null && SaveStore.scan(d).diff(wantDev) == null && !SaveStore.pending(s) && !am.exists() && !ad.exists(), "both parts finished");
         // a set file naming another folder is refused
@@ -716,6 +727,12 @@ public final class LauncherJvmTest {
         write(new File(a, "x/x.bin"), "x");
         SaveStore.Manifest want = SaveStore.scan(a);
         write(SaveStore.marker(s, 1), a.getAbsolutePath());
+        File unreadable = new File(a.getPath()) {
+            private static final long serialVersionUID = 1L;
+            @Override public File[] listFiles() { return null; }
+        };
+        try { SaveStore.stagedFiles(unreadable); check(false, "unreadable staging directory is not empty"); }
+        catch (IOException expected) { n++; }
         check(SaveStore.recover(s), "recover finds the marker");
         check(SaveStore.scan(s).diff(want) == null && !SaveStore.pending(s) && !a.exists(), "the swap was finished");
         check(!SaveStore.recover(s), "nothing left to recover");

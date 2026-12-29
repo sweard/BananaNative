@@ -74,8 +74,8 @@ typedef struct {
     int64_t hw_tag_last;   // the last time given to MediaCodec this stream (us; -1: none, cv_hw_tag)
     struct { uint64_t seq; int64_t tag, ts; } hw_sent[256];   // the packets in flight (at most STALL + its picture queue): MediaCodec's time, the packet, the game's time
     int keep_key;   // the index in keep of a key frame that came while pictures of the group before it were still inside the hardware decoder (0: none; cv_keep_packet)
-    vpx_image_t *rq[CV_RQMAX]; int64_t rq_ts[CV_RQMAX]; int nrq, eos_after;   // pictures past the room of their call (a replay after a failure, the hardware decoder drained at the
-                                    // end of the stream), given before any later one (cv_decode, cv_rq_feed); eos_after: the end of the stream goes with the last of them
+    vpx_image_t *rq[CV_RQMAX]; int64_t rq_ts[CV_RQMAX]; int nrq, eos_after, eos_empty;   // pictures past the room of their call (a replay after a failure, the hardware decoder drained at the
+                                    // end of the stream), given before any later one (cv_decode, cv_rq_feed); eos_after: signal the end after them, separately for an empty input
     char hw_name[64];   // the hardware decoder's name for the log (cv_backend), set under the decoder lock (empty: libvpx): the decode thread frees hw without it when it fails
 #endif
     struct { cv_pool *pool; uint32_t pidx; int reg, filled; uint32_t gen, filled_gen; uint16_t w, h; int64_t ts; uint8_t eos; } buf[CV_BUFS];
@@ -663,13 +663,17 @@ static int vpx_key(int codec, const uint8_t *p, uint64_t n) {
     if (p[0] >> (7 - bit) & 1) return 0;   // show_existing_frame
     return !(p[0] >> (6 - bit) & 1);       // frame_type 0: a key frame
 }
-// rq into the pictures waiting for buffers while they have room, the end of the stream with the last of them (eos_after); decoder lock held, on the thread that decodes
+// rq into the pictures waiting for buffers while they have room, then the end of stream (eos_after); decoder lock held, on the thread that decodes
 // (the decode thread, cv_worker; with none the submitting one, drain_from)
 static void cv_rq_feed(cv_dec *d) {
     int k = 0;
     for (; k < d->nrq && cv_room(d) - d->nheld > 0; k++) cv_hold(d, d->rq[k], d->rq_ts[k]);
     memmove(d->rq, d->rq + k, sizeof d->rq[0] * (size_t)(d->nrq - k)); memmove(d->rq_ts, d->rq_ts + k, sizeof d->rq_ts[0] * (size_t)(d->nrq - k)); d->nrq -= k;
-    if (!d->nrq && d->eos_after) { d->eos_after = 0; if (d->nheld) d->held_eos[d->nheld - 1] = 1; else d->eos_pending = 1; }
+    if (!d->nrq && d->eos_after) {
+        d->eos_after = 0;
+        if (!d->eos_empty && d->nheld) d->held_eos[d->nheld - 1] = 1;
+        else d->eos_pending = 1;
+    }
 }
 // The packets kept for libvpx (cv_hw_failed) start at the stream's last key frame. A new key frame drops the ones before it only once the hardware decoder gave every picture
 // of them (its last picture's packet reached the last of those): dropped at once, a failure at the key frame (its send) with a picture of the group before it
@@ -799,15 +803,17 @@ static int cv_decode1(cv_dec *d, const void *data, uint64_t size, int64_t ts, bo
     return n;
 }
 // A packet's pictures wait for released buffers (end of stream marks the last one, or comes as a buffer of its own); decoder lock held
-static void cv_deliver(cv_dec *d, vpx_image_t **pic, const int64_t *pts, int n, bool eos, uint64_t dec_ns, int counted) {
+static void cv_deliver(cv_dec *d, vpx_image_t **pic, const int64_t *pts, int n, bool eos, uint64_t dec_ns, uint64_t size) {
     int got = 0; for (int k = 0; k < n; k++) got += cv_hold(d, pic[k], pts[k]);
 #if PLAT_ANDROID
     if (!d->hw) d->hw_name[0] = 0;   // the hardware decoder failed in this call (cv_hw_failed, without the lock): the log names libvpx from now
-    if (eos && d->nrq) d->eos_after = 1; else   // pictures still queued: the end of the stream goes with the last of them (cv_rq_feed)
+    if (eos && d->nrq) { d->eos_after = 1; d->eos_empty = !size; } else
 #endif
-    if (eos) { if (got) d->held_eos[d->nheld - 1] = 1; else d->eos_pending = 1; }
+    // A zero-byte drain can return delayed pictures from earlier packets. Its
+    // empty marker follows those pictures, just as on a synchronous decoder.
+    if (eos) { if (size && got) d->held_eos[d->nheld - 1] = 1; else d->eos_pending = 1; }
     if (cv_stat_on()) {
-        if (counted && d->st.ndec < CV_STAT_N) d->st.dec_ms[d->st.ndec++] = (float)(dec_ns / 1e6);
+        if ((size || eos) && d->st.ndec < CV_STAT_N) d->st.dec_ms[d->st.ndec++] = (float)(dec_ns / 1e6);
         d->st.held_sum += (uint32_t)d->nheld; d->st.held_n++; if ((uint32_t)d->nheld > d->st.held_max) d->st.held_max = (uint32_t)d->nheld;
         cv_stat_tick(d, now_ns());
     }
@@ -846,7 +852,7 @@ static void *cv_worker(void *a) {
         // Submit signalled for this packet when it took it (drain took = 1); here the event rises only if room came back. Signalling again (took = 1) gave two signals for one
         // packet, and Mario Tennis Fever's player counts each as a packet it may send (CV_HOLD)
         int before = cv_load(d); d->nq--; d->busy = 0;
-        if (gen == d->qgen && !d->quit) { cv_deliver(d, pic, pts, n, p->eos, dns, p->size || p->eos); drain_from(d, 0, before); }
+        if (gen == d->qgen && !d->quit) { cv_deliver(d, pic, pts, n, p->eos, dns, p->size); drain_from(d, 0, before); }
         else {   // decoded across a Stop / Flush or Finalize: given up, with the pictures it queued past its room (rq), which the next loop would have fed into the new stream
             for (int k = 0; k < n; k++) cv_img_free(pic[k]);
 #if PLAT_ANDROID
@@ -900,7 +906,7 @@ static Result cv_dec_submit(uint64_t *out, void *t, const void *data, uint64_t s
     } else {
         vpx_image_t *pic[CV_HOLDMAX]; int64_t pts[CV_HOLDMAX]; uint64_t t0 = now_ns();
         int n = cv_decode(d, data, size, ts, eos, pic, pts, cv_room(d) - d->nheld);
-        cv_deliver(d, pic, pts, n, eos, now_ns() - t0, size || eos);
+        cv_deliver(d, pic, pts, n, eos, now_ns() - t0, size);
     }
     *out = ++d->submits; d->stream_pkts++;
     drain(d, 1);

@@ -8,29 +8,46 @@ layout(std430, binding = 1) buffer Ctl { uint ctl[]; };
 layout(std430, binding = 2) buffer Arena { uint a[]; };
 layout(push_constant) uniform P { uint first, n, cap, pad; } pc;   // the batch's first record, its records, the arena's words
 
-// words arena words aligned to align, or ~0 when the arena has no room (the counter keeps growing past it: the host reads how much the submission wanted)
-uint alloc(uint words, uint align) {
-    uint want = words + align - 1u;
-    uint b = atomicAdd(ctl[VKA_MEMU_CTL_COUNTER], want);
-    atomicMax(ctl[VKA_MEMU_CTL_ASKED], b + want);
-    uint o = (b + align - 1u) / align * align;
-    return b <= pc.cap && want <= pc.cap - b ? o : 0xffffffffu;
+// The setup and distribution passes share the first record's zeroed cursor. Each
+// new batch starts after the previous draws have consumed their arena (MEMU_SETUP).
+// Reserve only the alignment gap actually needed. Saturate the requested end so a
+// large indirect count can never wrap the cursor and alias another draw's output.
+uint allocGroups(inout uint groups, uint stride, uint alignment, uint kind) {
+    if (groups == 0u) return 0u;
+    uint cursor = pc.first * VKA_MEMU_REC_WORDS + VKA_MEMU_R_CURSOR;
+    uint old = atomicAdd(r[cursor], 0u), base, end;
+    for (;;) {
+        uint pad = (alignment - old % alignment) % alignment;
+        base = old + min(pad, ~old);
+        end = groups > (~base / stride) ? 0xffffffffu : base + groups * stride;
+        uint seen = atomicCompSwap(r[cursor], old, end);
+        if (seen == old) break;
+        old = seen;
+    }
+    atomicMax(ctl[VKA_MEMU_CTL_ASKED], end);
+    if (end > pc.cap) {
+        if (atomicCompSwap(ctl[VKA_MEMU_CTL_CAP], 0u, pc.cap) == 0u) {
+            ctl[VKA_MEMU_CTL_BASE] = base;
+            ctl[VKA_MEMU_CTL_GROUPS] = groups;
+            ctl[VKA_MEMU_CTL_STRIDE] = stride;
+            ctl[VKA_MEMU_CTL_BATCH] = pc.n;
+            ctl[VKA_MEMU_CTL_KIND] = kind;
+        }
+        if (pc.n > 1u) atomicMax(ctl[VKA_MEMU_CTL_OVERFLOW], ~pc.n);
+        groups = base < pc.cap ? (pc.cap - base) / stride : 0u;
+    }
+    return groups == 0u ? 0u : base;
 }
-// The mesh output of record R for want mesh workgroups: its regions, its mesh dispatch and its draw. Nothing drawn when the arena has no room
+
+// Keep vertex and index data in one allocation. Separate allocations could
+// strand the whole vertex region if a different draw claimed the tail first.
 void place(uint R, uint want) {
     uint flags = r[R + VKA_MEMU_R_FLAGS], vs = r[R + VKA_MEMU_R_VSTRIDE], ps = r[R + VKA_MEMU_R_PSTRIDE], vw = r[R + VKA_MEMU_R_VW], dv = r[R + VKA_MEMU_R_DRAWV];
     r[R + VKA_MEMU_R_WANT] = want;
-    uint per = (flags & VKA_MEMU_F_INTERLEAVED) != 0u ? vs : vs + ps;
-    uint total = min(want, pc.cap / max(per, 1u)), vb = 0u, pb = 0u;   // (total x words stays within 32 bits)
-    if ((flags & VKA_MEMU_F_INTERLEAVED) != 0u) {
-        vb = total != 0u ? alloc(total * vs, vs) : 0u;
-        pb = vb + r[R + VKA_MEMU_R_MAXV] * vw;
-        if (vb == 0xffffffffu) { total = 0u; vb = pb = 0u; }
-    } else {
-        vb = total != 0u ? alloc(total * vs, vw) : 0u;
-        pb = total != 0u ? alloc(total * ps, 1u) : 0u;
-        if (vb == 0xffffffffu || pb == 0xffffffffu) { total = 0u; vb = pb = 0u; }
-    }
+    bool interleaved = (flags & VKA_MEMU_F_INTERLEAVED) != 0u;
+    uint total = want;
+    uint vb = allocGroups(total, interleaved ? vs : vs + ps, interleaved ? vs : vw, (flags & VKA_MEMU_F_TASK) != 0u ? 2u : 0u);
+    uint pb = total == 0u ? 0u : vb + (interleaved ? r[R + VKA_MEMU_R_MAXV] * vw : total * vs);
     uint mx = max(min(r[R + VKA_MEMU_R_MAXG], 65535u), 1u);
     uint x = min(total, mx);
     r[R + VKA_MEMU_R_TOTAL] = total; r[R + VKA_MEMU_R_VBASE] = vb; r[R + VKA_MEMU_R_PBASE] = pb;

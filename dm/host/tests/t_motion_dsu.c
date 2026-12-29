@@ -81,6 +81,10 @@ static void switches(void) {
     CHECK(dsu_slots_parse("Joy-Con Virtual Gamepad 1,0,0,Joy-Con Virtual Gamepad 2", 8, t) && !strcmp(D(0), "Joy-Con Virtual Gamepad 1") && P(0) == -1
           && !D(1)[0] && P(1) == -1 && !strcmp(D(3), "Joy-Con Virtual Gamepad 2"), "device names, by slot");
     CHECK(dsu_slots_parse("2nd pad", 8, t) && !strcmp(D(0), "2nd pad"), "a name that starts with a digit is a name");
+    CHECK(dsu_slots_parse("Joy-Con Virtual Gamepad 1,0,0,Joy-Con Virtual Gamepad 1:left", 8, t) && !t[0].left && t[3].left && !strcmp(D(3), "Joy-Con Virtual Gamepad 1"),
+          "':left': the left Joy-Con of that device's pair, the name without it");
+    CHECK(dsu_slots_parse("2:left", 8, t) && P(0) == 1 && t[0].left && !D(0)[0], "':left' after a player number");
+    CHECK(!dsu_slots_parse(":left", 8, t), "':left' alone is no entry");
     char longname[DSU_DEVICE_NAME + 1]; memset(longname, 'x', DSU_DEVICE_NAME); longname[DSU_DEVICE_NAME] = 0;
     CHECK(!dsu_slots_parse("9", 8, t) && !dsu_slots_parse("1,,2", 8, t) && !dsu_slots_parse("1,2,3,4,5", 8, t) && !dsu_slots_parse("1,", 8, t)
           && !dsu_slots_parse(longname, 8, t), "bad mappings: no such player, an empty slot, a fifth slot, a trailing comma, a name too long");
@@ -103,6 +107,12 @@ static void routes(void) {
     dsu_routes_resolve(t, (const int[DSU_SLOTS]){0, 0, 0, 0}, driving, rival);
     CHECK(driving[1] == 0 && driving[0] == -1 && driving[2] == -1 && driving[3] == -1 && rival[0] == 1 && rival[2] == 1 && rival[3] == 1,
           "four on one player: the others name the slot that drives it");
+    dsu_slots_parse("Pad A,0,0,Pad A:left", 8, t);
+    dsu_routes_resolve(t, (const int[DSU_SLOTS]){0, -1, -1, 0}, driving, rival);
+    CHECK(driving[0] == 0 && driving[3] == 0 && rival[3] == -1, "a pair's own and left Joy-Con slots on one player: different streams, no collision");
+    dsu_slots_parse("1:left,0,0,Pad A:left", 8, t);
+    dsu_routes_resolve(t, (const int[DSU_SLOTS]){0, -1, -1, 0}, driving, rival);
+    CHECK(driving[0] == -1 && rival[0] == 3 && driving[3] == 0, "two left Joy-Con slots on one player collide");
     dsu_routes_resolve(t, (const int[DSU_SLOTS]){-1, -1, -1, -1}, driving, rival);
     CHECK(driving[0] == -1 && rival[0] == -1 && rival[1] == -1, "slots that want no one collide with nothing");
 }

@@ -1,6 +1,6 @@
 # Mewgenics (`04009B802881A000`)
 
-A Switch 2 game: base game v0 (display version 1.1.21220, Nicalis), SDK 21.4.4 (`Ounce`). Glaiel's own engine: an SWF/AVM2 runtime (`glaielswf`) playing Nicalis' pre-processed SWF files (`.pswf`), on SDL3. **It renders with Vulkan, not NVN**, through SDL3's GPU layer. Status: **bring-up on Android**; played on one phone, see [Android](#android).
+A Switch 2 game: base game v0 (display version 1.1.21220, Nicalis), SDK 21.4.4 (`Ounce`). Glaiel's own engine: an SWF/AVM2 runtime (`glaielswf`) playing Nicalis' pre-processed SWF files (`.pswf`), on SDL3. **It renders with Vulkan, not NVN**, through SDL3's GPU layer. Status: **plays on Android**, on a 12 GB and an 8 GB device, see [Android](#android).
 
 Tags: **[V]** checked against the game files or the host source, **[I]** inferred, not run.
 
@@ -91,10 +91,34 @@ Frame limits above 60 (`guest_vk high_rate`, the launcher's 120 and 90 fps), mea
 - At 120 fps in the house the CPU reached 95 °C and the GPU 86 °C over 10 minutes; the thermal status stayed 0 (none).
 - The title stalls once for about 0.2 s some 55 s after Play, at every limit; the cause is open.
 
+Longer play and an 8 GB device, December 2026 [V, run]:
+
+- **8 GB, Retroid Pocket Nova, Turnip R4, RAM saver on, 60 fps:** one session of 2 h 31 min in one process: 15 days, 9 battles, 123 saves, 7 returns to the menu with the save loaded again; no crash. 17 of 1,817 windows of 5 s were below 55 fps. The save started as a house of 70 cats and had 26 at the end. The app had at most 1,719 MiB resident, at the end (1,440 MiB after one hour, 1,645 after two), and at least 1,844 MiB of the device's memory stayed available. Android stopped apps in the background at most cold starts and twice in play; with RAM saver on it did not stop the game.
+- **RAM saver** is needed at 8 GB: without it Android stopped the game during the load (one start). At 12 GB the game runs without it, with about 2.3 GB available at the lowest point of the load.
+- **A house of 70 cats, AYN Thor:** 59.9 fps at the 60 cap (one 150 ms stop in 60 s), about 88 fps at the 120 cap (GPU-bound).
+- **Not tried:** later acts, sessions over 2.5 hours, Qualcomm's driver on the Nova.
+
 ## Game speed
 
 - **Cause [V, disassembly and the Thor].** The frame-time function `main+0xaf13e0` snaps each frame to whole periods of a vsync clock (`main+0x140b510`: rate 60.0 and snap flag 1 from its init at `0xaf1540`), and nothing writes the clock's "now". So every frame is exactly 1/60 s of game time, and the game runs at fps / 60 of real speed: 1.73x at the slot list's 103.6 fps, 0.50x at a 30 cap, about 0.88x in the house at 53 fps. Music runs on its own clock. The game's `vsync`, `update_rate` and `framerate_cap` settings do not reach it.
 - **Fix (`patches.py`, `dm/host/android/mewg_clock.c`).** An observation gate on the function's first read of the clock (`0xaf13ec`). While the profile has `guest_vk high_rate`, at every frame limit (60 and none included), the host writes the clock's rate as 1 / the real time since the last frame (1 to 100 ms; a longer gap, a pause or a load, counts as 1/60 s), so the game's own path gives each frame its real length. At the 60 cap (the profile's default) a frame that comes late gets its real length, so a phone that reaches only 54 fps runs the game at real speed, not at 0.9x; at a full 60 fps the rate is 60.0 within the frames' jitter and game time equals real time, as before. If the clock is not in the game's own state when the gate turns on, the gate stays off for the session and writes nothing. `DM_MEWG_CLOCK=off` turns the gate off; `DM_MEWG_CLOCK_LOG=1` logs the game time against real time every 300 frames. A second arm that wrote real time into the clock and let the game's own smoothed path run was tried and dropped: it replays a long gap (a load) afterwards, up to 1.093x real speed over 300 frames with a 134 ms frame.
+
+## Memory
+
+- **What uses it [V, disassembly].** The game unpacks its 44 boot files (3,750 MiB) one after the other through one load buffer (160 MiB), parses them only when all are unpacked, on three threads, and copies everything out (3,717 MiB kept, 1,752 MiB of it bitmaps). It frees each unpacked block after its parse, but freed blocks and the load buffer stay resident, and most of the kept data is not touched for minutes: about 5.1 GB of heap in RAM.
+- **RAM saver** (Game settings, off by default; for the heap Strong does the same; `patches.py`, `dm/host/android/mewg_ram.c`) parses each file right after its unpack, gives back the freed blocks and the load buffer, moves the bitmaps to an unlinked file in the cache folder, and pages out what is finished during the load and the whole heap once after it. `DM_MEWG_RAM=off` leaves the game's memory as it is with RAM saver on.
+- **Measured, AYN Thor (12 GB), Turnip R4, cold starts, off and on (an earlier build of the same method):**
+
+  | | off | on |
+  |---|---|---|
+  | heap in RAM, most during the load | about 5,040 MiB | 815 MiB |
+  | heap in the house: in RAM / in swap | 5,107 / 0 MiB | 315 / 2,371 MiB |
+  | launch to title | 55 s | 64 s |
+  | longest stop when the slot list opens | 0.35-0.39 s | 1.0 s |
+
+- **8 GB, Retroid Pocket Nova (4 GB of zram):** without RAM saver Android stopped the game during the load (one start). With it the game loads and plays there, but Android may still stop background apps during the load.
+- **Cost:** about 1.7 GB is written to the cache folder at every start. With less than about 3 GB of free storage the bitmaps go to swap instead (about 4 GB of swap in all, too much for a phone with 4 GB of it). The page-out waits while less than 400 MiB of swap is free, and the last one gives up after 30 s of that.
+- **The pack needs the gates:** a pack from before them runs as without RAM saver, with a `[RED] mewg ram:` line in the log, until Prepare again.
 
 ## Found on this game
 

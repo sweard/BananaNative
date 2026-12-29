@@ -81,7 +81,8 @@ static inline char *vka_pcf_seal(const char *list, size_t len, uint64_t size, ui
 // What this run knows of the files on disk. kept: the cache file it read and the driver took, or the last one it wrote; not valid after a file was refused, so no stamp ever
 // names a refused one. unchecked: the stamp there was not checked against a file (an older host's, which would vouch for any, or one whose
 // cache file is gone)
-typedef struct { const char *path; vkpg_pcache_stamp kept; vkpg_lib_stamp lib; int unchecked; } vka_pcf_disk;
+// pace: the cache data is written so (NULL: at once); set for each save
+typedef struct { const char *path; vkpg_pcache_stamp kept; vkpg_lib_stamp lib; int unchecked; const vkpg_pace *pace; } vka_pcf_disk;
 
 enum { VKA_PCF_WROTE = 1, VKA_PCF_WROTE_STAMP = 2, VKA_PCF_UNCHANGED = 4, VKA_PCF_FAILED = 8 };   // vka_pcf_save's result bits
 // One save: the stamp (list: vka_pck_format's text), then the cache data unless it is the file already there (always: also then). dev: data's size, device and hash.
@@ -97,7 +98,7 @@ static inline int vka_pcf_save(vka_pcf_disk *d, const char *list, size_t len, co
     if (named) d->unchecked = 0;         // the stamp there is ours now, also when the cache is not written below: later saves need no sync
     if (s > 0) res |= VKA_PCF_WROTE_STAMP;
     if (same && !always) return res | VKA_PCF_UNCHANGED;
-    if (!vkpg_write_atomic(d->path, bt, data, dev->size, sync, t)) return res | VKA_PCF_FAILED;   // the stamp names the kept file too
+    if (!vkpg_write_paced(d->path, bt, data, dev->size, sync, d->pace, t)) return res | VKA_PCF_FAILED;   // the stamp names the kept file too
     if (!named) vkpg_lib_sync(&d->lib, sp, st, NULL, 0, 0, t);   // the old stamp does not name the new file: removed, but only now, so a save that fails before leaves the pair as it was
     d->kept = *dev; d->unchecked = 0;
     return res | VKA_PCF_WROTE;

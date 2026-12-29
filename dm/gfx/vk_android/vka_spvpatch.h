@@ -65,6 +65,7 @@ uint32_t *vka_spv_input_remap(const uint32_t *w, size_t nw, uint64_t map, size_t
 // A module whose only 64-bit integers make physical-storage-buffer pointers from two 32-bit words, rewritten without them for a device that has no shaderInt64 (SPIR-V 1.5:
 // OpBitcast from the vector to the pointer). NULL with *changed 0: nothing to do or not this case (the module as it is)
 uint32_t *vka_spv_no_int64(const uint32_t *w, size_t nw, size_t *out_nw, int *changed, char *err, size_t errn);
+int vka_spv_discards(const uint32_t *w, size_t nw);   // 1 = a pixel shader that can discard a pixel (OpKill, OpTerminateInvocation or a demotion)
 int vka_spv_declares_int64(const uint32_t *w, size_t nw);   // 1 = the module declares the Int64 capability
 
 // A copy that also writes FragDepth to location 0, or NULL for shaders outside the depth-only case.
@@ -74,6 +75,8 @@ uint32_t *vka_spv_precise_depth(const uint32_t *words, size_t count, size_t *out
 // A pixel shader's subgroup shuffles within the reader's quad read through quad operations, in which helper invocations take part (vka_spvpatch.c vka_spv_quad_shuffle):
 // a malloc'd copy (*out_nw words, *changed 1); NULL with err empty when there is nothing to do, NULL with the reason in err when it cannot be made
 uint32_t *vka_spv_quad_shuffle(const uint32_t *w, size_t nw, size_t *out_nw, int *changed, char *err, size_t errn);
+// 1 = the module's subgroup operations are shuffles only and it reads no subgroup built-in but its lane: right at any subgroup size of 32 lanes or more
+int vka_spv_only_shuffles(const uint32_t *w, size_t nw);
 // A pixel shader's early discards ahead of implicit derivatives (an OpKill block of a selection whose other branch reaches them) made demotions to a helper invocation, which
 // stays in its quad for the survivors' derivatives as Metal's discard_fragment does (vka_spvpatch.c vka_spv_kill_demote): a malloc'd copy (*out_nw words, *changed the sites
 // rewritten); NULL with err empty when there is nothing to do, NULL with the reason in err when the module cannot be read. Idempotent
@@ -94,7 +97,11 @@ typedef struct {
 } vka_half_bcast_in;
 uint32_t vka_half_bcast_size(const vka_half_bcast_in *in, const char **why);
 
-// Turn if-blocks that only assign one value into OpSelect (huge compute shaders on older Qualcomm drivers).
+// Turn if-blocks that only assign one value into OpSelect (huge compute shaders on Qualcomm drivers).
 uint32_t *vka_spv_local_selects(const uint32_t *w, size_t nw, size_t *out_nw);
 // Keep retired lanes at workgroup barriers in a straight-line compute reduction.
 uint32_t *vka_spv_reduction_barriers(const uint32_t *w, size_t nw, size_t *out_nw);
+
+// The module's set 0 texel buffers read, written and measured past the elements their views start early by, a count per binding in the uniform block uvec4[16] at set 0
+// `binding` (the word of buffer binding b at b % 64): the accesses rewritten (*out malloc'd, *out_nw words), 0 with *out NULL when there is none, -1 with the reason in err
+int vka_spv_tbuf_skip(const uint32_t *w, size_t nw, uint32_t binding, uint32_t **out, size_t *out_nw, char *err, size_t errn);

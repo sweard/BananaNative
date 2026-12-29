@@ -4,6 +4,8 @@ A Switch 2 game: update v131072, SDK 21.4.4 built for the Switch 2 (`Ounce`), NV
 
 **Status on Android (current):** playable by the project's rule (listed as supported, no bring-up warning): it boots and reaches its first scenes on both the system driver and Turnip, and a player played it from start to finish with no complaints reported (user, 2026-11-15; phone and driver not recorded). Upstream plays on Mac (M4 Pro / M5 Max): title, prologue cinematic, and tutorial flight.
 
+**Android prewarm (v131072, 2026-12-24, open).** Turnip captures supplied 29 additional [draw recipes](vk_prewarm.tsv). The frame-path log recorded a link of at least 16 ms for each pair. Each pair matched only one state in its capture. Startup and gameplay impact remain unmeasured.
+
 ## What it needs
 
 | Setting | Where | Why |
@@ -83,6 +85,7 @@ The v131072 full scan on the AYN Thor matched the profile and found [one shader 
 
 ## Found on this game
 
+- Resolved on Android. Compiling network `abef20ad0d9a9b12` cost 6039 ms on Adreno 740 before SGSR replaced it. With [deferred compilation](../../../docs/reference/rendering.md#android-ndsr-output-formats-and-input-encoding), SGSR ran without a compute lookup over 16 ms through frame 1369. Turnip R4 reused 0 of 17 predicted parts. The [repeat startup hold](../../../docs/reference/rendering.md#graphics-library-preparation-from-metal-captures) fell from 3.5 to 0.4 seconds with all 28 observed graphics requests ready.
 - [The automatic docked tier rendered for a 4K screen on a 1080p phone](../../../docs/reference/services.md#the-automatic-docked-tier-rendered-for-a-4k-screen-on-a-1080p-phone-android) (2026-12-21): the opening at 1536x864 for a 3072x1728 output on the Thor's 1080p panel; now 768x432.
 - [Pushed descriptors corrupt the driver's heap on older Qualcomm drivers](../../../docs/reference/rendering.md#pushed-descriptors-corrupt-the-drivers-heap-on-older-qualcomm-drivers-android) (resolved, 2026-12-21): the opening's crashes on the AYN Thor's system driver (512.676), in `vkEndCommandBuffer` or `vkResetCommandBuffer` some time into the cutscene. A guard allocator caught `vkCmdPushDescriptorSetKHR` writing into a block it had freed. With sets instead of pushes, 6 of 6 runs played the opening through (3 at each command buffer reset), against 4 crashes in 4 runs with pushes.
 - [Non-filterable float views in combined samplers](../../../docs/reference/rendering.md#non-filterable-float-views-in-combined-samplers-android) (resolved, 2026-12-21). Qualcomm validation flagged binding 260, `R32_SFLOAT`. The warning disappeared on retest. The opening still crashed.
@@ -93,6 +96,7 @@ The v131072 full scan on the AYN Thor matched the profile and found [one shader 
 - [GameShare HID feature query opens the service](../../../docs/reference/services.md#gameshare-hid-feature-query-opens-the-service): base v0 aborted at startup on the Mac (upstream nxnative); the host now answers `GetSupportedHidFeatureSet`.
 - [Shared fonts depend on the phone's fonts (one Roboto for six types)](../../../docs/reference/services.md#shared-fonts-depend-on-the-phones-fonts-one-roboto-for-six-types): issue #223; the APK's Noto Sans is now `standard.ttf`, per-type order in the host. Phone check open.
 - SDK 21 socket initialization and overloads, and socket poll with nothing to wait on.
+- [Loopback sockets served offline](../../../docs/reference/services.md#loopback-sockets-served-offline) (update v131072, 2026-12-24): a null read at start (`main+0xbe2ce6c`) once offline socket errors reached libc errno. Its libuv loops wake through a TCP pair on 127.0.0.1, which the host now serves.
 - SDK 21's `OutputStream` on a virtual output device, and SDK 21's hardware Opus decoder manager (`InitializeHardwareOpusDecoderManager`, etc. in `hle_codec.c`).
 - `nn::chat`: `GetChattingUid`, VirtualCamera family, `GetRealtimeAudioLevels`, `ShowLocalCameraConfiguration`, `GetCameraImageProcessingModeForVirtualCamera`.
 - `nn::oe`: `BeginPresentPhotographedContents`, `EndPresentPhotographedContents`, `ExitApplicationAndGoBackToInStoreDemoMenu`.

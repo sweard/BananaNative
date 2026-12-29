@@ -2,6 +2,24 @@
 
 Program `0400E95004038001`, version 3.0.1, SDK 21.4.4 (Ounce), Monolith's engine, NVN2 and Wwise audio.
 
+## Android profile
+
+The merged base (`v0`) and update `v1114112` use the same four module build IDs and the same 22,561 shader keys. Both use the 3.0.1 display settings, the engine interval and the full shader facts including early fragment tests. The targeted scan includes the add-on sources in `shader_files.tsv`. Turnip and FSR 3.1 are the upstream recommendations. The phone output choices and Vela options remain available.
+
+The upstream profile reached about 38–42 FPS at Argentum Bazaar on Adreno 830 with Turnip v27.0.0-R4-patched, compared with about 21 FPS on the system driver. The Turnip run used FSR 3.1 (960×540 to 1280×720), 22:9 Hor+ with centered UI, a 60 FPS cap and a 32 MiB pool threshold. The integrated profile keeps the local 30 FPS engine target and 256 MiB low-memory threshold measured below. It accepts DLSS inputs down to a quarter of the output size. The combined settings have not been measured on device.
+
+## Aspect ratio
+
+Game settings › **Aspect ratio** (`game.tsv` `aspect` rows: `21:9`, `4:3`, `10:9`, `1:1`, plus the launcher's automatic **Screen shape** option matching the device display via `DM_VK_PICTURE_ASPECT=<w>:<h>`) is implemented in `dm/host/android/xc2_wide.c` using 7 observation gates (`OBS_XC2_WIDE = 49`) in [`patches.py`](patches.py) for `main` `v1114112` (`8bef68ed1eebc24bf7278040e63b83f6`):
+
+- **3D camera:** `ml::ScnRenderCam::update` (`main+0x7b8fec` stores freshly computed `aspect = w/h` to `[x19,#0x600]`, `main+0x7b94c0` stores freshly computed `fovy_rad` to `[x19,#0x604]`, before the `tanf` calls at `0x7b95d0` / `0x7b95f4`). Wider pictures use **Hor+** (vertical FOV kept); narrower pictures use **Vert+** (horizontal reach kept via `ws_vertplus_half`).
+- **2D UI layer:** `ml::LayoutRenderer`'s five `SetViewport` call sites before `bl #0x8eb180` (`main+0x924de4`, `0x924e60`, `0x924eec` using `s0, s1` and `main+0x925104`, `0x9251ec` using `s1, s2`) center 16:9 screen targets (`>= 1279×719`) in the middle 16:9 of the picture, keeping 1:1 proportions and preserving 3D-to-HUD marker alignment with the unchanged 16:9 `fw::Camera`.
+- Callback regression test: `dm/host/tests/t_xc2_wide.c` (7 shape cases covering opt-in, build check, `21:9`, `42:19`, `4:3`, `1:1`).
+
+**Open in upstream testing**
+
+- Daytime Argentum Bazaar shows a sharp bright rectangle that fades at dusk (`17:43`–`18:18`) and disappears at night (`19:44`). Verified independent of `xc2_wide.c` (`16:9` vs `22:9`), `DM_VK_DLSS` (FSR 3.1 vs bilinear), Turnip vs Qualcomm, `DM_VK_NDSR=4` vs `1`, compute (`stage 5`), and geometry (`stage 2`); exact fragment shader key bisect remains.
+
 ### Frame rate (3.0.1, Android)
 
 **30 FPS by default** to reduce heat. Choose the game's own rate or 60 in the frame-rate panel to undo it. The December 12 test originally used a per-title `DM_FPS_LIMIT=30`. That wait alone slowed presentation while the game still advanced one 60 Hz tick per frame. Remove that override when upgrading and prepare the game again if the old main fixups lack `MONOLITH_INTERVAL`.
@@ -87,7 +105,7 @@ At the default 600 draws per part all three paths also reached 30.0 FPS. The 144
 
 The merged base package is selected as `v0`. Its Android survey found seven add-ons and 28,446 RomFS files. The four loaded modules match the [upstream 3.0.1 build](https://github.com/seedds/nxnative/tree/56cb4558b88e18bc01017b61d7f34996265ac768/dm/games/0400E95004038001). The host and the loaded modules supply the imports from the omitted DLSS and C runtime modules.
 
-The engine reserves two 60 GiB virtual address ranges. The Android profile requests the 128 GiB alias layout used by the upstream Mac host. This is a virtual reservation. The NPDM declares 96 MiB of system resource.
+The earlier Android profile reserved a 128 GiB alias region for two 60 GiB requests. On this main build, `nnMain` repeats the region initialization performed by `nninitStartup`. The upstream [build-specific patch](patches.py) skips that second request, so a 64 GiB alias region suffices. Re-prepare older packs to apply the cut and aspect-ratio gates together. The NPDM declares 96 MiB of system resource.
 
 ### Shader coverage
 

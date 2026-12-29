@@ -20,6 +20,7 @@ import pack_swap as P   # noqa: E402
 
 GAME = '0400C3F00006E000'
 TSV = f'title_id\t{GAME}\nname\t%s\n'
+OTHER = '010015100B514000'
 TOOLS = {'venv/bin/python': '', 'dotnet/dotnet': '', 'SRC/linux/tools/linux-pack.sh': '', 'SRC/dm/gfx/tools/shader_layer.py': '', 'SRC/dm/gfx/tools/shader_seed.py': '',
          'SRC/dm/gfx/tools/vk_android_build.py': '', 'SRC/dm/gfx/tools/dmsh_xlate_bin/dmsh_xlate.deps.json': '{"targets": {}}', 'SRC/dm/gfx/tools/dmsh_xlate_bin/dmsh_xlate.runtimeconfig.json': ''}
 
@@ -181,12 +182,13 @@ case "$*" in *--file-selection*) ls "$HOME"/Games/*.nup ;; *--list*) [ -e "$HOME
 *--progress*) [ "$CASE" = cancel ] && { while [ ! -e "$HOME/pids" ]; do sleep 0.1; done; exit 1; }; cat > "$HOME/told"; [ "$CASE" = late ] && exit 1; exit 0 ;; *) echo "$*" >> "$HOME/said" ;; esac
 ''', **{f'bin/{x}': '#!/bin/sh\nwhile case "$1" in --*) ;; *) false ;; esac; do shift; done; exec "$@"\n' for x in ('kde-inhibit', 'systemd-inhibit')}})
         put(h / 'data/banananative/packer' / src, {'linux/tools/linux-pack.sh': f'''#!/bin/sh
-while [ "$1" != --out ]; do shift; done; mkdir -p "$2"; echo "$DM_PACKER_COMMIT" > "$HOME/packer"; echo "progress 1 2 translate"; echo "stage: a step"
+echo "$1" > "$HOME/file"; while [ "$1" != --out ]; do shift; done; mkdir -p "$2"; echo "$DM_PACKER_COMMIT" > "$HOME/packer"; echo "progress 1 2 translate"; echo "stage: a step"
 if [ "$CASE" = cancel ]; then   # (silent, deaf to TERM, and with a process in a session of its own that outlives its parent)
   trap "" TERM; (setsid sh -c 'trap "" TERM; echo $$ >> "$HOME/pids.part"; while :; do mkdir -p "$0/late"; sleep 0.1; done' "$2" &); while [ ! -s "$HOME/pids.part" ]; do sleep 0.1; done
   echo $$ >> "$HOME/pids.part"; mv "$HOME/pids.part" "$HOME/pids"; while :; do sleep 1; done
 fi
  [ "$CASE" = fails ] && exit 3; printf '{(TSV % "New").encode("unicode_escape").decode()}' > "$2/pack.tsv"
+ [ "$CASE" != other ] || sed -i 's/^title_id.*/title_id\t{OTHER}/' "$2/pack.tsv"; [ "$CASE" != unnamed ] || sed -i /^title_id/d "$2/pack.tsv"
 '''})
         for f in [*(h / 'bin').iterdir(), h / f'app/usr/bin/nxhost_{GAME}', *(h / 'data/banananative/packer' / x for x in ('venv/bin/python', 'dotnet/dotnet', f'{src}/linux/tools/linux-pack.sh'))]: f.chmod(0o755)
 
@@ -204,7 +206,8 @@ fi
             with self.subTest(linked=linked):
                 if linked: P.shutil.rmtree(self.out); self.out.symlink_to(sd / 'pk')
                 else: put(self.out, {'pack.tsv': TSV % 'Old', 'holiday.jpg': '', 'layer/built': ''})
-                for case, says, name in (('fails', 'Preparing failed', 'Old'), ('cancel', 'Preparing stopped', 'Old'), ('late', 'Preparing stopped', 'Old'), ('', 'New is ready', 'New')):
+                for case, says, name in (('fails', 'Preparing failed', 'Old'), ('cancel', 'Preparing stopped', 'Old'), ('late', 'Preparing stopped', 'Old'),
+                                         ('other', f'its title ID is {OTHER}, not {GAME}', 'Old'), ('unnamed', f'its title ID is not in the pack made from it, not {GAME}', 'Old'), ('', 'New is ready', 'New')):
                     self.assertIn(says, self.prepare(case)); self.assertEqual((self.home / 'packer').read_text(), 'a' * 12 + '\n')
                     if case == 'cancel':
                         pids = (self.home / 'pids').read_text().split(); (self.home / 'pids').unlink(); self.assertEqual(len(pids), 2); self.assertFalse([n for n in pids if Path('/proc', n).exists()])
@@ -212,6 +215,89 @@ fi
                     self.assertEqual((self.out / 'pack.tsv').read_text(), TSV % name); self.assertTrue((self.out / 'layer/built').exists())
                     self.assertEqual({k: v for k, v in tree(self.packs).items() if not k.startswith(GAME + '/') and k != GAME}, beside)
                 self.assertEqual((self.out / 'holiday.jpg').exists(), not linked); self.assertEqual(tree(sd), was)
+
+
+    def test_prepare_without_a_window(self):
+        """AppRun --prepare <game file>: no zenity at all though a display is there, the packer's progress on standard output, a status that tells"""
+        nup = self.home / f'Games/Game [{GAME}].nup'; put(self.out, {'pack.tsv': TSV % 'Old'})
+        def run(*args, case=''):
+            env = {'HOME': str(self.home), 'XDG_DATA_HOME': str(self.home / 'data'), 'XDG_CONFIG_HOME': str(self.home / 'cfg'), 'PATH': f'{self.home}/bin:/usr/bin:/bin', 'DISPLAY': ':99',
+                   'APPDIR': str(self.home / 'app'), 'CASE': case}
+            r = subprocess.run([shutil.which('dash') or 'sh', REPO / 'linux/appimage/AppRun', '--prepare', *args], env=env, capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+            self.assertFalse((self.home / 'said').exists() or (self.home / 'told').exists(), 'a window was asked for')
+            return r.returncode, r.stdout, r.stderr
+        rc, out, err = run(); self.assertEqual((rc, out), (2, '')); self.assertIn('--prepare <game file', err)
+        rc, out, err = run(self.home / 'Games/none.nup'); self.assertEqual((rc, out), (1, '')); self.assertIn('Game file not found', err)
+        put(self.home, {'Games/no id.nup': ''}); rc, out, err = run(self.home / 'Games/no id.nup'); self.assertEqual((rc, out), (1, '')); self.assertIn('has no [title ID]', err)
+        rc, out, err = run(nup, case='fails'); self.assertEqual((rc, out), (1, 'progress 1 2 translate\nstage: a step\n')); self.assertIn('Preparing failed', err)
+        self.assertEqual((self.out / 'pack.tsv').read_text(), TSV % 'Old')
+        rc, out, err = run(nup); self.assertEqual((rc, out), (0, 'progress 1 2 translate\nstage: a step\n')); self.assertIn('New is ready', err)
+        self.assertEqual((self.out / 'pack.tsv').read_text(), TSV % 'New'); self.assertEqual((self.home / 'packer').read_text(), 'a' * 12 + '\n')
+
+    def test_a_signal_stops_a_prepare_without_a_window(self):
+        """One to the process group, or to AppRun's shell alone (what a frontend that knows only the process it started sends): the packer and all it started end,
+        the stage is dropped, the status is 75 and the game keeps its pack"""
+        put(self.out, {'pack.tsv': TSV % 'Old'})
+        env = {'HOME': str(self.home), 'XDG_DATA_HOME': str(self.home / 'data'), 'XDG_CONFIG_HOME': str(self.home / 'cfg'), 'PATH': f'{self.home}/bin:/usr/bin:/bin', 'APPDIR': str(self.home / 'app'), 'CASE': 'cancel'}
+        for name, send in (('the group', lambda p, s: os.killpg(p.pid, s)), ('the shell alone', lambda p, s: p.send_signal(s))):
+            for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+                with self.subTest(to=name, signal=sig.name):
+                    (self.home / 'pids').unlink(missing_ok=True)
+                    p = subprocess.Popen([shutil.which('dash') or 'sh', REPO / 'linux/appimage/AppRun', '--prepare', self.home / f'Games/Game [{GAME}].nup'], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                         text=True, stdin=subprocess.DEVNULL, start_new_session=True)
+                    try:
+                        end = time.monotonic() + 20   # (a Prepare that ends before the packer runs writes no pids: its own words say why)
+                        while not (self.home / 'pids').exists():
+                            if p.poll() is not None or time.monotonic() > end: self.fail(f'the packer did not start (status {p.poll()}): {p.communicate(timeout=5) if p.poll() is not None else "still running"}')
+                            time.sleep(0.05)
+                        send(p, sig); out, err = p.communicate(timeout=20)
+                    finally:   # (a packer left running, deaf as it is, would outlive the test)
+                        left = [int(n) for n in (self.home / 'pids').read_text().split() if Path('/proc', n).exists()] if (self.home / 'pids').exists() else []
+                        for kill, n in ((os.killpg, p.pid), *((os.kill, n) for n in left)):   # (pack_run.py is in the shell's group, the packer in a session of its own;
+                            try: kill(n, signal.SIGKILL)                                      # they hold the pipes communicate reads to their end)
+                            except ProcessLookupError: pass
+                        p.communicate()
+                    self.assertFalse(left, 'the packer was left running')
+                    self.assertEqual(len((self.home / 'pids').read_text().split()), 2)
+                    self.assertEqual(p.returncode, 75); self.assertIn('Preparing stopped', err)
+                    self.assertEqual((self.out / 'pack.tsv').read_text(), TSV % 'Old'); self.assertFalse((self.home / 'said').exists()); self.assertEqual(sorted(x.name for x in self.packs.iterdir()), [GAME])
+
+    def test_a_pack_of_another_game_is_not_put_in_place(self):
+        """The folder is named by the title ID in the game file's name; a pack the packer made of another game, or of none, fails the Prepare and changes nothing"""
+        nup = self.home / f'Games/Game [{GAME}].nup'; put(self.out, {'pack.tsv': TSV % 'Old', 'mine': ''}); was = tree(self.packs)
+        env = {'HOME': str(self.home), 'XDG_DATA_HOME': str(self.home / 'data'), 'XDG_CONFIG_HOME': str(self.home / 'cfg'), 'PATH': f'{self.home}/bin:/usr/bin:/bin', 'APPDIR': str(self.home / 'app')}
+        for case, says in (('other', f'its title ID is {OTHER}, not {GAME}'), ('unnamed', f'its title ID is not in the pack made from it, not {GAME}')):
+            with self.subTest(case=case):
+                r = subprocess.run([shutil.which('dash') or 'sh', REPO / 'linux/appimage/AppRun', '--prepare', nup], env={**env, 'CASE': case}, capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+                self.assertEqual((r.returncode, r.stdout), (1, 'progress 1 2 translate\nstage: a step\n')); self.assertIn(says, r.stderr); self.assertIn('Nothing was changed', r.stderr)
+                self.assertEqual(tree(self.packs), was); self.assertFalse((self.packs / OTHER).exists())
+
+    def test_prepare_goes_on_without_a_way_to_keep_the_device_awake(self):
+        """kde-inhibit and systemd-inhibit are only asked when they run a command here: one that refuses (systemd-inhibit over ssh: "Access denied") or is not there
+        does not keep the packer from starting, and the first that works is the one used"""
+        nup = self.home / f'Games/Game [{GAME}].nup'; b = self.home / 'bin'; works = (b / 'kde-inhibit').read_text()
+        env = {'HOME': str(self.home), 'XDG_DATA_HOME': str(self.home / 'data'), 'XDG_CONFIG_HOME': str(self.home / 'cfg'), 'PATH': f'{b}:/usr/bin:/bin', 'APPDIR': str(self.home / 'app'), 'CASE': ''}
+        refuses = '#!/bin/sh\necho "Failed to inhibit: Access denied" >&2; exit 1\n'; silent = '#!/bin/sh\nexit 0\n'   # (silent: it says all went well and ran nothing)
+        named = '#!/bin/sh\necho "$0" >> "$HOME/asked"\n' + works.split('\n', 1)[1]
+        for kde, systemd, used in ((refuses, refuses, None), (None, refuses, None), (None, None, None), (silent, named, 'systemd-inhibit'), (refuses, named, 'systemd-inhibit'), (named, named, 'kde-inhibit'),
+                                   (named, refuses, 'kde-inhibit')):
+            with self.subTest(kde=kde, systemd=systemd):
+                for x, text in (('kde-inhibit', kde), ('systemd-inhibit', systemd)):
+                    (b / x).unlink(missing_ok=True)
+                    if text: (b / x).write_text(text); (b / x).chmod(0o755)
+                P.shutil.rmtree(self.out, ignore_errors=True); (self.home / 'asked').unlink(missing_ok=True)
+                r = subprocess.run([shutil.which('dash') or 'sh', REPO / 'linux/appimage/AppRun', '--prepare', nup], env=env, capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+                self.assertEqual((r.returncode, r.stdout), (0, 'progress 1 2 translate\nstage: a step\n'), r.stderr); self.assertEqual((self.out / 'pack.tsv').read_text(), TSV % 'New')
+                asked = {Path(x).name for x in (self.home / 'asked').read_text().splitlines()} if (self.home / 'asked').exists() else set()
+                self.assertEqual(asked, {used} if used else set())   # (asked twice: to see that it works, then around the packer)
+
+    def test_the_packer_gets_the_game_file_from_the_root(self):
+        nup = self.home / f'Games/Game [{GAME}].nup'
+        env = {'HOME': str(self.home), 'XDG_DATA_HOME': str(self.home / 'data'), 'XDG_CONFIG_HOME': str(self.home / 'cfg'), 'PATH': f'{self.home}/bin:/usr/bin:/bin', 'APPDIR': str(self.home / 'app'), 'CASE': ''}
+        for given, cwd in ((nup.name, nup.parent), (f'Games/{nup.name}', self.home), (f'../Games/{nup.name}', self.home / 'bin')):
+            with self.subTest(given=given):
+                r = subprocess.run([shutil.which('dash') or 'sh', REPO / 'linux/appimage/AppRun', '--prepare', given], env=env, cwd=cwd, capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+                self.assertEqual(r.returncode, 0, r.stderr); self.assertEqual((self.home / 'file').read_text(), f'{nup}\n')
 
 
 class Run(unittest.TestCase):
@@ -233,6 +319,33 @@ class Run(unittest.TestCase):
                 r = subprocess.run([sys.executable, '-c', 'import sys; sys.path.insert(0, sys.argv[1]); import pack_run as R; R.WINDOW_S = 1; sys.exit(R.run(sys.argv[2], "text", ["sh", "-c", "echo stage: done"]))',
                                     REPO / 'linux/appimage', h / 'log'], env={'PATH': f'{h}/bin:/usr/bin:/bin'}, capture_output=True, text=True, timeout=30)
                 self.assertEqual((r.stderr, r.returncode), ('', rc)); self.assertLess(time.monotonic() - start, 8)
+
+    def test_without_a_window_a_reader_that_stops_reading_holds_nothing(self):
+        """text -: the lines go to standard output. A reader that never reads fills the pipe; a signal still ends the command and all it started, and a command that
+        ended is still told, after the time a window would get"""
+        lines = 'i=0; while [ $i -lt 20000 ]; do echo "progress $i 20000"; i=$((i+1)); done; echo > "$0.ready"'   # (far more than a pipe holds)
+        for job, signals, rc in ((lines + '; setsid sleep 60 & echo $! > "$0.pids"; wait', (signal.SIGTERM,), 75), (lines + '; exit 3', (), 1), (lines, (), 0)):
+            with self.subTest(signals=signals, rc=rc), tempfile.TemporaryDirectory(prefix='nx test ') as t:
+                h = Path(t); put(h, {'job': job + '\n'})
+                p = subprocess.Popen([sys.executable, '-c', 'import sys; sys.path.insert(0, sys.argv[1]); import pack_run as R; R.WINDOW_S = 1; sys.exit(R.run(sys.argv[2], "-", ["sh", sys.argv[3]]))',
+                                      REPO / 'linux/appimage', h / 'log', h / 'job'], env={'PATH': '/usr/bin:/bin'}, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                try:
+                    end = time.monotonic() + 20
+                    while not (h / 'job.ready').exists():
+                        self.assertIsNone(p.poll()); self.assertLess(time.monotonic(), end); time.sleep(0.02)
+                    time.sleep(0.5)   # (the lines are read from the log and the pipe is full by now)
+                    for s in signals: p.send_signal(s)
+                    self.assertEqual(p.wait(timeout=15), rc); self.assertEqual(p.stderr.read(), b'')
+                    if signals: self.assertFalse([n for n in (h / 'job.pids').read_text().split() if Path('/proc', n).exists()])
+                    self.assertTrue(p.stdout.read().startswith(b'progress 0 20000\nprogress 1 20000\n'))
+                finally: p.kill(); p.wait(); p.stdout.close(); p.stderr.close()
+
+    def test_without_a_window_a_reader_gets_every_line(self):
+        with tempfile.TemporaryDirectory(prefix='nx test ') as t:
+            h = Path(t); put(h, {'job': 'i=0; while [ $i -lt 20000 ]; do echo "progress $i 20000"; echo noise; i=$((i+1)); done; echo "stage: done"\n'})
+            r = subprocess.run([sys.executable, REPO / 'linux/appimage/pack_run.py', h / 'log', '-', 'sh', h / 'job'], env={'PATH': '/usr/bin:/bin'}, capture_output=True, text=True, timeout=60)
+            self.assertEqual((r.returncode, r.stderr), (0, '')); out = r.stdout.splitlines()
+            self.assertEqual((len(out), out[0], out[-2], out[-1]), (20001, 'progress 0 20000', 'progress 19999 20000', 'stage: done'))
 
     def test_a_window_that_stops_reading_holds_nothing(self):
         lines = 'i=0; while [ $i -lt 20000 ]; do echo "progress $i 20000"; i=$((i+1)); done; echo > "$0.ready"'   # (far more than a pipe holds)

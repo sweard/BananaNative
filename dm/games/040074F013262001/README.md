@@ -19,6 +19,7 @@ Program 1 of `010074F013262000`, update v786432 (3.0.0). SDK 21.4.4 built for th
 | NDSR stand-ins (no row) | `vka_draw.c` | [V] the game's NDSR network writes an R8G8B8A8_UNORM output, a crop of its 3840x2160 window texture (the rectangles in its push constants). The stand-ins (SGSR 1, FSR 1, the stretch) take that output and the rectangles only with NDSR shader headers of interface 2 (`dm/gfx/vk_android/ndsr_spv.py`); test builds with them drew the full frame on a 12 GB handheld (Adreno 740). With headers of interface 1 the stand-ins work on whole textures, so the picture would show the zoom of its top-left corner again unless the Upscaler is the game's own network [I, read from the source, not run] |
 | `tiled_wb_target 320x180 0x25 0x4` | `game.tsv` | [V] on a phone: the game reads a save's thumbnail with the CPU from a 320x180 render target it draws as the menu opens (format 0x25, texture flags 0x4, untracked, in a pool the CPU can read). Without a write-back the CPU read zeros and a new save slot showed a black thumbnail; with the key that one texture is written back (`twb target: first write-back`), at no measurable cost. `DM_VK_TILED_WB_TARGET=0` turns it off |
 | `window_table` (Resolution rows) | `game.tsv` | [V] the game picks its window crop from a table in main and sizes its DLSS output by a fixed docked ratio; the row writes the crop for the launcher's Resolution, Upscaling quality and Graphics quality ([Resolution](#resolution)) |
+| `aspect` rows (`21:9`, `4:3`, `10:9`, `1:1`) | `game.tsv`, `patches.py`, `xc3_wide.c` | [V] Game settings > Aspect ratio / Screen shape (`DM_VK_PICTURE_ASPECT`): adapts 3D cameras (Hor+ wider, Vert+ narrower) and centers the 2D UI viewport in the middle 16:9 ([Aspect ratio](#aspect-ratio)) |
 | `fps_limit 60` | `game.tsv` | the launcher's frame rate cap ([Frame rate](#frame-rate)) |
 | `recommend driver.id=8 driver=18` | `game.tsv` | [V] Turnip over the phone's own Qualcomm driver ([Recommended settings](#recommended-settings)) |
 | `recommend any upscaler=fsr3` | `game.tsv` | FSR 3.1 as the Upscaler on every phone: the play tests ran with it ([Recommended settings](#recommended-settings)) |
@@ -50,13 +51,51 @@ The launcher shows three rows, as for a `render_cfg` game, in Game settings and 
 - The launcher sends `DM_WINDOW_SIZE`, `DM_GFX_QUALITY`, `DM_OPMODE` and, docked, `DM_DOCKED_SR_IDX` (plus `DM_DOCKED_RENDER_PCT` for a factor row), and `DM_WINDOW_DISPLAY`. An older stored Game resolution value is reset once to Original / Balanced / Quality. `DM_WINDOW_TABLE=0` gives the game's own sizes.
 - The docked index sites and the render factor words (`docked_sr.h` `DSR_ROWS`) are specific to main d93b70bc; each word is checked before any write.
 
+## Aspect ratio
+
+Game settings › **Aspect ratio** (`game.tsv` `aspect` rows: `21:9`, `4:3`, `10:9`, `1:1`, plus the launcher's automatic **Screen shape** option matching the device display via `DM_VK_PICTURE_ASPECT=<w>:<h>`) is implemented in `dm/host/android/xc3_wide.c` using 17 observation gates (`OBS_XC3_WIDE = 48`) in [`patches.py`](patches.py) for `main` v786432 (`d93b70bcb9347c11c815f29b6f18bda0`):
+
+- **3D cameras:** `ml::ScnRenderCam::update` (`main+0xfccfb4`, after computing `aspect = w/h` into `s4` and `fovy_rad` into `s6` before the dirty check and projection/frustum/shader-uniform build), secondary render camera snapshot (`main+0xfdaf18`), and `ml::ScnObjCam` (`main+0x127a780` / `0x127a7a8`). Wider pictures use **Hor+** (vertical FOV kept); narrower pictures use **Vert+** (horizontal reach kept via `ws_vertplus_half`).
+- **2D UI layer:** `ml::LayoutRenderer`'s five `SetViewport` call sites (`main+0x1174f40`, `0x1174fb0`, `0x117502c`, `0x117523c`, `0x1175468`) plus its target-bind wrappers (`main+0x1175060..0x1175100`, `main+0x1175b60` → `SetViewport` `main+0xfbbabc`) center the 1920×1080 2D UI viewport and scissor in the middle 16:9 of the screen target (keeping 1:1 proportions and preserving 3D-to-HUD marker alignment with the unchanged 16:9 `fw::Camera`).
+- **Resolved in callback tests:** Layout and target binds now round the origin from the same unrounded margin. Centering an already rounded extent shifted binds by one pixel at 21:9 (2304×1296), 1:1 (2880×1620) and 19.5:9 (1920×1080). Visual impact on device remains unverified.
+- Phone-checked on `NX809J` (`2688×1216`, Turnip v27.0.0-R4-patched) at `22:10` (Hor+, title screen, main menu, and Everblight Plain in-game at ~60 fps) and `4:3` (Vert+, `40.00° → 51.77°`).
+
 ## Frame rate
 
 `fps_limit 60` in [`game.tsv`](game.tsv) gives the game the host's frame limiter (`hle_fpslock.c` `fps_limit_wait`, a wait before each present): the launcher's Game settings and in-game panel offer a frame limit of 60 / 45 / 40 / 30 fps, and the limit can be changed while playing.
 
 - **A start with the default runs a 60 fps limiter.** Before these rows the game had no limiter at all. In console mode the game measured below 60 (about 52-54 fps in battle), so the 60 limit changes little there [I].
-- **Game speed at a limit of 30, measured** [V, one phone]: with the host limiter alone the in-game clock ran at 0.66-0.69 of real time at 30 (0.955 at 33, about 1.0 at 40 and 45). The game's 30 Hz tick countdown (main d93b70bc `+0x143d540`) refills without catching up and resets when a frame's dt is at least 32.83 ms, so a dt alternating around 32.8 ms loses ticks; a simulation of the countdown over the measured dt gives 0.63 (33: 0.95, 60: 0.98).
-- **So at a limit of 30 the game runs slower than real time** with this profile: every limit is the host's limiter. At 40 and 45 the clock measured about 1.0 of real time (above). A fix for 30 is not part of this profile.
+- **Game speed at a limit of 30 without the frame-time steps, measured** [V, one phone]: with the host limiter alone the in-game clock ran at 0.66-0.69 of real time at 30 (0.955 at 33, about 1.0 at 40 and 45). The game's 30 Hz tick countdown (main d93b70bc `+0x143d540`) refills without catching up and resets when a frame's dt is at least 32.83 ms, so a dt alternating around 32.8 ms loses ticks; a simulation of the countdown over the measured dt gives 0.63 (33: 0.95, 60: 0.98).
+- **Frame-time steps** ([`patches.py`](patches.py) `MATCH_STUBS`, found by function fingerprints, each word checked; every function matched once in main d93b70bc): the game runs at frame rate mode 60 and steps some work by fixed amounts, so below 60 fps that work ran slower than real time. Three corrections, each whole or left out:
+  - **tick countdown** (two functions): a long frame keeps its debt, the frame time clamp is 1/15 s instead of 1/30, and a debt above one period refills once, floored at 0.5 ms. At most one tick a frame.
+  - **frame step** (on tick frames): its nominal step (+0x8c, and +0x90 with the scale) is the measured frame time, clamped to [1/60, 1/15] s, instead of 1/mode. Effects that read it (the title's fire) follow real time.
+  - **environment player** (on tick frames): its step is rate x min(dt, 1/30) x 30 instead of rate x 30/mode (the grass, wind and clouds). The rate is kept; below 30 fps the game's own 1/30 clamp stays.
+- **Measured** [V, one phone, on test builds that wrote at load time the same words as the rewriter writes; the rows at the game's own 30 fps interval used a test build's switch to it, which this profile does not have]. The tick countdown words alone (3 words) against none:
+
+  | Where | Rate | Without | With |
+  |---|---|---|---|
+  | field clock / menu tabs, host limit 31 | 31 fps | 0.72 / 0.71 | 1.02 / 1.03 |
+  | field clock / menu tabs, host limit 30 | 30 fps | 0.69 / 0.63 | 1.03 / 1.01 |
+  | field clock, 2560x1440 uncapped | 30-42 fps | 0.84 | 1.01 |
+  | field clock, limit 60 | 40 fps | 0.95 | 1.00 |
+  | field clock, the game's own 30 fps interval | 30 fps | 1.01 | 1.00 |
+
+  All twelve words against the tick countdown words alone:
+
+  | Where | Rate | Without | With |
+  |---|---|---|---|
+  | title fire / grass, the game's own 30 fps interval | 30 fps | 0.50 / 0.49-0.51 | 1.00 / 0.98-1.02 |
+  | title fire and grass, host limit 45 | 45 fps | 0.75 | 1.00-1.02 |
+  | title fire and grass, host limit 40 | 40 fps | 0.67 | 0.98-1.01 |
+  | title fire and grass, 2560x1440 uncapped | 46 fps | 0.75 | 1.01-1.03 |
+  | title fire and grass, limit 60 | 56 fps | 0.93-0.97 | 0.98-1.00 |
+  | field clock / menu tabs, the game's own 30 fps interval | 30 fps | 1.00 / 1.03 | 1.01 / 1.01 |
+  | field clock / menu tabs, host limit 45 | 38-43 fps | 1.00 / 1.02 | 1.03 / 1.03 |
+
+  No crash and no new red line in 25 launches. A player's test with all twelve words at 30 fps: menu animations and Chain Attack at normal speed.
+- **Measured on a second phone** [V, Adreno 740, a build of 2026-12-09 whose pack had the twelve words from the rewriter]: with Turnip, the title's fire and grass at 0.99-1.01 at host limits 30 and 40 and at 41 fps with limit 60; the field clock at 1.01 at host limit 30 and 1.00 at 34 fps with limit 60, the menu tabs equal at both. Below 30 fps, one run on the phone's own driver: the field clock at 0.98 at about 16 fps, the title's fire at 0.95 at 14 fps; the grass could not be read.
+- **Not measured:** battle cadence (auto-attacks, arts recharge) against the game without the steps. Battle UI fades follow real time with the frame step [I, from one 24 fps strip].
+- **Native frame targets** (`fps_required`): the two step corrections are needed for any native frame target of this game; when either is not found the rewriter marks the main `NATIVE_FPS_BLOCKED` and the host keeps the game's own limits. The tick countdown keeps its time at the game's own 30 fps interval, so it is not required there. This is a guard for later: the rewriter finds no frame interval or target in this main (`monolith_fps.py` does not match it), so every limit is the host's limiter and the flag has no effect today.
 
 ## Recommended settings
 
@@ -97,7 +136,6 @@ So `game.tsv` recommends Turnip on a phone whose own driver is Qualcomm's (`reco
 - **Depth and motion vectors:** the DLSS op's flags are `0x3` (forward Z) and its motion vectors RGBA16F; the engine takes both with no row and logs `fg mv: depth check (forward, flipped)` once.
 - **The UI:** the game draws its HUD into the window image after the NDSR upscaler. The picture without UI is the window rectangle the SGSR stand-in (`DM_VK_NDSR=4`, the default) has just written, the UI layer its difference from the presented crop, and the layer's alpha the HUD's coverage in the window's alpha.
 - **Build:** the UI route needs the engine's own generated headers (`fgmv/spv.py`, `fgui/spv.py`); without them it is off. The Android build generates the NDSR headers it uses (interface 3).
-- **At a limit of 30** the game's clock runs slow as without frame generation ([Frame rate](#frame-rate)).
 
 ## Open
 

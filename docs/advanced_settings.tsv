@@ -1,5 +1,5 @@
 # One row for each row of docs/env_switches.tsv (dm/tools/advanced_switches.py writes and checks it; the columns are described there). The launcher shows the
-# friendly and advanced rows in Settings > Advanced and on each game's page; developer rows are behind "Show developer options"; internal rows are never shown.
+# rows in Settings > Advanced > Advanced switches and on each game's page: friendly and advanced ones under Common, the others by area; internal rows are never shown.
 name	tier	area	label	try_if	type	choices	default	scope	warn	owner	profile_key	games	fixes	reason	live
 DMSH_VK_ABSENT_FILE	developer	Diagnostics			text			both							
 DMSH_VK_BATCH	developer	Packing			text			both							
@@ -26,6 +26,7 @@ DM_AOC_OWNED	developer	Game			text			both
 DM_APP_POOL_MB	developer	Diagnostics			text			both							
 DM_APP_VERSION	developer	Game			text			both							
 DM_AUDIO	internal	Audio			text			both						Mac or iOS only	
+DM_AUDIO_CONTINUITY	developer	Diagnostics			text			both							
 DM_AUDIO_DUMP	developer	Diagnostics			text			both							
 DM_AUDIO_FEED	developer	Audio			text			both							
 DM_AUDIO_MUTE	internal	Audio			text			both						Mac or iOS only	
@@ -240,6 +241,7 @@ DM_METAL_CAPTURE	internal	Diagnostics			text			both						Mac or iOS only
 DM_METAL_HUD	internal	Game			text			both						Mac or iOS only	
 DM_MEWG_CLOCK	developer	Performance			text			both				04009B802881A000			
 DM_MEWG_CLOCK_LOG	developer	Performance			text			both				04009B802881A000			
+DM_MEWG_RAM	internal	Memory			text			both						the RAM saver row is the control	
 DM_MODULE_ARENA	developer	Memory			text			both							
 DM_MOTION	developer	Input			text			both							
 DM_MOTION_ACC_SIGN	developer	Input			text			both							
@@ -418,6 +420,7 @@ DM_PAD_LABELLED	developer	Input			text			both
 DM_PAD_MAP	developer	Input			text			both							
 DM_PAD_MERGE	internal	Input			text			both						Mac or iOS only	
 DM_PAD_MOTION	developer	Input			text			both							
+DM_PAD_STYLE	developer	Input			text			both							
 DM_PANEL_SIZE	internal	Graphics			text			both						set by the launcher	
 DM_PATCH_FRONT	developer	Game			text			both							
 DM_PATCH_VARIANT	developer	Game			text			both							
@@ -518,7 +521,7 @@ DM_SAVE_SYNC	internal	Game			text			both						Mac or iOS only
 DM_SAVE_SYNC_CHOICE	developer	Game			text			both							
 DM_SCHEME_NAME	developer	Game			text			both							
 DM_SCREEN_MATCH	internal	Game			text			both						Mac or iOS only	
-DM_SECOND_SCREEN	advanced	Game	Game holds the other screen	on a two-screen phone the game is closed while you play, with a launcher on the other screen	choice	Built-in screens=1;Any display=2	Off: the other screen stays the system's	both	Checked on the AYN Thor only.				lmk-kill;killed		
+DM_SECOND_SCREEN	advanced	Game	Second screen	on a two-screen phone the game is closed while you play, with a launcher on the other screen	choice	Off=0;Auto=3;Always=1;Any display=2	Off	both					lmk-kill;killed		
 DM_SF_TRACE	developer	Diagnostics			text			both							
 DM_SHADER_SAMPLE	developer	Packing			number	0..5000	300	both							
 DM_SHADER_SAMPLE_FIRST	developer	Packing			number	0..5000	200	both							
@@ -533,6 +536,7 @@ DM_SPIN_LIST	developer	Diagnostics			text			both
 DM_SPIN_POLL	developer	Performance			text			both							
 DM_SPLIT_DUMP	developer	Diagnostics			text			both							
 DM_SPLIT_FILES	developer	Diagnostics			text			both							
+DM_SPLIT_INTERP	developer	Packing			text			both							
 DM_SPLIT_LARGE	developer	Diagnostics			text			both							
 DM_SPLIT_RESUME	internal	Diagnostics			text			both						Mac or iOS only	
 DM_SPLIT_REUSE	internal	Diagnostics			text			both						set by the packer	
@@ -620,6 +624,8 @@ DM_VK_BAR_NARROW	developer	Graphics			text			both
 DM_VK_BAR_SCOPED	developer	Graphics			text			both							
 DM_VK_BC_RT	developer	Graphics			text			both							
 DM_VK_BIGIMG_MB	developer	Diagnostics			text			both							
+DM_VK_BIND_FRAMES	developer	Diagnostics			text			both							
+DM_VK_BIND_FROM	developer	Diagnostics			text			both							
 DM_VK_BIND_LOG	developer	Diagnostics			text			both							
 DM_VK_BISECT	developer	Diagnostics			text			both							
 DM_VK_CAPTURE	internal	Diagnostics			text			both						Mac or iOS only	
@@ -841,6 +847,7 @@ DM_VK_PASS_CLEARS	developer	Graphics			text			both
 DM_VK_PASS_KEEP	developer	Graphics			text			both							
 DM_VK_PCACHE	developer	Diagnostics			text			both							
 DM_VK_PCACHE_KEEP	developer	Memory			text			both							
+DM_VK_PCACHE_PACE	developer	Memory			text			both							
 DM_VK_PCACHE_SAVE_PREWARM	developer	Memory			text			both							
 DM_VK_PCACHE_SAVE_S	developer	Memory			text			both							
 DM_VK_PCACHE_SAVE_SLOW_S	developer	Memory			text			both							
@@ -863,10 +870,11 @@ DM_VK_POOL_FB_EARLY	developer	Diagnostics			text			both
 DM_VK_POOL_SLOT_BIND	developer	Diagnostics			text			both							
 DM_VK_PREFAULT	developer	Diagnostics			text			both							
 DM_VK_PREPARE	developer	Graphics			text		1: the game waits at its start until the pipelines of earlier runs are made	both							
+DM_VK_PREPARE_AHEAD	developer	Graphics			text		1: the pipelines are made from the game's first memory pool on	both							
 DM_VK_PREPARE_CLOCK	developer	Packing			text			both							
-DM_VK_PREPARE_MAX_S	developer	Graphics			text		300 s without imports, 5 s for warm Turnip imports, otherwise unlimited	both							
+DM_VK_PREPARE_MAX_S	developer	Graphics			text		0 (wait for completion or Skip)	both							
 DM_VK_PREPARE_SHOW_MS	developer	Graphics			text		1000 ms	both							
-DM_VK_PREPARE_SLOTS	developer	Graphics			text		4 compiles at once while the game waits (Turnip: its own 1 unless set)	both							
+DM_VK_PREPARE_SLOTS	developer	Graphics			text		4 during startup, 1 with Strong RAM saver	both							
 DM_VK_PRESENT_GATE_WAIT	developer	Performance			text		30 ms with Turnip, 0 (off) with other drivers	both							
 DM_VK_PRESENT_NEAREST	developer	Performance			text			both							
 DM_VK_PRESENT_ORDER	developer	Diagnostics			text			both							
@@ -877,13 +885,17 @@ DM_VK_PRETRANSFORM	developer	Graphics			text			both
 DM_VK_PREWARM	developer	Graphics			text		4 threads; Qualcomm before 512.800 uses 0 on cold starts, up to 1 with matching cache and memory headroom	both							
 DM_VK_PREWARM_COMPUTE_SEED	developer	Graphics			text			both							
 DM_VK_PREWARM_FILE	developer	Diagnostics			text			both							
+DM_VK_PREWARM_GRAPHICS	developer	Graphics			text			both							
+DM_VK_PREWARM_GRAPHICS_MS	developer	Graphics			text			both							
 DM_VK_PREWARM_HEAVY_LANES	developer	Graphics			text			both							
 DM_VK_PREWARM_HEAVY_MS	developer	Graphics			text			both							
 DM_VK_PREWARM_KEEP	developer	Graphics			text			both							
-DM_VK_PREWARM_MAX	developer	Graphics			text			both							
+DM_VK_PREWARM_LEARN	developer	Graphics			text			both							
+DM_VK_PREWARM_MAX	developer	Graphics			text		8192, up to 16384 exact records with memory headroom except on Qualcomm before 512.800	both							
 DM_VK_PREWARM_MEM_MB	developer	Memory			text			both							
 DM_VK_PREWARM_ORDER	developer	Graphics			text			both							
 DM_VK_PREWARM_OVERLAP	developer	Graphics			text			both							
+DM_VK_PREWARM_PROBE	developer	Diagnostics			text			both							
 DM_VK_PREWARM_SEED	developer	Graphics			text			both							
 DM_VK_PREWARM_WHY	developer	Diagnostics			text			both							
 DM_VK_PROF	developer	Diagnostics			text			both							
@@ -945,7 +957,7 @@ DM_VK_SHLIB	developer	Diagnostics			text			both
 DM_VK_SHLIB_ALL	internal	Diagnostics			text			both						test harness	
 DM_VK_SHLIB_CHECK	developer	Diagnostics			text			both							
 DM_VK_SHPOOL_LOG	developer	Diagnostics			text			both							
-DM_VK_SHUFFLE_LDS	developer	Graphics			text		1 (shuffles through workgroup memory) with Turnip, 0 with other drivers	both							
+DM_VK_SHUFFLE_LDS	developer	Graphics			text		1 on Turnip, 2 (multi-subgroup except HMMA) on Qualcomm before 512.800, 0 with other drivers	both							
 DM_VK_SIBLING_SHLIB_<n>	internal	Diagnostics			text			both						numbered family	
 DM_VK_SKIP_FS	developer	Graphics			text			both							
 DM_VK_SKIP_NDVE	developer	Diagnostics			text			both							
@@ -967,6 +979,7 @@ DM_VK_SUB_SLOTS	developer	Performance			text		64	both
 DM_VK_SWAP_RB	developer	Diagnostics			text			both							
 DM_VK_SYNCLOG	developer	Diagnostics			text			both							
 DM_VK_TBUF	developer	Graphics			text			both							
+DM_VK_TBUF_ALIGN	developer	Diagnostics			text			both							
 DM_VK_TBUF_RECOPY	developer	Diagnostics			text			both							
 DM_VK_TEST_HANG	developer	Diagnostics			text			both							
 DM_VK_TEXU_ELEM	developer	Diagnostics			text			both							

@@ -1,5 +1,14 @@
 # Shaders
 
+## Android library updates
+
+### Slow background checks of older shader libraries
+
+- **Symptom:** Checking shaders holds up the next game even when most entries have changed.
+- **Cause:** The check built the entire sample before comparing any entries. Each request and result also passed through shared storage on the volume holding the pack.
+- **Fix:** For a fresh draw of at least 64 shaders, first build up to eight of its entries, including the pixel partners each vertex needs. Only a confirmed hash difference ends the check early. Otherwise expand the same layer to the full draw and apply the usual acceptance rules. Interrupted checks resume directly with the full draw. Android keeps requests and results in private storage across interruptions and removes them after a verdict.
+- **Found on:** [Nintendo Switch 2 Welcome Tour](../../dm/games/040057C02159A000/README.md#found-on-this-game).
+
 ## Containers by engine
 
 ### NVN2 task and mesh shaders fail on primitive IDs and narrow payloads
@@ -23,6 +32,13 @@
 - **Fix:** the splitter recognizes the archive by its magic and version, checks its index and entry ranges, and reads the resource headers. It checks the two decoded lengths and passes each whole GLSLC output to the existing stage reader, which retains the original keys and program pairs.
 - **Check:** synthetic archive tests cover both compression layers, stored entries, stage pairing and malformed lengths and ranges. Upstream recovered 165 missing keys from the opening scene; Android gameplay is unverified.
 - **Found on:** [Teenage Mutant Ninja Turtles: Splintered Fate](https://github.com/seedds/nxnative/commit/5dbc6f045).
+
+### REDengine 3 version 5 shader caches
+
+- **Symptom:** Prepare misses static shaders or reports a version 3 cache error for a material cache. Separately bound vertex shaders can lose pixel inputs.
+- **Cause:** Both formats end in RDHS version 5. Material records use zlib and repeat the index offset in the footer. Static records are uncompressed and end with a count. NVN2 stores the pixel input map 0x30 bytes earlier than NVN.
+- **Fix:** Check the footer version and index bounds, validate each NVN2 descriptor and use each pixel shader’s control version to locate its input map.
+- **Found on:** [The Witcher 3 — Nintendo Switch 2 Edition](../../dm/games/040012F028BC2000/README.md#found-on-this-game).
 
 ### An unrelated PAK2 archive stops shader discovery
 
@@ -1452,7 +1468,7 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 
 - **Symptom:** (Android, Vulkan) when the game's dynamic resolution drops the scene to half size (NDSR rate 2.0), the frame gets slower, not faster: `DM_VK_GPUPROF` shows one step of 28-40 ms a frame after a dispatch, agl's upscaler network (`14a8aaf3e0a9edbd`, 48×22 groups of 128 threads), on the Adreno 840 under both the System driver and Turnip; the same program is one of Turnip's multi-second compute pipeline compiles (3-4 s).
 - **Cause:** two costs, one per driver (`hmmabench` in the work folder, the module alone with the game's inputs: 34.3 ms on Qualcomm's driver, 29.2 ms on Turnip). (1) The Vulkan library kept the translator's body of the HMMA helper (`dmsh_hmma16816_f16`, [Ampere HMMA through simdgroup_matrix](#ampere-hmma-through-simdgroup_matrix); the Metal build replaces it): per call 8 scratch stores, 64 scratch loads one word at a time with their half-to-float conversions and 64 FMAs, 240 calls a thread; on Qualcomm's driver it is nearly all the time (0.8 ms without it), at 9 % ALU occupancy. An `f16vec2` body (2a4048f5, reverted) was 20 % faster there and no faster on Turnip. (2) Turnip (ir3) has no shuffle instruction with a per-lane index: each `OpGroupNonUniformShuffle` becomes a loop of rotates, one pass per distinct (index − lane) in the subgroup, up to 24 for the translator's LDSM / MOVM gathers ([Warp gathers of the Ampere tensor instructions in a 64-lane subgroup](#warp-gathers-of-the-ampere-tensor-instructions-in-a-64-lane-subgroup)): 389 hardware loops in this module, 16-23 ms of Turnip's 29. Qualcomm's driver shuffles natively (about 3 ms of its total).
-- **Fix:** two Vulkan-build passes, for every compute module (`vk_android_spv.py`; Apple libraries unchanged). `hmma_lds` replaces each call of the helper at its call site: the warp's 256-word scratch block becomes `uvec4` rows (A row-major, B transposed, each row's k words ordered (t, t + 4) so a lane's two words are adjacent; C stays in the lane, the only one that needs it); a gather is the stores, a subgroup barrier, 8 `uvec4` reads converted to f32 once, a barrier; and a call whose A (or B) fragments have the same value numbers as an earlier call's in the block (`BlockValues`: the translator keeps registers in Function variables) reuses those rows: the network multiplies pairs of A tiles by pairs of B tiles, so 8 calls gather 4 A and 6 B. The arithmetic is the translator's (f32 from C over k in order, one rounding to f16): D is bit for bit the same. `shuffle_lds` makes a second module of each compute shader with 32-bit shuffles, `DMSH_VK_MOD_SHUFFLE_LDS` (variant 4): the value goes through two alternating rows of workgroup memory (`SubgroupId × SubgroupSize + lane`), one store and subgroup barrier per value per block (LDSM's four reads of one address share one), a trailing barrier only before a block ends or a function that exchanges is called; 1 KB more shared memory, within `DMSH_VK_SHARED_MAX`. The replay takes that module on `VK_DRIVER_ID_MESA_TURNIP` (`vka_shader_cs_module`, `DM_VK_SHUFFLE_LDS` 0 / 1, restart), the base one elsewhere. Same inputs: Qualcomm 34.3 → 7.8 ms (base module; 8.5 with the shuffle module), Turnip 29.2 → 9.2 ms; Turnip compiles it in 1.4 s instead of 3.3.
+- **Fix:** two Vulkan-build passes, for every compute module (`vk_android_spv.py`; Apple libraries unchanged). `hmma_lds` replaces each call of the helper at its call site: the warp's 256-word scratch block becomes `uvec4` rows (A row-major, B transposed, each row's k words ordered (t, t + 4) so a lane's two words are adjacent; C stays in the lane, the only one that needs it); a gather is the stores, a subgroup barrier, 8 `uvec4` reads converted to f32 once, a barrier; and a call whose A (or B) fragments have the same value numbers as an earlier call's in the block (`BlockValues`: the translator keeps registers in Function variables) reuses those rows: the network multiplies pairs of A tiles by pairs of B tiles, so 8 calls gather 4 A and 6 B. The arithmetic is the translator's (f32 from C over k in order, one rounding to f16): D is bit for bit the same. `shuffle_lds` makes a second module of each compute shader with 32-bit shuffles, `DMSH_VK_MOD_SHUFFLE_LDS` (variant 4): the value goes through two alternating rows of workgroup memory (`SubgroupId × SubgroupSize + lane`), one store and subgroup barrier per value per block (LDSM's four reads of one address share one), a trailing barrier only before a block ends or a function that exchanges is called; 1 KB more shared memory, within `DMSH_VK_SHARED_MAX`. The replay takes that module on `VK_DRIVER_ID_MESA_TURNIP` (`vka_shader_cs_module`, `DM_VK_SHUFFLE_LDS` 0 / 1 / 2, restart). Qualcomm before 512.800 also uses it for [multi-subgroup compute](#slow-native-shuffles-on-older-qualcomm-drivers) without HMMA. Same inputs: Qualcomm 34.3 → 7.8 ms (base module; 8.5 with the shuffle module), Turnip 29.2 → 9.2 ms; Turnip compiles it in 1.4 s instead of 3.3.
 - **Check:** `dm/gfx/tests/test_vk_hmma_lds.py` (the helper as the translator writes it, compiled by glslang: lowered and valid, gathers shared as expected, another shape left alone; on the Mac's GPU, five dependent calls bit-identical to the translator's body, one call against the PTX `mma.m16n8k16` reference); `dm/gfx/tests/test_vk_shuffle_lds.py` (LDSM / MOVM patterns, branches, a loop, calls: one store per value, valid, bit-identical to the shuffle instruction on the Mac's GPU).
 - **Found on:** [Donkey Kong Bananza](../../dm/games/040074A01BF12000/README.md): agl's 24 NDSR compute shaders.
 - **In the game** (2026-11-05, Honor PNM-N49, Adreno 840, library `v-b7632cc358f3`, Phone 1080p, `DM_NVN_GPU_TS=segment`, NDSR rate 2.0: scene 768x432, upscaler target 1536x864; `DM_VK_GPUPROF=150`, about 20 s at the mine level; picture right on both): Qualcomm's driver: the upscaler step 3.7-4.6 ms a frame (28-34 before), GPU 10-13 ms a frame (38), 30 fps with spells of 48-60 (the recording, 20 ms a frame, now holds it at 30). Turnip (Mainline Turnip v32, the shuffle module, log `compute subgroup shuffles: through workgroup memory …`): the step 12-17 ms (37-40 before), GPU 26-40 ms a frame, 20 fps with spells of 30, but at a GPU clock of 282-646 MHz (`power/gpu_frequency`, mean 380) where the earlier runs had 1,100-1,200 MHz: about 4-5 ms at the same clock. What holds Turnip near 20 fps now is the clock, not the upscaler ([A GPU clock floor that follows the present period](frame-rate.md#a-gpu-clock-floor-that-follows-the-present-period-holds-a-dynamic-interval-at-its-slowest): Turnip has no queue perf hint and the ADPF reports do not raise the clock).
@@ -1768,6 +1784,13 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Check:** Orbitals on the AYN Thor (Turnip T30): in the replay of a capture of its first room, the dots in the pipes' base colour 4,576 → 0 (the same shuffles turned into quad swaps by hand removed them first, before the general rewrite); in the game, the ceiling pipes at the start of play clean, frame time as before (53-57 ms).
 - **Found on:** [Orbitals](../../dm/games/040032B023CA4000/README.md#found-on-this-game).
 
+### A pixel shader's derivatives in one-lane subgroups (Android)
+
+- **Symptom:** (Android, Qualcomm's driver on the Adreno 740) decals are missing. The log has `[RED] vk: graphics pipeline (vertex … fragment …): -13; its draws are skipped`.
+- **Cause:** the driver reports 64-128 lanes and cannot pin a size for pixel shaders, so `sg_plan` rewrote every pixel shader with subgroup operations as one-invocation subgroups. A shuffle to a neighbour then returns the pixel's own value: each derivative taken that way is 0. And 512.676 refuses the pipeline of such a module. Outside the game it takes the module as built and the one with quad operations, and refuses the one-lane one.
+- **Fix:** general, in the replay: a pixel shader whose subgroup operations are shuffles only, with no subgroup built-in but its lane (`vka_spv_only_shuffles`), keeps its lanes where the pixel stage has quad operations and at least 32 lanes, and `quad_shuffle` reads its neighbours ([the entry above](#a-pixel-shaders-derivative-shuffles-without-its-helper-invocations-android)). Such a shuffle is right at any size of 32 lanes or more. Pixel shaders with ballots or votes stay one-lane.
+- **Found on:** [The Legend of Zelda: Tears of the Kingdom](../../dm/games/0400F2C0115B6001/README.md#drivers): its decal shader `47c130d66c3c7d98`; 2 of 1,110 pixel shaders in the test library are of this kind, 34 use ballots.
+
 ### An early discard ahead of implicit derivatives (Android)
 
 - **Symptom:** (Android, Turnip and Qualcomm's proprietary driver) alpha-tested cut-outs (foliage's leaves) sample far too coarse a mip: mips 5-11 where 0-1 is right, so the cut-out's alpha is lost; on Turnip the picture also changes from run to run. No validation error.
@@ -1841,6 +1864,20 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Fix:** a chain change. `Program.cs` gives an array over c2 one element per handle word up to the end of the separate sampler table (`C2HandleWords`, 301; other buffers keep 32), `c2_array` decodes type 1 with the sampler word in c2 too (`soff` in the reflection), and the replay ORs that word into each element's handle for the samplers (`NVN_RB_SAMPA`; `c2_handle` now also answers the separate sampler table). `nvn_rbind.n` is 16 bits and `NVN_REFL_MAXARG` 768 (such a pair takes 602 argument entries). The same loop reads each handle word itself at a computed c2 index (`fp_c2._m0[int(_237)]`, to test the light's handle), which `unfillable` refused for any bank; the replay fills c2's handle tables whole (`DRV2` in `encode_args`), so a computed index into c2 is accepted, and one into c0, filled only in its tables, still refused. Luigi's Mansion 3's cascade arrays become 301 long as well; the host fills the elements past the handles with the dummy.
 - **Found on:** [EA SPORTS FC 27](../../dm/games/0100C49025D3E000/README.md) (its lights in a match).
 - **Check:** `test_dmsh_reflect.py` (`DriverTableArrays`, `DriverReads`) and `test_dmsh_abi.py` (the translator's table length agrees with the header).
+
+### Shader builds interrupted by Android memory pressure
+
+- **Symptom:** Terrain stays invisible during play. The layer log repeatedly starts translation without publishing a new library. Android reports LOW_MEMORY for the packer in the app's exit history.
+- **Cause:** A large backlog raised the worker count just when a new scene needed more RAM. A growing batch could contain hundreds of shaders. The next launch could reuse intermediate results, but the game could only load the last complete library.
+- **Fix:** For builds during gameplay, LayerWatch compares available memory above Android's low-memory threshold with an estimate of 384 MiB per worker. Under pressure or after a run settles no requests, it asks LayerService for one worker and 32 new shaders per batch. Program pairs stay together. The next build reassesses memory and progress.
+- **Found on:** [Kirby Air Riders](../../dm/games/040077201BE50000/README.md#found-on-this-game).
+
+### Repairing oversized descriptor arrays during play
+
+- **Symptom:** A menu shows floating controls on black. The log reports `more than 512 descriptors; skipped` even though the installed translator supports [uniform-buffer handle arrays](#arrays-of-8192-handles-in-a-uniform-buffer-android).
+- **Cause:** Playback can use an older library with a compatible file format. An entry with thousands of draw descriptors passed the key lookup, so the host never requested a replacement. The launcher also deleted pending requests for keys it found in that library.
+- **Fix:** When Shaders while playing is enabled, `vka_prog_shaders` asks the layer to rebuild programs whose old stages exceed the descriptor limit. The walker and the capacity check count scalar bindings and array elements together and exclude the separate pool set. `LayerGuard.dropCovered` preserves requests for oversized entries and their paired stages. The launcher and packer schedule those stages and their mates as missing even when sampling restamped the library. Prewarm keeps the pipeline record while the repair is pending. Later runs map the layer before opening the pipeline cache, so prewarm and the cache stamp use the repaired entry.
+- **Found on:** [Kirby Air Riders](../../dm/games/040077201BE50000/README.md#found-on-this-game).
 
 ### Arrays of 8,192 handles in a uniform buffer (Android)
 
@@ -2425,10 +2462,10 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 
 ### A compute shader with thousands of single-value selections stalls Qualcomm's compiler (Android)
 
-- **Symptom:** (Android, Qualcomm's driver before 512.800, such as 512.676 on the Adreno 740) the game stops reporting frames while the pipeline compilation thread stays busy; the last pipeline trace is one very large compute shader, even with optimization disabled. Turnip compiles the same module and the game goes on.
+- **Symptom:** (Android, Qualcomm 512.676 and 512.886.6 on the Adreno 740) the game stops reporting frames while the pipeline compilation thread stays busy; the last pipeline trace is one very large compute shader, even with optimization disabled. Turnip compiles the same module and the game goes on.
 - **Cause:** the translator turns a table of coefficients into thousands of small if-blocks, each storing one value into a private scalar temporary that is read straight back. Why the closed compiler does not finish on such a control-flow graph is not known (open).
-- **Fix:** a workaround for the driver (`vka_spvpatch.c` `vka_spv_local_selects`, called from `vka_shader.c` `lib_words` for compute modules of 256 KiB or more when `V.qcom_old`). Each such block becomes an `OpSelect` in straight-line code; the store is kept for later users, and only blocks whose arms have no observable access are changed. Other drivers and smaller modules load the library's words unchanged. The same rewrite on Star Fox's heaviest pixel shaders gave no speedup, so it stays limited to large compute modules. `t_android_spv_kill_demote` checks the rewrite with `spirv-val`.
-- **Found on:** [Kirby Air Riders](../../dm/games/040077201BE50000/README.md#found-on-this-game): compute `cd8d33894e50ac08`, 6,283 such blocks. AYN Thor, Qualcomm's driver 512.676: the game now gets past the shader.
+- **Fix:** a workaround for the driver (`vka_spvpatch.c` `vka_spv_local_selects`, called from `vka_shader.c` `lib_words` for compute modules of 256 KiB or more on `VK_DRIVER_ID_QUALCOMM_PROPRIETARY`). Each such block becomes an `OpSelect` in straight-line code; the store is kept for later users, and only blocks whose arms have no observable access are changed. Other drivers and smaller modules load the library's words unchanged. The same rewrite on Star Fox's heaviest pixel shaders gave no speedup, so it stays limited to large compute modules. `t_android_spv_kill_demote` checks the rewrite with `spirv-val`.
+- **Found on:** [Kirby Air Riders](../../dm/games/040077201BE50000/README.md#found-on-this-game): compute `cd8d33894e50ac08`, 6,283 such blocks. The game advances on Qualcomm 512.676 and 512.886.6 on the AYN Thor.
 
 ### Buffer addresses through 64-bit integers on a driver without shaderInt64 (Android)
 
@@ -2544,3 +2581,17 @@ The opcode fixtures exercise these forms and check the emitted SPIR-V.
 - **Cause:** Compute jobs omitted the per-thread byte count, leaving the translator at its default.
 - **Fix:** Read the per-thread value at control offset 0x68 and size the private array accordingly. Zero or missing sizes retain the fallback.
 - **Found on:** Synthetic Ampere local stores and loads in `test_dmsh_cs_lmem.py`.
+
+### Slow native shuffles on older Qualcomm drivers
+
+- **Symptom:** A full-screen compute dispatch takes most of a frame on Qualcomm before 512.800, even with a warm pipeline cache.
+- **Cause:** The native shuffle instruction path on this driver can be much slower than exchanging the same values through shared memory. The slowdown depends on the kernel.
+- **Fix:** Mode 2 of `DM_VK_SHUFFLE_LDS` selects the library's shared-memory variant for workgroups larger than the selected subgroup, except HMMA. Smaller kernels keep the faster compilation path. The usual one-lane, library availability and shared-memory checks still apply. Explicit modes 0 and 1 still select native and shared respectively.
+- **Found on:** [Kirby Air Riders](../../dm/games/040077201BE50000/README.md#found-on-this-game).
+
+### Two compute modules resident per shuffle kernel
+
+- **Symptom:** Process memory grows throughout pipeline preparation, especially on Turnip with large compute libraries.
+- **Cause:** Shader creation always loaded and decompressed the base module. When a pipeline selected workgroup shuffles it created another Vulkan module and kept both alive.
+- **Fix:** Create the selected compute module first. Load the base if the selected module fails or the full library check requests it. Release either variant when another thread publishes the shader first or constant allocation fails.
+- **Found on:** [Kirby Air Riders](../../dm/games/040077201BE50000/README.md#found-on-this-game).

@@ -141,8 +141,7 @@ final class GameUpscaler {
         for (int i = 0; i < MODES.length; i++) { RadioButton b = new RadioButton(c); b.setText(MODES[i]); b.setId(3100 + i); g.addView(b); if (i == mode(c, titleId)) b.setChecked(true); }
         box.addView(g);
         TextView l = new TextView(c); l.setText(Tx.s(R.string.common_fsr_sharpness)); box.addView(l);
-        RadioGroup s = new RadioGroup(c);
-        s.setOrientation(LinearLayout.HORIZONTAL);
+        RadioGroup s = new Ui.RadioRow(c);
         for (int i = 0; i < SHARPS.length; i++) { RadioButton b = new RadioButton(c); b.setText(Tx.arr(R.array.arr_fsr_sharp)[i]); b.setId(3200 + i); s.addView(b); if (SHARPS[i] == sharp(c, titleId)) b.setChecked(true); }
         s.setOnCheckedChangeListener((gr, id) -> sharp(c, titleId, SHARPS[id - 3200]));
         box.addView(s);
@@ -164,8 +163,7 @@ final class GameUpscaler {
         for (int i = 0; i < DlssTune.SCREEN_NAMES.length; i++) { RadioButton b = new RadioButton(c); b.setText(Tx.arr(R.array.arr_screen_scale)[i]); b.setId(3400 + i); g.addView(b); if (i == screen(c, titleId)) b.setChecked(true); }
         box.addView(g);
         TextView l = new TextView(c); l.setText(Tx.s(R.string.common_screen_sharpness)); box.addView(l);
-        RadioGroup s = new RadioGroup(c);
-        s.setOrientation(LinearLayout.HORIZONTAL);
+        RadioGroup s = new Ui.RadioRow(c);
         for (int i = 0; i < SHARPS.length; i++) { RadioButton b = new RadioButton(c); b.setText(Tx.arr(R.array.arr_fsr_sharp)[i]); b.setId(3500 + i); s.addView(b); if (SHARPS[i] == sharp(c, titleId)) b.setChecked(true); }
         s.setOnCheckedChangeListener((gr, id) -> sharp(c, titleId, SHARPS[id - 3500]));
         box.addView(s);

@@ -13,6 +13,16 @@
 #include <stddef.h>
 #include <stdint.h>
 
+// Both engines hold changes to the measured refresh budget to avoid oscillation.
+// A movie has its own clock. Reserve a refresh per picture immediately, even
+// while the held budget and the smoothed interval still describe gameplay.
+static inline size_t vka_fg_movie_fit(size_t held, uint64_t refresh_ns, int hz) {
+    if (!held || !refresh_ns || hz <= 0) return held;
+    double n = 1e9 / (double)refresh_ns / hz;
+    size_t fit = n < 1.9 ? 0 : (size_t)(n + 0.1) - 1;
+    return fit < held ? fit : held;
+}
+
 #define NP_GAP 0.1        // s: a longer interval (under 10 fps) is a stall, not the cadence
 #define NP_SETTLE 1.0     // s: no plan for this long after the start or a stall
 #define NP_EMA 0.25       // the smoothed interval moves this share of the way to each sample

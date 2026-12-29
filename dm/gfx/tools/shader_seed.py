@@ -114,14 +114,15 @@ def scan_files(files, zdicts, want, romfs_l, main_l, jobs):
             for b in batches:
                 for rel, uniq, _, _ in S.scan_batch(b): yield rel, uniq
             return
-        pending = {ex.submit(S.scan_batch_spilled, b) for b in batches}
+        pending = {}
         try:
+            for b in batches: pending[ex.submit(S.scan_batch_spilled, b)] = b
             while pending:
-                done, pending = cf.wait(pending, timeout=0.5, return_when=cf.FIRST_COMPLETED)
+                done, _ = cf.wait(pending, timeout=0.5, return_when=cf.FIRST_COMPLETED)
                 for f in done:
-                    for rel, uniq, _, _ in S.unspill(f.result()): yield rel, uniq
+                    for rel, uniq, _, _ in S.rescue(pending.pop(f), S.unspill(f.result())): yield rel, uniq
         finally:
-            for f in pending: f.cancel()
+            S.discard_pending(pending)
 
 
 def record(key, entry):

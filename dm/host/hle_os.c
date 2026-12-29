@@ -244,6 +244,11 @@ static pthread_mutex_t g_gfz_mu = PTHREAD_MUTEX_INITIALIZER; static unsigned g_g
 // GFZ_WAIT_MASK reason holds; host work (dm_host_work: inside a submit or present, which the graphics suspend waits for) reads the frozen clock, as do the other reasons
 enum { GFZ_WAIT_MASK = (1u << 1) | (1u << 3) | (1u << 4) };
 static pthread_cond_t g_gfz_cv = PTHREAD_COND_INITIALIZER;
+// Audio callbacks must never wait on the guest clock mutex. Background
+// interruptions have their own backend handling, independent of graphics.
+int guest_clock_preparing(void) {
+    return (atomic_load_explicit(&g_gfz_wait, memory_order_acquire) & ((1u << 3) | (1u << 4))) != 0;
+}
 void guest_clock_read_wait(void) {
     if (!atomic_load(&g_gfz_wait) || atomic_load(&dm_host_work)) return;
     pthread_mutex_lock(&g_gfz_mu);
@@ -253,7 +258,7 @@ void guest_clock_read_wait(void) {
 void guest_clock_freeze_for(int reason, int on) {
     pthread_mutex_lock(&g_gfz_mu);
     if (on) g_gfz_reasons |= 1u << reason; else g_gfz_reasons &= ~(1u << reason);
-    int wait = (g_gfz_reasons & GFZ_WAIT_MASK) != 0;
+    int wait = g_gfz_reasons & GFZ_WAIT_MASK;
     int freeze = g_gfz_reasons != 0;
     if (wait || freeze) {
         // Inhibit fast-clock re-enable before disabling it and publishing g_gfz / g_gfz_wait.

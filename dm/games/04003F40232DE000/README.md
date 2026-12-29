@@ -2,6 +2,8 @@
 
 A Switch 2 game: update v196608, SDK 20.5.15 built for the Switch 2 (`Ounce`). Koei Tecmo's KTGL engine on NVN2, modules `main`, `subsdk0` (NintendoSDK_movie: VP9 movies) and `sdk`. **Plays on the Mac** from a new save through the first-run settings, the opening movies and cutscenes into the first field, where Zelda walks; the frame time's median is 16.6 ms there, with long frames every few frames on a 16 GB Mac ([Performance](#performance)). **Plays on Android** on a 16 GB handheld (Turnip) through menus, movies, exploration and full combat battles at 35-56 fps ([Android](#android)). Battles have not been reached on the Mac. No IPA has been built.
 
+**Android prewarm (v196608, 2026-12-24, open).** Turnip captures supplied 4 additional [draw recipes](vk_prewarm.tsv). The frame-path log recorded a link of at least 16 ms for each pair. Each pair matched only one state in its capture. Startup and gameplay impact remain unmeasured.
+
 ## What it needs
 
 | Setting | Where | Why |

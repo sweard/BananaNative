@@ -54,6 +54,9 @@ void dm_touch_script(const dm_touch *t, int n);   // scripted touches (DM_KEYS, 
 // the on-screen controls' too. May be called from any thread
 int dm_mouse_active(void);
 void dm_mouse_set(const dm_touch *t, int n);
+// The front end's touch was cancelled (the system took the gesture, Android's ACTION_CANCEL), before it sends no fingers to dm_mouse_set: the touch ends with no click of any
+// kind (hle_nmouse.h nm_cancel); a held button is let go. Any thread
+void dm_mouse_cancel(void);
 // The launcher's Touch input setting (Mouse = 1) for a profile that offers it (game.tsv touch_mouse): at start and on each change; the mouse is on while it is Mouse or
 // DM_TOUCH_MOUSE=1, once the game has set up its pointer. May be called from any thread, before the game starts too
 void dm_mouse_mode(int mouse);

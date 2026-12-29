@@ -95,12 +95,59 @@ class Cards(unittest.TestCase):
         self.said = r.stderr
         return labels[1].text(), buttons
 
-    def apprun(self):
+    def apprun(self): return self.apprun_of(GAME)
+
+    def apprun_of(self, game):
         """the real AppRun with this pack, as Steam starts it; the host it starts notes the layer folder it was given"""
-        (self.home / 'started').unlink(missing_ok=True); shutil.rmtree(self.home / 'data/banananative' / GAME, ignore_errors=True)
+        (self.home / 'started').unlink(missing_ok=True); shutil.rmtree(self.home / 'data/banananative' / game, ignore_errors=True)
         return subprocess.run(['sh', str(REPO / 'linux/appimage/AppRun'), str(self.pack), str(self.nup)], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30,
                               env={**os.environ, 'APPDIR': str(self.app), 'HOME': str(self.home), 'XDG_DATA_HOME': str(self.home / 'data'), 'XDG_CONFIG_HOME': str(self.home / 'cfg'),
                                    'NX_GOVERNOR': '0', 'NX_LAYER_MIN_MB': str(1 << 30)})   # (no build starts: the watcher only ends with the host)
+
+    def test_add_on_links_name_the_file_that_holds_the_add_on(self):
+        """pack.tsv's aoc rows: the file the row names, beside the game file, when it is there; else the game's own. Links of an earlier run go"""
+        self.appimage(A, OLD); self.tools(A, OLD)
+        dlc, nsp = self.home / f'Game DLC [{GAME[:-4]}3001][v0].nup', self.home / 'Game: more.nsp'; dlc.touch(); nsp.touch(); aoc = self.home / 'data/banananative' / GAME / 'aoc'
+        rows = {1: f'{dlc.name}:addon/{GAME[:-4]}3001/romfs', 2: f'{self.nup.name}:addon/{GAME[:-4]}3002/romfs', 3: f'Gone.nup:addon/{GAME[:-4]}3003/romfs', 4: f'{nsp.name}:addon/{GAME[:-4]}3004/romfs',
+                5: 'dlc/5/romfs'}
+        def links(): return {f.name: os.readlink(f) for f in aoc.iterdir()}
+        with open(self.pack / 'pack.tsv', 'a') as f: f.write(''.join(f'aoc\t{n}\t{v}\n' for n, v in rows.items()))
+        r = self.apprun(); self.assertTrue((self.home / 'started').exists(), r.stderr)
+        self.assertEqual(links(), {'1.nup': str(dlc), '2.nup': str(self.nup), '3.nup': str(self.nup), '4.nsp': str(nsp), '5.nup': str(self.nup)})
+        self.pack_tsv(); (aoc / '9.nx').symlink_to(nsp)
+        with open(self.pack / 'pack.tsv', 'a') as f: f.write(f'aoc\t4\t{dlc.name}:addon/{GAME[:-4]}3004/romfs\n')
+        subprocess.run(['sh', str(REPO / 'linux/appimage/AppRun'), str(self.pack), str(self.nup)], stdin=subprocess.DEVNULL, capture_output=True, timeout=30,
+                       env={**os.environ, 'APPDIR': str(self.app), 'HOME': str(self.home), 'XDG_DATA_HOME': str(self.home / 'data'), 'XDG_CONFIG_HOME': str(self.home / 'cfg'), 'NX_GOVERNOR': '0',
+                            'NX_LAYER_MIN_MB': str(1 << 30)})
+        self.assertEqual(links(), {'4.nup': str(dlc)})
+
+    def test_add_on_links_leave_files_and_a_running_game_alone(self):
+        """A file someone put in the add-on folder stays and its index gets no link; a start that finds the game running changes no link; a game file given
+        by a relative path is linked by its full one"""
+        import fcntl
+        self.appimage(A, OLD); self.tools(A, OLD); dlc = self.home / 'Game DLC.nup'; dlc.touch(); aoc = self.home / 'data/banananative' / GAME / 'aoc'
+        def rows(*r):
+            self.pack_tsv()
+            with open(self.pack / 'pack.tsv', 'a') as f: f.write(''.join(f'aoc\t{n}\t{v}:addon/{GAME[:-4]}300{n}/romfs\n' for n, v in r))
+        def start(nup, cwd=None):
+            (self.home / 'started').unlink(missing_ok=True)
+            return subprocess.run(['sh', str(REPO / 'linux/appimage/AppRun'), str(self.pack), str(nup)], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30, cwd=cwd,
+                                  env={**os.environ, 'APPDIR': str(self.app), 'HOME': str(self.home), 'XDG_DATA_HOME': str(self.home / 'data'), 'XDG_CONFIG_HOME': str(self.home / 'cfg'),
+                                       'NX_GOVERNOR': '0', 'NX_LAYER_MIN_MB': str(1 << 30)})
+        def there(): return {f.name: os.readlink(f) if f.is_symlink() else f.read_text() for f in aoc.iterdir()}
+        rows((1, dlc.name), (2, dlc.name), (3, dlc.name)); aoc.mkdir(parents=True)
+        (aoc / '1.nx').write_text('mine'); (aoc / '2.nup').write_text('mine too'); (aoc / '3.nsp').symlink_to(self.nup)   # (a link of an earlier run is made again)
+        r = start(self.nup); self.assertTrue((self.home / 'started').exists(), r.stderr)
+        self.assertEqual(there(), {'1.nx': 'mine', '2.nup': 'mine too', '3.nup': str(dlc)})
+        was = there(); rows((3, self.nup.name), (4, dlc.name))
+        with open(aoc.parent / '.running', 'w') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX); r = start(self.nup)
+            self.assertIn('already running', r.stderr); self.assertFalse((self.home / 'started').exists()); self.assertEqual(there(), was)
+        r = start(self.nup); self.assertTrue((self.home / 'started').exists(), r.stderr)
+        self.assertEqual(there(), {'1.nx': 'mine', '2.nup': 'mine too', '3.nup': str(self.nup), '4.nup': str(dlc)})
+        (aoc / '1.nx').unlink(); (aoc / '2.nup').unlink(); rows((1, dlc.name), (2, 'Gone.nup'))
+        r = start(self.nup.name, cwd=self.home); self.assertTrue((self.home / 'started').exists(), r.stderr)
+        self.assertEqual(there(), {'1.nup': str(dlc), '2.nup': str(self.nup)})
 
     def ready(self):
         state, buttons = self.card()
@@ -163,6 +210,23 @@ class Cards(unittest.TestCase):
         (own / 'req').mkdir(); (own / 'req' / ('1' * 16 + '.ctl')).touch(); self.card(); self.assertIn('1 waiting', self.details)
         (self.conf / f'{GAME}.env').write_text('DM_VK_LAYER_DIR=in-pack\n'); same(self.pack / 'in-pack')
         os.environ['DM_VK_LAYER_DIR'] = str(self.home / 'exported'); same(self.home / 'exported')
+
+    def test_a_consoles_settings_file_sits_between_the_games_and_every_games(self):
+        """switch2.env for a Switch 2 title (0400…), switch.env for every other: read after <title ID>.env and before settings.env, by AppRun and by the game
+        window alike; the other console's file is not read, and without the file nothing changes"""
+        self.appimage(A, OLD); keys = ('NX_T_EVERY', 'NX_T_CONSOLE', 'NX_T_GAME', 'NX_T_ENV', 'DM_VK_LAYER_DIR'); os.environ['NX_T_ENV'] = 'env'
+        def lines(who, first): return ''.join(f'{k}={who}\n' for k in keys[first:4]) + (f'DM_VK_LAYER_DIR={who} layer\n' if who != 'every' else '')   # (a relative one: under the pack)
+        for game, own, other in ((GAME, 'switch2.env', 'switch.env'), ('0100152000022000', 'switch.env', 'switch2.env')):
+            (self.pack / 'pack.tsv').write_text(f'title_id\t{game}\nname\tGame\nshaders\tshaders/v-{OLD}/dmsh_vk.lib\n'); host = self.app / f'usr/bin/nxhost_{game}'
+            host.write_text('#!/bin/sh\nprintf "%s\\n" ' + ' '.join(f'"${k}"' for k in keys) + f' > "{self.home}/started"\n'); host.chmod(0o755)
+            (self.conf / 'settings.env').write_text(lines('every', 0)); (self.conf / other).write_text(lines('other', 0)); (self.conf / f'{game}.env').write_text(''.join(f'{k}=game\n' for k in keys[2:4]))
+            for console, want in ((True, ['every', 'console', 'game', 'env', f'{self.pack}/console layer']),
+                                  (False, ['every', 'every', 'game', 'env', f'{self.home}/data/banananative/{game}/temp/shader_layer'])):
+                with self.subTest(game=game, console=console):
+                    if console: (self.conf / own).write_text(lines('console', 1))
+                    else: (self.conf / own).unlink()
+                    r = self.apprun_of(game); self.assertEqual((self.home / 'started').read_text().splitlines(), want, r.stderr)
+                    m = self.window(); s = m.settings(game); self.assertEqual([s[k] for k in keys[:4]] + [m.layer_dir(game, str(self.pack))], want)
 
     def test_the_ram_saver_is_off_only_with_memory_and_zram(self):
         self.pack_tsv(OLD); self.appimage(A, OLD); awk = self.home / 'bin/awk'   # (AppRun's reads of /proc, from files here)

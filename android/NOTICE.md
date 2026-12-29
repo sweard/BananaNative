@@ -20,7 +20,7 @@ The LSFG 4.0 Vulkan graph adapts [LSFG4-Android](https://github.com/snoozeGG/LSF
 
 The in-host online services link [Mbed TLS 4.3.0 and its bundled TF-PSA-Crypto](https://github.com/Mbed-TLS/mbedtls/releases/tag/mbedtls-4.3.0) under the Apache-2.0 option and [nghttp2 1.71.0](https://github.com/nghttp2/nghttp2/releases/tag/v1.71.0) under MIT. The release archives verified by `scripts/fetch_online_deps.py` carry their license and copyright notices.
 
-**nxnative compute keys.** The `vk_prewarm_compute.tsv` tables adapt [nxnative](https://github.com/seedds/nxnative) manifests under the [MIT license](../LICENSE). Copyright (c) 2026 seedds. Each table identifies the original manifest by commit and SHA-256. Banana Native normalizes and deduplicates compute keys, filters them against the local shader map and restricts them to matching main builds.
+**nxnative shader keys.** The `vk_prewarm_compute.tsv` and `vk_prewarm_graphics.tsv` tables adapt [nxnative](https://github.com/seedds/nxnative) manifests under the [MIT license](../LICENSE). Copyright (c) 2026 seedds. Each table identifies the original manifest by commit and SHA-256. Banana Native normalizes and deduplicates compute keys, filters them against the local shader map and restricts them to matching main builds. Graphics tables group captured vertex and pixel pairs by sample count and alpha-to-coverage. The host checks both stages against the loaded game library.
 
 **Asterwake pipeline recipes.** Builds containing the [adapted tables](PREWARM-NOTICE.txt) are distributed under [GPL-3.0-or-later](../dm/gfx/vk_android/lsfg/COPYING) even if LSFG and the packer are disabled. Provide the complete corresponding source for the distributed build, including the editable tables, generator and build scripts, alongside the binaries. The APK carries the notices under `assets/notices/prewarm`.
 
@@ -50,6 +50,7 @@ atomics in `AstOptimizer.cs`, of else-ifs for SPIR-V and of TMML's negative LOD,
 [nx2android](https://github.com/shirai91/nx2android) by Tung Pham (MIT, as nxnative: "Copyright (c) 2026 seedds" and the MIT permission notice in
 [LICENSE](../LICENSE)), with the TMML finding from yuzu #10234 (no yuzu code); the changes are listed in
 [dm/third_party/ryujinx/README.md](../dm/third_party/ryujinx/README.md). Thanks to them.
+Mewgenics' RAM saver (`dm/host/android/mewg_ram.c`) follows [Ounce2NX](https://github.com/traumzip/Ounce2NX) by traumzip (MIT) in two ideas, with none of its code: the load buffer is dead after the unpack, and cold data can leave RAM. Thanks to them.
 
 The Legend of Zelda: Ocarina of Time's cheat file (`dm/games/0400486024DEC000/cheats/E0F3CCFAF50065AE.txt`) takes its list of game-data keys (which records hold the
 rupees, the ammunition and the tokens) from [NX2navi-Trainer](https://github.com/Miragui/NX2navi-Trainer) by Miragui (MIT); no code of it is used: the pointer chain,
@@ -66,7 +67,9 @@ anew for this host, which rewrites the modules at pipeline time instead of in th
 
 The on-device packer's Python home (`assets/pack/python.zip`) carries, besides the [CPython](https://www.python.org/) Android build (PSF License),
 [Capstone](https://www.capstone-engine.org/) 5.0.9 (BSD-3-Clause) and [python-lz4](https://github.com/python-lz4/python-lz4) 4.4.5 (BSD-3-Clause, with LZ4's BSD-2-Clause
-sources). Since 0.2.2 the APK also carries `lib/arm64-v8a/libzbicdec.so`, which decodes the ZBIC segments of system 22.0.0+ modules for the packer's
+sources). Three of CPython's own modules are built again from their sources, optimized (`android/ondevice/build.sh`): `_zstd` with
+[Zstandard](https://github.com/facebook/zstd) 1.6.0 (BSD), `_lzma` with [XZ Utils](https://tukaani.org/xz/)' liblzma 5.4.6 (public domain) and `_sha2` with
+[HACL*](https://github.com/hacl-star/hacl-star)'s SHA-2 (MIT), as python.org's build has them. Since 0.2.2 the APK also carries `lib/arm64-v8a/libzbicdec.so`, which decodes the ZBIC segments of system 22.0.0+ modules for the packer's
 `dm/tools/nso.py`: [Zstandard](https://github.com/facebook/zstd) 1.6.0's decoder by Meta (BSD; zstd is BSD or GPL-2.0, the BSD terms are taken), unmodified, with
 an independent reader of ZBIC's entropy tables and the ZBIC frame magic (MIT, Banana Native), written from a description of the format with no code from any other
 ZBIC implementation ([dm/third_party/zstd-zbic](../dm/third_party/zstd-zbic/README.md), zstd's licence in its `LICENSE`). Thanks to
@@ -174,6 +177,13 @@ for both [SPIRV-Tools](https://github.com/KhronosGroup/SPIRV-Tools/tree/vulkan-s
 ([license](https://github.com/KhronosGroup/SPIRV-Headers/blob/vulkan-sdk-1.4.370.0/LICENSE)).
 
 ## Peanuts Native ports
+
+The Android mod converter adapts [ModPort, Sarc, Bntx, Msbt and ModImporter’s add-on detection](https://github.com/igawa6/peanuts-native/tree/d7a7f797d78df3be0c2b308fe1651712bc3f6c9b/android/app/src/main/java/dev/peanuts/mods),
+[the IPS, IPS32 and IPSwitch readers](https://github.com/igawa6/peanuts-native/blob/d7a7f797d78df3be0c2b308fe1651712bc3f6c9b/dm/tools/ips.py)
+and [davdxpx’s CTGP Deluxe track replacement recipe](https://github.com/igawa6/peanuts-native/blob/d7a7f797d78df3be0c2b308fe1651712bc3f6c9b/dm/games/0100152000022000/mod_ports/ctgpdx.tsv)
+from Peanuts Native, revision `d7a7f797d78df3be0c2b308fe1651712bc3f6c9b`, under [that revision’s MIT license](https://github.com/igawa6/peanuts-native/blob/d7a7f797d78df3be0c2b308fe1651712bc3f6c9b/LICENSE)
+([license text](../LICENSE)). Credit to davdxpx, igawa6 and the Peanuts Native contributors. CTGP Deluxe is by the [CTGP Deluxe team](https://www.ctgpdx.com/).
+Players supply their own mod files and game data.
 
 Banana Native incorporates game profiles, preparation tools, host fixes and graphics changes from
 [Peanuts Native](https://github.com/igawa6/peanuts-native). The links below point to representative

@@ -35,6 +35,10 @@ static _Atomic int g_dsu_run;
 
 static int dsu_slot_wanted(const dsu_target *t) { return t->device[0] || t->player >= 0; }
 static int dsu_player_of(const dsu_target *t) { return t->device[0] ? nxhost_input_player_named(t->device) : t->player; }
+static void dsu_motion_clear(const dsu_target *t, int player) {
+    if (t->left) dm_motion_clear_hid_left(player);
+    else dm_motion_clear_hid(player);
+}
 
 static int dsu_open(const dsu_config *config) {   // a socket connected to the server: datagrams from it only. -1 on failure
     int fd = socket(AF_INET, SOCK_DGRAM, 0);
@@ -59,9 +63,9 @@ static void dsu_resubscribe(dsu_client *c, uint64_t now) {
     }
 }
 
-// Every slot to the player it drives now (one slot per player: dsu_routes_resolve), before a batch's samples: a slot that changed player clears the one it drove, so that
-// player's motion starts again from its next sample (two devices that swap players each start fresh, rather than one carrying the other's orientation and history), and
-// every clear comes before any sample
+// Every slot to the player it drives now (one slot per player and stream: dsu_routes_resolve), before a batch's samples: a slot that changed player clears the one it drove
+// (on the slot's stream), so that player's motion starts again from its next sample (two devices that swap players each start fresh, rather than one carrying the other's
+// orientation and history), and every clear comes before any sample
 static void dsu_reroute(dsu_client *c) {
     int wanted[DSU_SLOTS], driving[DSU_SLOTS], rival[DSU_SLOTS];
     for (int slot = 0; slot < DSU_SLOTS; slot++) wanted[slot] = dsu_slot_wanted(&c->config->slot[slot]) ? dsu_player_of(&c->config->slot[slot]) : -1;
@@ -70,17 +74,23 @@ static void dsu_reroute(dsu_client *c) {
         const dsu_target *target = &c->config->slot[slot];
         int player = driving[slot], was = c->driving[slot];
         if (rival[slot] >= 0 && rival[slot] != c->rival[slot])
-            LOG("[RED] input: DSU slot %d drives no one: slot %d drives player %d already (DM_DSU_SLOTS)", slot, rival[slot], wanted[slot] + 1);
+            LOG("[RED] input: DSU slot %d drives no one: slot %d drives player %d%s already (DM_DSU_SLOTS)", slot, rival[slot], wanted[slot] + 1,
+                target->left ? "'s left Joy-Con" : "");
         c->rival[slot] = rival[slot];
         if (player == was) continue;
-        if (was >= 0) dm_motion_clear_hid(was);
-        if (player >= 0) LOG("input: player %d: six-axis sensor from DSU slot %d (%s%s%s)", player + 1, slot, c->config->name, target->device[0] ? ", " : "", target->device);
+        if (was >= 0) dsu_motion_clear(target, was);
+        if (player >= 0)
+            LOG("input: player %d: %s from DSU slot %d (%s%s%s)", player + 1, target->left ? "left Joy-Con's six-axis sensor" : "six-axis sensor", slot, c->config->name,
+                target->device[0] ? ", " : "", target->device);
         c->driving[slot] = player;
     }
 }
 static void dsu_route(dsu_client *c, const dsu_sample *s) {
     int player = c->driving[s->slot];
-    if (player >= 0) dm_motion_set_hid(player, s->acc, s->rot, dsu_sample_ns(&c->clock[s->slot], s->ts_us, now_ns()));
+    if (player < 0) return;
+    uint64_t t = dsu_sample_ns(&c->clock[s->slot], s->ts_us, now_ns());
+    if (c->config->slot[s->slot].left) dm_motion_set_hid_left(player, s->acc, s->rot, t);
+    else dm_motion_set_hid(player, s->acc, s->rot, t);
 }
 
 // Up to DSU_RECEIVE_BATCH waiting datagrams, until stopped: a busy server cannot hold off the subscription or a stop. ECONNREFUSED while no server listens, asked again next second
@@ -105,7 +115,7 @@ static void *dsu_thread(void *arg) {
         struct pollfd ready = {c.fd, POLLIN, 0};
         if (poll(&ready, 1, DSU_POLL_MS) > 0) dsu_receive(&c);
     }
-    for (int slot = 0; slot < DSU_SLOTS; slot++) if (c.driving[slot] >= 0) dm_motion_clear_hid(c.driving[slot]);
+    for (int slot = 0; slot < DSU_SLOTS; slot++) if (c.driving[slot] >= 0) dsu_motion_clear(&config->slot[slot], c.driving[slot]);
     if (c.fd >= 0) close(c.fd);
     free(config);
     return NULL;
@@ -139,16 +149,18 @@ static dsu_config *dsu_config_read(void) {
 }
 
 static void dsu_log_config(const dsu_config *config) {   // "slot 0: Joy-Con Virtual Gamepad 1, 1: player 2, 2: none, ..."
-    char slots[DSU_SLOTS * (DSU_DEVICE_NAME + 16)];
+    char slots[DSU_SLOTS * (DSU_DEVICE_NAME + 32)];
     size_t used = 0;
     for (int slot = 0; slot < DSU_SLOTS; slot++) {
         const dsu_target *t = &config->slot[slot];
-        char what[DSU_DEVICE_NAME + 8];
-        if (t->device[0]) snprintf(what, sizeof what, "%s", t->device);
-        else if (t->player >= 0) snprintf(what, sizeof what, "player %d", t->player + 1);
+        char what[DSU_DEVICE_NAME + 24];
+        const char *hand = t->left ? ", left Joy-Con" : "";
+        if (t->device[0]) snprintf(what, sizeof what, "%s%s", t->device, hand);
+        else if (t->player >= 0) snprintf(what, sizeof what, "player %d%s", t->player + 1, hand);
         else snprintf(what, sizeof what, "none");
         int w = snprintf(slots + used, sizeof slots - used, "%s%d: %s", slot ? ", " : "", slot, what);
-        if (w > 0) used += (size_t)w;
+        if (w < 0 || (size_t)w >= sizeof slots - used) break;
+        used += (size_t)w;
     }
     LOG("input: DSU motion from %s: slot %s", config->name, slots);
 }

@@ -123,6 +123,8 @@ final class Native {
     /** App-wide output gain (0.0 muted .. 1.0 full; input_android.h nxhost_audio_volume). */
     static native void audioVolume(float gain);
 
+    /** True after the renderer has presented a game image, even during a later load. Only older hosts use the log hint. */
+    static native boolean hasPicture(boolean logHint);
     /** The overlay's frame rate (nxhost_fps): out[0] game frames a second, out[1] images presented a second, out[2] the game's frame time in ms, out[3] frame generation
      *  (0 off, 1 generating, 2 on and not generating, -1 unavailable), out[4] images per game frame, out[5] GPU ms a game frame (-1: none). False when stale (no present for 2.5 s) or not in this host. */
     static native boolean fps(float[] out);

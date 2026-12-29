@@ -102,6 +102,7 @@ The v393216 full scan on the AYN Thor matched the profile and found [one shader 
 
 ## Found on this game
 
+- **Resolved:** [The plan of a Trinity split reads every pack](../../../docs/reference/packing.md#the-plan-of-a-trinity-split-reads-every-pack), and [Reads of an NX archive's NCA files open the archive each time](../../../docs/reference/packing.md#reads-of-an-nx-archives-nca-files-open-the-archive-each-time).
 - [Prepare fails on a virtual NX archive entry](../../../docs/reference/packing.md#prepare-fails-on-a-virtual-nx-archive-entry) (resolved).
 
 General host changes first needed here; each applies to every game:

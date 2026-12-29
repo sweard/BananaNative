@@ -119,6 +119,7 @@ final class PadMapUi {
             row.addView(b, lp);
         }
         HorizontalScrollView hsv = new HorizontalScrollView(a);
+        hsv.setFocusable(false);
         hsv.setHorizontalScrollBarEnabled(false);
         hsv.addView(row);
         return hsv;

@@ -1749,6 +1749,11 @@ done:
     return out.w;
 }
 
+int vka_spv_discards(const uint32_t *w, size_t nw) {
+    if (nw < 5 || w[0] != 0x07230203) return 0;
+    for (size_t i = 5; i < nw;) { uint32_t op = w[i] & 0xffff, len = w[i] >> 16; if (!len) return 0; if (op == OpKill || op == OpTerminateInvocation || op == PF_Demote) return 1; i += len; }
+    return 0;
+}
 int vka_spv_declares_int64(const uint32_t *w, size_t nw) {   // 1 = OpCapability Int64
     if (nw < 5 || w[0] != 0x07230203) return 0;
     for (size_t i = 5; i < nw;) { uint32_t op = w[i] & 0xffff, len = w[i] >> 16; if (!len) return 0; if (op == 17 && len >= 2 && w[i + 1] == 11) return 1; if (op == 54) return 0; i += len; }   // (capabilities come first; stops at the first function)
@@ -1888,6 +1893,19 @@ done:
     return out;
 }
 
+int vka_spv_only_shuffles(const uint32_t *w, size_t nw) {
+    if (nw < 5 || w[0] != 0x07230203 || vka_spv_subgroup_rows(w, nw)) return 0;
+    int n = 0;
+    for (size_t i = 5; i < nw;) {
+        uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
+        if (!len || i + len > nw) return 0;
+        if (op == OpDecorate && len >= 4 && w[i + 2] == DecBuiltIn && w[i + 3] != BISubgroupLocalInvocationId && bi_kind(w[i + 3])) return 0;
+        if (op == OpGNUShuffle) n++;
+        else if (op >= OpGNUElect && op <= 366) return 0;   // (366: OpGroupNonUniformQuadSwap, the last of them)
+        i += len;
+    }
+    return n > 0;
+}
 // vka_spv_quad_shuffle: a pixel shader's subgroup shuffles within its own quad, read through quad operations. Maxwell takes a pixel shader's derivatives by exchanging values
 // within the 2x2 quad (SHFL.BFLY by 1 and 2), which the translator emits as OpGroupNonUniformShuffle at index lane ^ 1 / lane ^ 2. Vulkan has helper invocations (the
 // quad's pixels outside the primitive) take part in quad operations, not in the other subgroup operations: Turnip leaves them out of a shuffle, so a pixel whose partner is
@@ -2653,4 +2671,112 @@ uint32_t *vka_spv_local_selects(const uint32_t *w, size_t nw, size_t *out_nw) {
     return out.w;
 fail:
     free(id); free(out.w); return NULL;
+}
+
+// vka_spv_tbuf_skip: texel buffers whose view starts before the game's buffer. NVN puts a buffer texture at any multiple of its texel; a device may take a VkBufferView only at
+// multiples of its own alignment (Qualcomm's driver on the Adreno 740: 64 bytes, no single-texel offsets), so the replay starts the view at the aligned offset below and the
+// shader leaves out the elements in between. Their count is per binding and changes with every draw, so it comes from a uniform block the replay binds at set 0 binding
+// `binding`: uvec4 skip[16], the word of buffer binding b at b % 64. Each fetch, read, write and texel pointer of a non-arrayed set 0 variable of a Buffer image reads element
+// x + skip; an x that wraps (a game's -1 for "none") stays out of range, as it was. A size query leaves the skipped elements out. An array of texel buffers is not touched.
+// Returns the accesses rewritten (0: none, *out NULL; else *out is malloc'd, *out_nw words), -1 with err when an access has a form it does not know
+int vka_spv_tbuf_skip(const uint32_t *w, size_t nw, uint32_t binding, uint32_t **out, size_t *out_nw, char *err, size_t errn) {
+#define FAIL(...) do { snprintf(err, errn, __VA_ARGS__); goto fail; } while (0)
+#define INS(...) do { const uint32_t x_[] = {__VA_ARGS__}; if (!put_n(&o, x_, sizeof x_ / 4)) FAIL("out of memory"); } while (0)
+#define OP(n, op) ((uint32_t)(n) << 16 | (op))
+    enum { TArray = 28, ISub = 130, ULessThan = 176, DimBuffer = 5, DecBlock = 2, SLOTS = 64 };
+    enum { IMG = 1, SIMG = 2, PTR = 4 };   // kind[id]: a Buffer image (its type, or a loaded one), a sampled image of one, a pointer to either (its type, or a variable)
+    *out = NULL;
+    if (nw < 5 || w[0] != 0x07230203) { snprintf(err, errn, "not SPIR-V"); return -1; }
+    uint32_t bound = w[3], nb = bound; vec_t o = {0}; int found = 0, vars = 0;
+    uint8_t *kind = calloc(bound, 1), *slot = calloc(bound, 1), *set0 = calloc(bound, 1), *has = calloc(bound, 1); uint32_t *rt = calloc(bound, 4);   // rt[id]: its result type
+    if (!kind || !slot || !set0 || !has || !rt) FAIL("out of memory");
+    uint32_t t_u32 = 0, t_i32 = 0, t_v4u = 0, t_bool = 0; size_t first_fn = nw, first_annot = nw;
+    for (size_t i = 5; i < nw;) {
+        uint32_t op = w[i] & 0xffff, len = w[i] >> 16; const uint32_t *in = w + i;
+        if (!len || i + len > nw) FAIL("bad instruction at word %zu", i);
+        if (is_annot(op) && first_annot == nw) first_annot = i;
+        if (op == OpFunction && first_fn == nw) first_fn = i;
+        if (op == OpDecorate && len >= 4 && in[1] < bound) {
+            if (in[2] == DecDescriptorSet) set0[in[1]] = in[3] == 0;
+            else if (in[2] == DecBinding) { slot[in[1]] = (uint8_t)(in[3] % SLOTS); has[in[1]] = 1; }
+        }
+        else if (op == OpTypeBool) t_bool = in[1];
+        else if (op == OpTypeInt && len >= 4 && in[2] == 32) { if (in[3]) t_i32 = in[1]; else t_u32 = in[1]; }
+        else if (op == OpTypeVector && len >= 4 && in[3] == 4 && t_u32 && in[2] == t_u32) t_v4u = in[1];
+        else if (op == OpTypeImage && len >= 9 && in[1] < bound && in[3] == DimBuffer) kind[in[1]] = IMG;
+        else if (op == OpTypeSampledImage && len >= 3 && in[1] < bound && in[2] < bound && kind[in[2]] == IMG) kind[in[1]] = SIMG;
+        else if (op == OpTypePointer && len >= 4 && in[2] == SCUniformConstant && in[1] < bound && in[3] < bound && kind[in[3]]) kind[in[1]] = kind[in[3]] | PTR;
+        else if (op == OpVariable && i < first_fn && len >= 4 && in[1] < bound && in[2] < bound && (kind[in[1]] & PTR) && set0[in[2]] && has[in[2]]) { kind[in[2]] = kind[in[1]]; vars++; }
+        if (len >= 3 && in[1] < bound && in[2] < bound && (i >= first_fn ? !no_result(op) : op == OpUndef || (op >= OpConstantTrue && op <= OpSpecConstantOp))) rt[in[2]] = in[1];
+        i += len;
+    }
+    if (!vars || first_fn == nw) goto none;
+    if (!t_u32 && !t_i32) FAIL("no 32-bit integer type");
+    if (first_annot > first_fn) FAIL("no decorations");
+    uint32_t mk_u32 = t_u32 ? 0 : nb++; if (mk_u32) t_u32 = mk_u32;
+    uint32_t mk_v4u = t_v4u ? 0 : nb++, mk_bool = t_bool ? 0 : nb++; if (mk_v4u) t_v4u = mk_v4u; if (mk_bool) t_bool = mk_bool;
+    uint32_t n16 = nb++, none = nb++, arr = nb++, st = nb++, pst = nb++, pu = nb++, var = nb++, c0 = nb; nb += SLOTS / 4;   // c0 + n: the constant n
+    if (!put_n(&o, w, 5)) FAIL("out of memory");
+    for (size_t i = 5; i < nw;) {
+        uint32_t op = w[i] & 0xffff, len = w[i] >> 16; const uint32_t *in = w + i;
+        if (i == first_annot) INS(OP(4, OpDecorate), arr, DecArrayStride, 16, OP(3, OpDecorate), st, DecBlock, OP(5, OpMemberDecorate), st, 0, DecOffset, 0,
+                                  OP(4, OpDecorate), var, DecDescriptorSet, 0, OP(4, OpDecorate), var, DecBinding, binding);
+        if (i == first_fn) {
+            if (mk_u32) INS(OP(4, OpTypeInt), t_u32, 32, 0);
+            if (mk_v4u) INS(OP(4, OpTypeVector), t_v4u, t_u32, 4);
+            if (mk_bool) INS(OP(2, OpTypeBool), t_bool);
+            for (uint32_t k = 0; k < SLOTS / 4; k++) INS(OP(4, OpConstant), t_u32, c0 + k, k);
+            INS(OP(4, OpConstant), t_u32, n16, SLOTS / 4, OP(4, OpConstant), t_u32, none, ~0u, OP(4, TArray), arr, t_v4u, n16, OP(3, OpTypeStruct), st, arr,
+                OP(4, OpTypePointer), pst, SCUniform, st, OP(4, OpTypePointer), pu, SCUniform, t_u32, OP(4, OpVariable), pst, var, SCUniform);
+        }
+        if (op == OpEntryPoint && w[1] >= 0x10400) {   // from SPIR-V 1.4 an entry point lists every global variable it uses
+            size_t at = o.n; if (!put_n(&o, in, len) || !put(&o, var)) FAIL("out of memory");
+            o.w[at] = OP(len + 1, OpEntryPoint); i += len; continue;
+        }
+        if (i < first_fn) { if (!put_n(&o, in, len)) FAIL("out of memory"); i += len; continue; }
+        #define K(k) (len > (uint32_t)(k) && in[k] < bound ? kind[in[k]] : 0)
+        #define SKIP_OF(s, d) do { uint32_t p_ = nb++; INS(OP(7, OpAccessChain), pu, p_, var, c0, c0 + (uint32_t)(s) / 4, c0 + (uint32_t)(s) % 4, OP(4, OpLoad), t_u32, d, p_); } while (0)
+        int img = op == OpImageFetch || op == OpImageRead ? 3 : op == OpImageWrite ? 1 : op == OpImageTexelPointer ? 3 : 0;   // the operand that names the image; its coordinate is the next
+        if (img && K(img)) {
+            uint32_t v = in[img], x = len > (uint32_t)img + 1 ? in[img + 1] : 0;
+            if (kind[v] != (op == OpImageTexelPointer ? IMG | PTR : IMG)) FAIL("opcode %u on a texel buffer of another kind (id %u)", op, v);
+            if (!x || x >= bound || !rt[x] || (rt[x] != t_u32 && rt[x] != t_i32)) FAIL("opcode %u: a texel buffer's coordinate (id %u) is no 32-bit integer", op, x);
+            uint32_t d = nb++, sum = nb++, wrap = nb++, at = nb++;
+            SKIP_OF(slot[v], d);
+            INS(OP(5, OpIAdd), t_u32, sum, x, d, OP(5, ULessThan), t_bool, wrap, sum, d, OP(6, OpSelect), t_u32, at, wrap, none, sum);
+            size_t p = o.n; if (!put_n(&o, in, len)) FAIL("out of memory");
+            o.w[p + (size_t)img + 1] = at; found++; i += len; continue;
+        }
+        if (op == OpImageQuerySize && K(3)) {
+            uint32_t d = nb++, all = nb++;
+            if (kind[in[3]] != IMG || (in[1] != t_u32 && in[1] != t_i32)) FAIL("a texel buffer's size (id %u) is no 32-bit integer", in[2]);
+            SKIP_OF(slot[in[3]], d);
+            INS(OP(4, OpImageQuerySize), in[1], all, in[3], OP(5, ISub), in[1], in[2], all, d);
+            found++; i += len; continue;
+        }
+        if ((op == OpLoad || op == OpCopyObject || op == OpImage) && len >= 4 && K(3)) {   // a loaded image, a copy of it or of the pointer, the image of a sampled one
+            uint8_t k = kind[in[3]];
+            if (op == OpLoad ? !(k & PTR) : op == OpImage && k != SIMG) FAIL("opcode %u on a texel buffer of another kind (id %u)", op, in[3]);
+            kind[in[2]] = op == OpLoad ? k & ~PTR : op == OpImage ? IMG : k; slot[in[2]] = slot[in[3]];
+        }
+        else if (op != OpVariable && op != OpFunction && op != OpLabel) for (uint32_t k = 1; k < len; k++)
+            if (K(k) && !(k == 1 && !no_result(op)) && !pf_lit(op, k) && !(op == OpImageWrite && k >= 4)) FAIL("opcode %u uses a texel buffer (id %u)", op, in[k]);
+        #undef K
+        #undef SKIP_OF
+        if (!put_n(&o, in, len)) FAIL("out of memory");
+        i += len;
+    }
+    o.w[3] = nb;
+    if (!found) goto none;
+    free(kind); free(slot); free(set0); free(has); free(rt);
+    *out = o.w; *out_nw = o.n; return found;
+none:
+    free(kind); free(slot); free(set0); free(has); free(rt); free(o.w);
+    return 0;
+fail:
+    free(kind); free(slot); free(set0); free(has); free(rt); free(o.w);
+    return -1;
+#undef OP
+#undef INS
+#undef FAIL
 }

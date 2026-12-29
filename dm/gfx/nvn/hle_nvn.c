@@ -1084,12 +1084,23 @@ NVN(nvnTextureViewSetTarget, void, NVNtextureView *v, NVNtextureTarget t) { VW(v
 NVN(nvnTextureViewGetLayers, NVNboolean, const NVNtextureView *v, int *min, int *n) {
     const view_t *o = (const view_t *)v; *min = o->min_layer; *n = o->nlayers; return o->set_layers;
 }
-NVN(nvnTextureGetViewOffset, ptrdiff_t, const NVNtexture *t, const NVNtextureView *v) {
-    const tex_t *o = CTX(t); const view_t *w = (const view_t *)v;
+static ptrdiff_t view_offset(const nvn_texdesc *d, const nvn_texlayout *layout, const NVNtextureView *v) {
+    const view_t *w = (const view_t *)v;
     if (!w) return 0;
-    uint64_t off = w->set_levels ? nvn_tex_level_offset(&o->d, (unsigned)w->base_level) : 0;
-    if (w->set_layers) off += (uint64_t)w->min_layer * o->L.layer_size;
+    uint64_t off = w->set_levels ? nvn_tex_level_offset(d, (unsigned)w->base_level) : 0;
+    if (w->set_layers && w->min_layer) {
+        nvn_texlayout tmp;
+        if (!layout) { nvn_tex_layout(d, &tmp); layout = &tmp; }
+        off += (uint64_t)w->min_layer * layout->layer_size;
+    }
     return (ptrdiff_t)off;
+}
+NVN(nvnTextureGetViewOffset, ptrdiff_t, const NVNtexture *t, const NVNtextureView *v) {
+    const tex_t *o = CTX(t);
+    return view_offset(&o->d, &o->L, v);
+}
+NVN_NOPROTO(nvnTextureBuilderGetViewOffset, ptrdiff_t, const NVNtextureBuilder *b, const NVNtextureView *v) {
+    return view_offset(&((const tex_builder_t *)b)->d, NULL, v);
 }
 // CPU texture read (NVN ReadTexels): for packaged textures the pool memory is the ground truth (de-layout and read directly); GPU-written textures are read back from the MTLTexture (nvn_mtl.m)
 static void read_texels(const tex_t *o, const view_t *v, const NVNcopyRegion *r, uint8_t *dst, ptrdiff_t row, ptrdiff_t img) {
@@ -1425,7 +1436,8 @@ NVN(nvnQueueFinalize, void, NVNqueue *q) {
 NVN(nvnQueueGetError, NVNqueueGetErrorResult, NVNqueue *q, NVNqueueErrorInfo *info) {
     (void)q; if (info) memset(info, 0, sizeof *info); return NVN_QUEUE_GET_ERROR_RESULT_GPU_NO_ERROR;
 }
-NVN(nvnQueueFlush, void, NVNqueue *q) { (void)q; }
+__attribute__((weak)) void mtl_queue_flush(uint64_t serial) { (void)serial; }
+NVN(nvnQueueFlush, void, NVNqueue *q) { mtl_queue_flush(((const queue_t *)q)->serial); }
 NVN(nvnQueueFinish, void, NVNqueue *q) { (void)q; atomic_fetch_add_explicit(&nvn_sync_wait_n[4], 1, memory_order_relaxed); mtl_finish(); }
 
 // ---------- Command buffer: record into the game's command memory, perform CPU-visible side effects at submit ----------
@@ -1801,7 +1813,7 @@ NVN(nvnCommandBufferCopyCommands, void, NVNcommandBuffer *c, int n, const NVNcom
 }
 static size_t rec_expand(const uint8_t *rec_, uint8_t *out);
 // A block of canonical records the host builds from control lists (rec_linear): grows by doubling
-typedef struct { uint8_t *buf; size_t n, cap; } linear_rec_block;
+typedef struct { uint8_t *buf; size_t n, cap; nvn_cmdindex *sync; } linear_rec_block;
 __attribute__((noinline)) static void rec_grow(linear_rec_block *b, size_t m) {
     size_t cap = b->cap ? b->cap : 4096; while (cap < b->n + m) cap *= 2;
     uint8_t *nb = realloc(b->buf, cap); if (!nb) die("NVN command list: out of memory for a linear copy");
@@ -1871,6 +1883,9 @@ static void rec_linear(linear_rec_block *b, uint64_t handle) {
         const uint8_t *p = ctl_addr(v), *pe = p + ctl_chunk_bytes(v), *run = p;   // [run, p): records not copied yet
         for (;;) {
             int ok = nvn_piece_record((const void *)(uintptr_t)handle, v, p, pe, &h);
+            // Calls are already flattened. Include bytes still waiting for the bulk copy.
+            if (ok && b->sync && (h.op == OP_FENCE_SYNC || h.op == OP_WAIT_SYNC || h.op == OP_WAIT_EVENT || h.op == OP_SIGNAL_EVENT))
+                nvn_sync_add(b->sync, b->n + (size_t)(p - run));
             if (ok && !rec_compact(h.op) && h.op != OP_AS_BUILD) { p += h.size; continue; }
             if (p > run) memcpy(rec_room(b, (size_t)(p - run)), run, (size_t)(p - run));
             if (!ok) break;
@@ -2387,6 +2402,7 @@ NVN(nvnBlendStateSetBlendEquation, void, NVNblendState *s, NVNblendEquation er, 
 // on every blend state) is the default; Mario vs. Donkey Kong 1.0.1 sets SRC_OVER (8) on one state in its levels
 NVN(nvnBlendStateSetAdvancedMode, void, NVNblendState *s, NVNblendAdvancedMode mode) { ST(blend_st, s)->adv = (unsigned)mode <= NVN_BLEND_ADVANCED_MODE_HSL_LUMINOSITY ? mode : 0; }
 NVN(nvnBlendStateSetAdvancedPremultipliedSrc, void, NVNblendState *s, uint32_t pm) { ST(blend_st, s)->adv_npm = !B(pm); }
+NVN(nvnBlendStateSetAdvancedNormalizedDst, void, NVNblendState *s, uint32_t norm) { ST(blend_st, s)->adv_norm = B(norm); }
 NVN(nvnBlendStateSetAdvancedOverlap, void, NVNblendState *s, NVNblendAdvancedOverlap o) { ST(blend_st, s)->adv_ovl = (unsigned)o & 3; }
 NVN(nvnColorStateSetDefaults, void, NVNcolorState *s) { *ST(color_st, s) = (color_st){0, NVN_LOGIC_OP_COPY, NVN_ALPHA_FUNC_ALWAYS}; }
 NVN(nvnColorStateSetBlendEnable, void, NVNcolorState *s, int i, uint32_t en) {
@@ -2496,7 +2512,7 @@ void dm_gfx_suspend(int on) {
 // game goes on); a backend that replays within mtl_sub_commit leaves it to be freed here.
 // The block starts at the size recent submissions took (g_rec_hint: the largest, falling by a sixteenth per submission when they shrink), so a submission like the last one fills
 // it without growing it: grown from 4 KB by doubling, Xenoblade Chronicles X's 700 KB took 9 reallocs a frame
-__attribute__((weak)) int mtl_sub_keep(void *block) { (void)block; return 0; }
+__attribute__((weak)) int mtl_sub_keep(void *block, const nvn_cmdindex *index) { (void)block; (void)index; return 0; }
 static size_t g_rec_hint;   // (under g_sub_mu)
 // Recycled canonical command-list buffers: avoids per-submission 500-700 KB mmap/munmap churn in Scudo
 enum { REC_POOL_N = 8 };
@@ -2554,6 +2570,11 @@ NVN(nvnQueueSubmitCommands, void, NVNqueue *q, int n, const NVNcommandHandle *h)
     gfx_enter();
     uint64_t t0 = now_ns(), c0 = plat_clock_ns(CLOCK_THREAD_CPUTIME_ID), i0, y0, s0 = thr_sys_ns(); thr_counts(&i0, &y0);
     linear_rec_block blk = {0}; uint64_t lh_[16], *lh = n <= 16 ? lh_ : malloc(sizeof *lh * (size_t)n);
+#if defined(__ANDROID__) || defined(__linux__)
+    // Queue submits hold g_sub_mu through commit. Keep the offset array off small guest stacks.
+    static nvn_cmdindex sync;
+    sync.n = 0; blk.sync = &sync;
+#endif
     if (!lh) die("NVN submit: out of memory for %d handles", n);
     if (g_rec_hint) blk.buf = rec_blk_take(g_rec_hint, &blk.cap);
     for (int i = 0; i < n; i++) {   // offsets first: the block moves while it grows
@@ -2572,7 +2593,7 @@ NVN(nvnQueueSubmitCommands, void, NVNqueue *q, int n, const NVNcommandHandle *h)
     mtl_sub_index(lh, n);
     for (int i = 0; i < n; i++) { mtl_exec_rest(lh + i + 1, n - i - 1); mtl_exec((const uint8_t *)(uintptr_t)lh[i]); }
     mtl_exec_rest(NULL, 0);
-    int kept = blk.buf && mtl_sub_keep(blk.buf);
+    int kept = blk.buf && mtl_sub_keep(blk.buf, blk.sync);
     mtl_sub_commit();
     if (!kept) nvn_rec_blk_free(blk.buf);
     if (lh != lh_) free(lh);
@@ -2659,10 +2680,14 @@ NVN(nvnWindowInitialize, NVNboolean, NVNwindow *w, const NVNwindowBuilder *b) {
         o->ntex && o->tex[0] ? (int)CTX(o->tex[0])->d.width : 0, o->ntex && o->tex[0] ? (int)CTX(o->tex[0])->d.height : 0, o->ntex && o->tex[0] ? CTX(o->tex[0])->d.format : 0);
     return 1;
 }
+// The framework mirrors its simulation count into the window. Keep the requested
+// interval for readback, but don't wait or log each change caused by catch-up.
+static int g_steps_fast_stub;
+__attribute__((weak)) int dm_fps_steps_fast(void) { return g_steps_fast_stub; }
 static int window_interval(const win_t *o);
 NVN(nvnWindowGetPresentInterval, int, const NVNwindow *w) { return window_interval((const win_t *)w); }   // Link's Awakening reads it back every frame
 NVN(nvnWindowSetPresentInterval, void, NVNwindow *w, int v) {
-    if (((win_t *)w)->interval != v) { module_t *m = module_of(__builtin_return_address(0));
+    if (((win_t *)w)->interval != v && !dm_fps_steps_fast()) { module_t *m = module_of(__builtin_return_address(0));
         LOG("[nvn] the game sets present interval %d → %d (from %s+%#llx)", ((win_t *)w)->interval, v, m ? m->name : "?", m ? (unsigned long long)((uint64_t)__builtin_return_address(0) - (uint64_t)m->base) : 0ULL); }
     ((win_t *)w)->interval = v;
 }
@@ -3118,6 +3143,7 @@ static void sleep_until_ns(uint64_t dl) {   // absolute time on the monotonic cl
 static int g_hz = -1, g_display_mode;
 static _Atomic int g_game_itv = 1;   // when pacing by the game's interval, the interval the game currently sets (in game mode 2 = 30 fps; nvn_game_fps reports it to the graphics layer, which sets the display link from it)
 void nvn_present_config(int hz, int display_mode) { g_hz = hz; g_display_mode = display_mode; }
+int dm_nvn_game_interval(void) { return atomic_load(&g_game_itv); }   // also in display mode, which presents without it (hle_fpslock.c interval_limit)
 static _Atomic uint64_t g_itv2_since;   // start of the game's current run of intervals >= 2 (now_ns; 0 = it is 1 now)
 // The frame rate the game itself asks for: 30 in game mode when the present interval has been >= 2 for a full second (the display link follows at 30 Hz, mtl_fps_target), otherwise 60; back to 60 at once when the interval returns to 1. Intervals of 3 or more (20 fps or less) have no matching display-link mode and run at 30.
 // The one-second hold: Mario 1.2.1 picks the interval from the previous frame's time (main+0xcfd24), setting 2 for the frame after a slow one and then 1 again (123 times in two minutes on an iPhone). Following that frame by frame would flap the display-link mode;
@@ -3171,7 +3197,7 @@ static int fps_step_cap(void) {
     // A movie: its player takes a picture per game frame, so the step follows its pictures whatever the target or the frame limit, the thermal cap aside (hle_movie.c
     // dm_movie_hz; upstream nxnative 9f824c7d): Ocarina of Time's 60-picture AV1 movies played at half speed at a 30 fps cap
     if (movie) return movie >= 50 && !thermal ? 60 : 30;
-    // The frame limit held by the frame step (hle_fpslock.c dm_fps_limit_step: 60, 30 or 20; the state page says 30 for 20, the rate the stubs know)
+    // The frame limit held by the frame step (hle_fpslock.c dm_fps_limit_step: exact for elapsed updates, otherwise 60, 30 or 20; the state page says 30 for 20, the rate the stubs know)
     int c = t <= 30 || thermal ? 30 : 60, l = dm_fps_limit_step();
     return l && l < c ? l : c;
 }
@@ -3232,7 +3258,11 @@ static void present_cfg(const win_t *o) {
     LOG("[nvn] present tick %d Hz, interval mode %s (%s; present interval set by the game %d; %s)", g_hz, g_display_mode ? "display (one frame per tick, a cut)" : "game (original semantics)",
         m ? "DM_PRESENT_INTERVAL" : "game profile present_interval", o->interval, scr > 0 ? "window, fixed 60 Hz" : "no window, fixed 60 Hz");
 }
-static int present_itv(const win_t *o) { int c = fps_present_cap(), k = atomic_load(&g_fs_k); return c ? (k && fstep_on() ? k : 60 / c) : g_display_mode ? 1 : o->interval > 0 ? o->interval : 1; }   // vsyncs per frame that presentation follows
+static int game_interval(const win_t *o) { return o->interval > 1 && !dm_fps_steps_fast() ? o->interval : 1; }
+static int present_itv(const win_t *o) {
+    int c = fps_present_cap(), k = atomic_load(&g_fs_k);
+    return c ? (k && fstep_on() ? k : 60 / c) : g_display_mode ? 1 : game_interval(o);
+}
 // The present interval the game reads back (nvnWindowGetPresentInterval): the one it set, except in display mode, where the window presents at the interval above (1, or the cap's)
 // whatever the game set, and answering the game's own let it pace for that interval itself (upstream nxnative 028a2631). Luigi's Mansion 3 (30 fps on the Switch, interval 2) reads
 // the newest frame-history entry and the interval before each present (main+0xb7a4b8): while that frame is not shown it sleeps 16.67 ms per vsync of the interval, and once shown it
@@ -3278,14 +3308,18 @@ void nvn_extended_pacing_set(int fps) {
 
 static uint64_t present_period(const win_t *o) {
     present_cfg(o);
-    int was = atomic_load(&g_game_itv), want = o->interval > 0 ? o->interval : 1;
+    int was = atomic_load(&g_game_itv), want = game_interval(o);
     if (want != was) {
         atomic_store(&g_game_itv, want);
         if (want < 2) atomic_store(&g_itv2_since, 0);
         else if (was < 2) atomic_store(&g_itv2_since, now_ns() | 1);   // | 1: the start is never 0
     }
     int extended_fps = atomic_load(&g_extended_fps);
-    if (extended_fps && !fps_present_cap()) return 1000000000ull / (uint64_t)extended_fps;
+    int cap = fps_present_cap();
+    if (extended_fps && !cap) return 1000000000ull / (uint64_t)extended_fps;
+    // The guest window still uses whole refreshes. Pace acquire directly
+    // when an elapsed-time update hook allows an intermediate frame rate.
+    if (cap > 30 && cap < 60) return 1000000000ull / (uint64_t)cap;
     int itv = present_itv(o), hz = g_hz;
     return hz > 0 ? (uint64_t)itv * 1000000000ull / (uint64_t)hz : 0;
 }
@@ -3359,7 +3393,10 @@ static void fstep_tick(const win_t *o, int c) {
     static uint64_t seen_settle;
     if (settle_now != seen_settle) { if (shown > 0) g_fs.settle = 1; seen_settle = settle_now; }   // (one before the first frame is startup, not a pause)
     double cpu = shown - pw / v, cost = cpu > gpu ? cpu : gpu;
-    int kmin = 60 / c, kmax = !fstep_hold() ? kmin : kmin >= 2 ? 2 : FSTEP_MAX, k0 = g_fs.k, kmin0 = g_fs.kmin, probe0 = g_fs.probe;
+    // A 25 ms period at 40 fps is on time. Do not let the whole-vsync
+    // cost estimator promote it to a two-refresh hold.
+    int kmin = 60 / c, kmax = (c > 30 && c < 60) || !fstep_hold() ? kmin : kmin >= 2 ? 2 : FSTEP_MAX;
+    int k0 = g_fs.k, kmin0 = g_fs.kmin, probe0 = g_fs.probe;
     int fixed = (int)__atomic_load_n((uint32_t *)(dm_fps_state + 0x24), __ATOMIC_RELAXED);
     if (dm_fps_variable) {
         int movie = __atomic_load_n((uint32_t *)(dm_fps_state + 4), __ATOMIC_RELAXED);
@@ -3958,6 +3995,7 @@ NVN(nvnBlendStateGetBlendEquation, void, const NVNblendState *s, NVNblendEquatio
 }
 NVN(nvnBlendStateGetAdvancedMode, NVNblendAdvancedMode, const NVNblendState *s) { return (NVNblendAdvancedMode)((const blend_st *)s)->adv; }
 NVN(nvnBlendStateGetAdvancedPremultipliedSrc, NVNboolean, const NVNblendState *s) { return !((const blend_st *)s)->adv_npm; }
+NVN(nvnBlendStateGetAdvancedNormalizedDst, NVNboolean, const NVNblendState *s) { return ((const blend_st *)s)->adv_norm; }
 NVN(nvnBlendStateGetAdvancedOverlap, NVNblendAdvancedOverlap, const NVNblendState *s) { return (NVNblendAdvancedOverlap)((const blend_st *)s)->adv_ovl; }
 NVN(nvnPolygonStateGetCullFace, NVNface, const NVNpolygonState *s) { return (NVNface)((const poly_st *)s)->cull; }
 NVN(nvnPolygonStateGetFrontFace, NVNfrontFace, const NVNpolygonState *s) { return (NVNfrontFace)((const poly_st *)s)->front; }

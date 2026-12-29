@@ -6,6 +6,7 @@ import io
 import struct
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
 
 from dm.tools.tests.test_split_gzip import fz, ss
@@ -37,10 +38,31 @@ def fzlc(data, chunk, compress=True):
     return bytes(head) + b''.join(stored)
 
 
+def nvn2_record(key_size, stage, metadata=b'', attribute=None, ctl_size=0xd8):
+    code = bytearray(0x100)
+    struct.pack_into('<I', code, 0, {'vs': 0x400, 'ps': 0x1400, 'cs': 0}[stage])
+    if attribute is not None: code[0x18 + attribute] = 0x02
+    ctl = bytearray(ctl_size)
+    struct.pack_into('<4sI', ctl, 0, ss.CTL_MAGIC, 0xc9)
+    struct.pack_into('<I16xI', ctl, 0x30, len(ctl), len(code))
+    if stage == 'cs':
+        ctl[0x56] = 5
+        if ctl_size >= 0x64: struct.pack_into('<3I', ctl, 0x58, 32, 1, 1)
+    header = struct.pack('<8xII28xI', len(code), len(ctl), len(metadata) // 3)
+    payload = header + code + ctl + metadata
+    return bytes(key_size) + struct.pack('<I', len(payload)) + payload
+
+
+def switch2_material(payload, raw_delta=0):
+    compressed = zlib.compress(payload)
+    record = struct.pack('<QBII', 0, 1, len(payload) + raw_delta, len(compressed)) + compressed
+    return record + b'index' + struct.pack('<Q8xQ', len(record), len(record)) + ss.RDHS_SWITCH2
+
+
 class RedEngineCaches(unittest.TestCase):
     def scan(self, data, name):
         with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()) as log:
-            path = Path(t) / 'cache'; path.write_bytes(data)
+            path = Path(t) / Path(name).name; path.write_bytes(data)
             result = ss.scan_file((str(path), name))
         return result, log.getvalue()
 
@@ -94,6 +116,82 @@ class RedEngineCaches(unittest.TestCase):
         data = bytes(8) + b'\x01' + bytes(7) + program(1)
         (rel, keys, pairs, extra), log = self.scan(data, 'other.bin')
         self.assertEqual(log, ''); self.assertEqual(len(keys), 2)
+
+    def test_switch2_material_cache_reads_zlib_payload(self):
+        payload = nvn2_record(16, 'vs', b'123456')[20:]
+        (_, keys, pairs, extra), log = self.scan(switch2_material(payload), 'renamed.cache')
+        self.assertEqual([v[1] for v in keys.values()], ['vs'])
+        self.assertEqual((pairs, extra, log), (set(), {}, ''))
+
+    def test_switch2_material_cache_rejects_wrong_decoded_size(self):
+        payload = nvn2_record(16, 'vs')[20:]
+        (_, keys, _, extra), log = self.scan(switch2_material(payload, raw_delta=-1), 'material.cache')
+        self.assertEqual((keys, extra[0]), ({}, 'unreadable'))
+        self.assertIn('RDHS record at 0x0: zlib stream does not match the declared lengths', log)
+
+    def test_switch2_material_cache_rejects_impossible_decoded_size(self):
+        payload = nvn2_record(16, 'vs')[20:]
+        (_, keys, _, extra), log = self.scan(switch2_material(payload, raw_delta=1 << 30), 'material.cache')
+        self.assertEqual((keys, extra[0]), ({}, 'unreadable'))
+        self.assertIn('RDHS record at 0x0: impossible decoded length', log)
+
+    def test_switch2_material_uses_footer_even_without_cache_suffix(self):
+        data = switch2_material(nvn2_record(16, 'vs')[20:])
+        for name in ('shader.CACHE', 'renamed.bin'):
+            with self.subTest(name=name):
+                (_, keys, _, extra), log = self.scan(data, name)
+                self.assertEqual(([v[1] for v in keys.values()], extra, log), (['vs'], {}, ''))
+
+    def test_switch2_static_footer_can_repeat_non_offsets(self):
+        # The last four payload bytes and count look like a repeated 4 GiB index.
+        footer = struct.pack('<I8xQ', 1, 1 << 32) + ss.RDHS_SWITCH2
+        (_, keys, _, extra), log = self.scan(nvn2_record(16, 'ps') + footer, 'static.cache')
+        self.assertEqual(([v[1] for v in keys.values()], extra, log), (['ps'], {}, ''))
+
+    def test_switch2_cache_on_seekable_stream_without_fileno(self):
+        record = nvn2_record(16, 'cs')
+        data = record * 2 + struct.pack('<I16x', 2) + ss.RDHS_SWITCH2
+        found = ss.rdhs_switch2_shaders(ss.ArchiveReader(io.BytesIO(data)), '/static.cache')
+        self.assertEqual(len(found), 2)
+        self.assertEqual(len(ss.uniq_keys(found)), 1)
+
+    def test_switch2_truncated_compute_configuration_is_named(self):
+        # The stage byte is present but the thread group and shared memory are missing.
+        payload = nvn2_record(16, 'cs', ctl_size=0x58)[20:]
+        (_, keys, _, extra), log = self.scan(switch2_material(payload), 'material.cache')
+        self.assertEqual((keys, extra[0]), ({}, 'unreadable'))
+        self.assertIn('RDHS record at 0x0: truncated NVN2 compute configuration', log)
+
+    def test_switch2_static_cache_requires_footer_count(self):
+        record = nvn2_record(16, 'cs', b'123')
+        for count in (1, 2):
+            with self.subTest(count=count):
+                footer = struct.pack('<I16s', count, bytes(range(16))) + ss.RDHS_SWITCH2
+                (_, keys, pairs, extra), log = self.scan(record + footer, 'renamed.cache')
+                if count == 1:
+                    self.assertEqual([v[1] for v in keys.values()], ['cs'])
+                    self.assertEqual((pairs, extra, log), (set(), {}, ''))
+                else:
+                    self.assertEqual((keys, extra[0]), ({}, 'unreadable'))
+                    self.assertIn('read 1 static shaders, expected 2', log)
+
+    def test_switch2_vertex_outputs_cover_separately_bound_pixel_inputs(self):
+        records = nvn2_record(16, 'vs') + nvn2_record(16, 'ps', attribute=3)
+        footer = struct.pack('<I16s', 2, bytes(range(16))) + ss.RDHS_SWITCH2
+        (_, keys, _, _), log = self.scan(records + footer, 'static.cache')
+        cover, pixels = ss.separable_pairs(keys)
+        self.assertEqual(cover, {(v, p) for v in keys if keys[v][1] == 'vs' for p in keys if keys[p][1] == 'ps'})
+        self.assertEqual((len(pixels), log), (1, ''))
+
+    def test_cooked_asset_headers_and_texture_footer_are_not_shader_caches(self):
+        for data, name in ((b'POTATO70' + program(1), 'data.bundle'),
+                           (b'CC3W' + program(1), 'collision.cache'),
+                           (b'CS3W' + program(1), 'sounds.cache'),
+                           (b'CSPW' + program(1), 'en.w3speech'),
+                           (program(1) + b'HCXT\x07\0\0\0', 'texture.cache')):
+            with self.subTest(name=name):
+                (_, keys, pairs, extra), log = self.scan(data, name)
+                self.assertEqual((keys, pairs, extra, log), ({}, set(), {}, ''))
 
 
 if __name__ == '__main__':

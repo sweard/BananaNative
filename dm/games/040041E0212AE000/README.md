@@ -2,6 +2,8 @@
 
 A Switch 2 game: v262144, SDK 20.5.13 (`Ounce`), NVN2, Shin'en's engine. Modules `main` and `sdk`. **Plays on the Mac** (M6, 16 GB, macOS 27.2, 2026-11-14): title, Championship menus, the first available race, acceleration and scenery streaming, with sound enabled. The final race run renders the sky and volumetric fog; the earlier black sky was the missing fog dispatch described below. Testing totalled 9 minutes 50 seconds, including starts, menus and a final 30-second boot/menu check after rebasing onto current main; no race was completed. No iPhone or iPad test or IPA build.
 
+**Android prewarm (v262144, 2026-12-24, open).** Turnip captures supplied 4 additional [draw recipes](vk_prewarm.tsv). Each measured build and wait took at least 16 ms. The R4 timing file lacked a matching run log. All four records also occurred byte for byte in the R3 capture for this build, including two with three color attachments. Startup and gameplay impact remain unmeasured.
+
 ## What it needs
 
 | Setting | Where | Why |
@@ -38,7 +40,7 @@ Played with the Android app on the AYN Odin 3 (Adreno 830, 24 GB), on the phone'
 
 - **Pack (resolved, #566).** The Vulkan build for v262144 now translates all 2,976 shaders, including the 31 task and 31 mesh programs previously excluded by [the delta manifest](vk_delta.tsv). The tested gameplay route made no mesh draws, so rendering on that path remains unverified.
 - **Choices.** Docked (1080p) and Handheld from the `graphics_scale` rows, and the Upscaler row (`dlss_standin`): see [Graphics on Android](#graphics-on-android).
-- **Starter set.** [shader_first.tsv](shader_first.tsv): the 391 shaders a first start with no library asked for, from one run on the phone's driver. Without a library the picture is black for the whole first route while they build.
+- **Starter set.** [shader_first.tsv](shader_first.tsv): 393 shaders. The original 391 keys came from a first start without a library. Race entry on v262144 also requested the particle pair `ec41166d4d5a8ca0` and `0eec1ef78f99a784`. Seeding both avoids starting translation for that pair while the race loads. Without a library the picture is black for the whole first route while they build.
 - **Not in the profile.** A prewarm seed: the key lists of runs on both drivers (254 pipelines) were made and play their keys back in 0.1 s; the seed is a binary file built from them.
 
 ### Graphics on Android
@@ -68,6 +70,8 @@ Measured on build `454aab61` (2026-12-04, one race a mode, the same route; the l
 
 ## Rendering and memory
 
+**Android, v262144 on AYN Thor (12 GB).** Race entry placed 17 pools of 128 MiB and reached 2,355 MiB of images. Just before the stall the Normal zone had 9,955 free pages (39 MiB) and Movable had 563,057 (2.15 GiB). With all 393 starter keys, both drivers still stalled. Placing pools by parts saved only 16 MiB at the title screen. The profile uses `low_ram_tex_soft on` because full-detail compressed textures exceed this device's budget during the load. Omitting their finest mip saved 980 MiB across the first 128 eligible images. This keeps 1080p output and costs texture detail on smaller devices. The 24 GB Odin 3 keeps full detail.
+
 The race evaluates DLSS at 960x540 to 1920x1080; the shared MetalFX temporal scaler answers it. The window's captured surface is 3840x2160. Resident memory settled around 6.7–7.0 GB during the first race; GPU allocation about 6.3–6.6 GB, with no sustained growth over the observed interval. On the M6 above, the final run's frame-3000 sample reports frame time p50 34.19 ms (about 29 fps), p95 59.81 ms; GPU time p50 20.30 ms, p95 32.77 ms. This is a diagnostic run with the Metal HUD, shader/pipeline recording and frame captures, not a controlled performance benchmark; the capture at frame 2400 caused a roughly one-second hitch. No performance optimization or comparison against a correctly rendered earlier build is claimed.
 
 ## Validation
@@ -86,6 +90,8 @@ The v262144 full scan on the AYN Thor matched the profile and found [555 shader 
 
 ## Found on this game
 
+- [Race entry stalls with free memory in the Movable zone](../../../docs/reference/memory.md#race-entry-stalls-with-free-memory-in-the-movable-zone-android) (Android).
+
 - [Targeted scan fell back on legacy mesh pairs](../../../docs/reference/packing.md#legacy-mesh-pairs-trigger-a-full-shader-scan-android).
 
 - [NVN2 task and mesh shaders fail on primitive IDs and narrow payloads](../../../docs/reference/shaders.md#nvn2-task-and-mesh-shaders-fail-on-primitive-ids-and-narrow-payloads).
@@ -97,12 +103,17 @@ The v262144 full scan on the AYN Thor matched the profile and found [555 shader 
 - [NVN2 compute descriptor arrays can vary by invocation](../../../docs/reference/shaders.md#nvn2-compute-descriptor-arrays-can-vary-by-invocation): in the volumetric fog shader (`cded8d0899ba4a6d`), each invocation selects a separate 2D shadow texture. Binding 8 exposes 301 c2 handle words, including 3D fog volumes that its shadow samples do not reach.
 - [The DLSS stand-in wrote alpha 1 over the colour's alpha](../../../docs/reference/rendering.md#the-dlss-stand-in-wrote-alpha-1-over-the-colours-alpha-android) (Android): the main menu showed only the ship; resolved on GSR 2 and FSR 1, open on FSR 3.1.
 - DLSS scalers released under their encoders: already fixed before this bring-up; the earlier report reached its eighth network after about nine minutes.
+- [Cached placeholder views after image eviction](../../../docs/reference/rendering.md#cached-placeholder-views-after-image-eviction-android) (Android, v262144, AYN Thor). At race entry with the 391-shader starter layer, the system driver read through a stale image view in `vkUpdateDescriptorSets` six milliseconds after 36 images were evicted. The fault at `vulkan.adreno.so+0x1eb72c` read offset `0x48` from `0x7ffffff`. The dump did not identify which view failed, so the link to this cache is inferred.
+
 - [A 2D texture in a cube slot binds the zero cube](../../../docs/reference/rendering.md#a-2d-texture-in-a-cube-slot-binds-the-zero-cube) (Android): `vka_tex_id_can_cube` falls back to the cube placeholder for `1x1` 2D placeholders behind cubemap views (`cded8d0899ba4a6d`, `4927a5fe392e5496` at race load on the Android app on the Odin 3, system driver and Turnip v32).
 - [DLSS debug overlay setters](../../../docs/reference/rendering.md#dlss-debug-overlay-setters): `nvnDlssParametersSetOverlayDebugLayer`, `nvnDlssParametersSetOverlayFullScreen`, `nvnDlssParametersSetOverlayJitterDebug`, and `nvnDlssParametersSetOverlayShowNans` implemented as no-ops (Android app on the Odin 3, system driver and Turnip v32).
 - [Shin'en engine runs at half speed under a 30 fps cap](../../../docs/reference/frame-rate.md#shinen-engine-runs-at-half-speed-under-a-30-fps-cap): fixed `1/60 s` step requires `eFrameskipType` `odd` at 30 fps (0.97–1.03× speed on the Android app on the Odin 3, system driver and Turnip v32).
 - [NVN2 draws with 32 vertex attributes](../../../docs/reference/rendering.md#nvn2-draws-with-32-vertex-attributes-android) (Android): `BindVertexAttribState` with `n=32` recorded and replayed on Android Vulkan (Android app on the Odin 3, system driver and Turnip v32).
 
 ## Open
+
+- **Open, 0.4.0 on AYN Thor (Android 13).** With the original 391 starter keys, the device stopped responding during race entry. A matching native crash has not been confirmed.
+- **Current, full library.** The 0.4.1 test build entered the race on the system driver and Turnip v27.0.0-R3 using the 0.4.0 test settings (2,976 prebuilt shaders, 720p, Strong RAM saver and file-backed shader and texture pools). These runs do not isolate which setting matters.
 
 - Later courses, a complete race, multiplayer, online modes and frame generation have not been tested.
 - The log still reports an unbound vertex uniform slot in the startup effect (`eb5ec3e356bf7ad1`, slot 1), two unimplemented DLSS overlay setters called with zero, and a cube view of a one-face texture. Their effects outside the tested route are not established; none was hidden with a profile switch or stub.

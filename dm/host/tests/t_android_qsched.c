@@ -310,6 +310,66 @@ static void test_pingpong(void) {
     CHECK(!qs_parked(&sc) && sc.n_park == 3 && sc.n_release == 3, "three parks, each released by its producer (%llu %llu)", (unsigned long long)sc.n_park, (unsigned long long)sc.n_release);
 }
 
+// A signal from an earlier submission can finish while its consumer is parked. Exercise
+// both sides of completion, including recycling the event table before polling the wait.
+static void test_producer_completion(void) {
+    for (int recycle = 0; recycle < 2; ++recycle) {
+        reset(); g_fence = 0;
+        volatile uint32_t counter = UINT32_MAX - 1;
+        list_t reader = {0}, writer = {0};
+        ev(&writer, T_SIGNAL, &counter, 1, 4); end(&writer);
+        for (int i = 0; i < QS_GATE_LEARN; ++i) {
+            uint32_t next = counter + 4;
+            reader.n = 0; ev(&reader, T_WAIT, &counter, 1, next - 1); end(&reader);
+            // Reserve the writer first. Queue the consumer while the writer is awaiting replay.
+            qs_sub *job = calloc(1, sizeof *job);
+            job->serial = 4; job->fence = ++g_fence; job->nh = 1;
+            job->h = malloc(sizeof *job->h); job->h[0] = writer.b;
+            submit1(2, &reader);
+            qs_submit(&sc, job);
+            CHECK(sc.sig == g_fence - 1 && qs_parked(&sc), "only the producer can complete");
+            counter = next; g_done = sc.sig;
+            if (recycle) qs_ev_prune(&sc);
+            CHECK(qs_poll(&sc) == 1, "completed ADD passes a wrapping threshold");
+        }
+        CHECK(!qs_gw_cpu(&sc, &counter), "device counter learned a CPU gate (recycle=%d)", recycle);
+
+        // A subsequent CPU store can still release the word after the GPU clears it.
+        writer.n = 0; ev(&writer, T_SIGNAL, &counter, 0, 0); end(&writer);
+        reader.n = 0; ev(&reader, T_WAIT, &counter, 0, 1); end(&reader);
+        for (int i = 0; i < QS_GATE_LEARN; ++i) {
+            submit1(4, &writer); submit1(2, &reader);
+            g_done = sc.sig; counter = 1;
+            if (recycle) qs_ev_prune(&sc);
+            CHECK(qs_poll(&sc) == 1, "host store follows the device clear");
+        }
+        CHECK(qs_gw_cpu(&sc, &counter), "host took ownership of the same word");
+    }
+}
+
+// A GPU signal that completed before the wait parked is no evidence: the wait saw its value and parked. Here the GPU writes 1 once and then only the CPU cycles the word
+// 0, 1. The entry of that signal still names 1 (the table is rebuilt only when half full), and the word must be learned as a CPU event all the same
+static void test_stale_producer(void) {
+    for (int recycle = 0; recycle < 2; ++recycle) {
+        reset(); g_fence = 0;
+        volatile uint32_t w = 0;
+        list_t reader = {0}, writer = {0};
+        ev(&writer, T_SIGNAL, &w, 0, 1); end(&writer);
+        ev(&reader, T_WAIT, &w, 0, 1); end(&reader);
+        submit1(4, &writer); g_done = sc.sig; w = 1;
+        for (int i = 0; i < QS_GATE_LEARN; ++i) {
+            CHECK(!qs_gw_cpu(&sc, &w), "not learned before %d releases (recycle=%d)", QS_GATE_LEARN, recycle);
+            w = 0; submit1(2, &reader);
+            CHECK(qs_parked(&sc), "the CPU cleared the word: the reader parks");
+            if (recycle) qs_ev_prune(&sc);
+            w = 1;
+            CHECK(qs_poll(&sc) == 1, "the CPU's store releases it");
+            g_done = sc.sig;
+        }
+        CHECK(qs_gw_cpu(&sc, &w), "a completed signal of the same value hid the CPU's stores (recycle=%d)", recycle);
+    }
+}
+
 // Waits for the CPU (gates): Ocarina of Time's main submission (queue 1) begins with a wait on an event its CPU sets after its SyncWait on the previous frame. Parked, its
 // replay (and that of every queue waiting on it) began only at the CPU's signal; after two releases by memory the word is a CPU event and its waits are gates: the replay
 // goes on and the stand-in GPU waits. A word a replayed signal released is not learned; a banned word parks again
@@ -408,6 +468,7 @@ static void test_pass_sources(void) {
     reset();
 }
 int main(void) {
+    test_producer_completion(); test_stale_producer();
     test_many_words(); test_pred(); test_wait_event(); test_whole(); test_queued_values(); test_backlog(); test_nested(); test_wait_sync(); test_valves(); test_pingpong(); test_gate(); test_pass_sources();
     if (g_fail) { printf("t_android_qsched: %d FAILED\n", g_fail); return 1; }
     printf("PASS: GPU waits across NVN queues (vka_qsched.h): parks, producers, predicates, syncs, signals, valves, gates\n");

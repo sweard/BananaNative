@@ -108,6 +108,23 @@ static int nm_leave(nm_mouse *m) {
     m->pend = m->second = m->drag = 0; m->qn = 0; m->wait = 0; m->down = 0; m->rest = 0;
     int b = m->b != 0; m->b = 0; return b;
 }
+// The touch was cancelled (the system took the gesture, Android's ACTION_CANCEL: for example the display changed under the finger). It is not a lift: no click comes from it.
+// A deferred click and an undecided touch are dropped, and the touch in progress ends with no button: no tap's click, no double click, no right click. A held drag is let
+// go at the pointer; when its press is still waiting in the queue (not reported yet), the press is dropped, so the game sees no click. The mouse stays. Returns 1 when it
+// queued or dropped a button change
+static int nm_cancel(nm_mouse *m) {
+    int r = 0;
+    m->pend = m->second = 0;
+    if (m->drag) {
+        int k = (m->qh + m->qn - 1) % NM_Q;
+        if (m->qn && m->q[k].b == NM_LEFT) { if (!--m->qn) m->wait = 0; }   // the press is the last button queued (nm_drag) and not reported: dropped
+        else nm_push(m, 0, m->fx, m->fy);                                     // it went out: the release
+        m->drag = 0; r = 1;
+    }
+    if (m->down) { m->aim = 1; m->ax = m->fx; m->ay = m->fy; }
+    m->down = 0; m->rest = 0;
+    return r;
+}
 // The whole set of fingers, as the front end pushes it on each change (n = 0: all lifted); now in ns. Returns 1 when a gesture produced button changes
 static int nm_feed(nm_mouse *m, const nm_finger *f, int n, uint64_t now) {
     if (m->w <= 0 || m->h <= 0) return 0;

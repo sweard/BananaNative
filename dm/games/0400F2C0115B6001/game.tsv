@@ -4,6 +4,12 @@
 title_id	0400F2C0115B6001
 program_id	0400F2C0115B6001
 
+# ---- Game speed ----
+# The game divides 60 by the controller's rate to get its time step (README "Game speed"): at the measured rate it runs at its own speed at any frame rate, not only at 60 and 30.
+fps_decouple	sead
+# The GPU times the game's dynamic resolution reads (README "Render size"): with one time for a whole submission it read 0 ms, held the full 1920x1080 scene and dropped frames instead
+gpu_timestamps	segment
+
 # ---- App ----
 name	The Legend of Zelda: Tears of the Kingdom – Nintendo Switch 2 Edition
 ipa	ZeldaTearsOfTheKingdomSwitch2Edition.ipa
@@ -28,8 +34,16 @@ zip_store	.bwav:.png:.webm:.zs:.metallib
 # Not tested without them on this program.
 tex_flush_upload	on
 tex_dirty_upload	on
+# The terrain tiles' normal maps (260x260 RG8, 9 levels) are drawn by the GPU and then moved by the game's defragmentation with memcpy: without the write-back the moved tiles hold
+# zeros and the ground loses its sunlight and grass within half a minute of loading (README "Ground")
+tiled_wb	on
 # The Android prologue issues SetRenderEnableConditional, as the Switch version does.
 render_cond	on
+
+# ---- Recommended settings (the launcher, Recommend.java; dm/games/README.md recommend) ----
+# Qualcomm's own driver before 512.800 (driverID 8, major 512, minor below 800) -> an installed Turnip (driverID 18). README "Drivers": on the AYN Thor (Adreno 740) the stock 512.676
+# draws Lookout Landing at 34 fps, Turnip 27.0.0-R4 at 52-54 (its picture faults are worked around in the replay)
+recommend	driver.id=8,driver.version&0xffc00000=0x80000000,driver.version&0x3ff000<0x320000	driver=18
 
 # ---- Memory ----
 # The NPDM declares 72 MB of system resource (virtual address memory), and nninitStartup asks for a 7.88 GB heap (0x1f8a00000).

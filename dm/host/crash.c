@@ -48,6 +48,11 @@ static uint64_t watch_now_ns(void) {
     return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
 }
 uint64_t crash_watch_progress_count(void) { return atomic_load(&g_watch_count); }
+// Several compiler workers can finish together while replay waits for the
+// first frame. Leave the game thread's tick, stage and frame count alone.
+void crash_watch_prepared(void) {
+    if (g_watch_stall) atomic_store(&g_watch_last_ns, watch_now_ns());
+}
 void crash_watch_progress(uint32_t tick, const char *stage) {
     int next = 1 - atomic_load(&g_watch_stage_idx);
     if (stage && *stage) snprintf(g_watch_stage[next], sizeof g_watch_stage[next], "%s", stage);

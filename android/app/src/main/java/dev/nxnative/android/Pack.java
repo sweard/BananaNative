@@ -315,8 +315,8 @@ final class Pack {
         }
         List<String> have = libraryVersions(dir);
         String need = BuildConfig.NX_DMSH_VK_CHAIN;
-        if (have.isEmpty()) return "The pack folder " + dir + " has no shader library: this app needs shaders/v-" + need + "/dmsh_vk.lib in it.";
-        return "The pack folder " + dir + " has the shader library version " + String.join(", ", have) + ", but this app needs version " + need + " (shaders/v-" + need + "/dmsh_vk.lib).";
+        if (have.isEmpty()) return "The game setup in " + dir + " has no shader library: this app needs shaders/v-" + need + "/dmsh_vk.lib in it.";
+        return "The game setup in " + dir + " has the shader library version " + String.join(", ", have) + ", but this app needs version " + need + " (shaders/v-" + need + "/dmsh_vk.lib).";
     }
 
     private static String one(Map<String, List<String>> rows, String key) throws IOException {

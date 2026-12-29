@@ -27,13 +27,20 @@ static pid_t child(int kind) {
     case 1: dm_applet_enter("test"); wait_past(); dm_applet_leave(); usleep(300000); break;          // the player takes 2.6 s in the applet
     case 2: dm_applet_enter("test"); crash_watch_hold(1); dm_applet_leave(); wait_past(); crash_watch_hold(0); break;   // the app is paused while the applet is open, and stays paused after it closes
     case 3: dm_applet_enter("test"); dm_applet_leave(); wait_past(); break;                          // an applet that closed lets go of the hold
+    case 4:
+        for (int i = 0; i < 6; i++) { usleep(400000); crash_watch_prepared(); }
+        if (crash_watch_progress_count()) _exit(1);
+        break;
+    case 5: crash_watch_prepared(); wait_past(); break;
     }
     _exit(0);
 }
 static int exit_code(pid_t p) { int st = 0; if (waitpid(p, &st, 0) != p) return -1; return WIFEXITED(st) ? WEXITSTATUS(st) : 1000 + (WIFSIGNALED(st) ? WTERMSIG(st) : 0); }
 int main(void) {
-    pid_t p[4]; for (int k = 0; k < 4; k++) p[k] = child(k);   // in parallel: one 2.6 s wait for all four
-    int e[4]; for (int k = 0; k < 4; k++) e[k] = exit_code(p[k]);
+    pid_t p[6]; for (int k = 0; k < 6; k++) p[k] = child(k);
+    int e[6]; for (int k = 0; k < 6; k++) e[k] = exit_code(p[k]);
+    CHECK(e[4] == 0, "preparation advances without counting game frames");
+    CHECK(e[5] == 128 + SIGALRM, "a stalled preparation still trips the watchdog");
     CHECK(e[0] == 128 + SIGALRM, "no applet: the watchdog ends the stalled run");
     CHECK(e[1] == 0, "an open applet holds the watchdog while the player takes longer than the threshold, and the run goes on after it closes");
     CHECK(e[2] == 0, "a pause during the applet keeps the hold after the applet closes (the hold nests)");

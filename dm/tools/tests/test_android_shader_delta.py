@@ -488,11 +488,11 @@ class Launcher(unittest.TestCase):
 
     def test_card_updating_text(self):
         # the game card's state while the background shader update runs (MainActivity.updateTick)
-        self.assertEqual(self.java('updating', 1234, 22852, 'about 12 min left', 0), 'Ready \u00b7 updating shaders 1,234 / 22,852 \u00b7 about 12 min left')
-        self.assertEqual(self.java('updating', 1234, 22852, '-', 0), 'Ready \u00b7 updating shaders 1,234 / 22,852')
-        self.assertEqual(self.java('updating', 0, 0, '-', 0), 'Ready \u00b7 updating shaders')                      # no count from the job yet
-        self.assertEqual(self.java('updating', 500, 400, '-', 0), 'Ready \u00b7 updating shaders 400 / 400')         # never more than the total
-        self.assertEqual(self.java('updating', 1234, 22852, 'about 12 min left', 1), 'Ready \u00b7 shader update paused 1,234 / 22,852')
+        self.assertEqual(self.java('updating', 1234, 22852, 'about 12 min left', 0), 'Updating shaders 1,234 / 22,852 \u00b7 about 12 min left')
+        self.assertEqual(self.java('updating', 1234, 22852, '-', 0), 'Updating shaders 1,234 / 22,852')
+        self.assertEqual(self.java('updating', 0, 0, '-', 0), 'Updating shaders')                      # no count from the job yet
+        self.assertEqual(self.java('updating', 500, 400, '-', 0), 'Updating shaders 400 / 400')         # never more than the total
+        self.assertEqual(self.java('updating', 1234, 22852, 'about 12 min left', 1), 'Update paused 1,234 / 22,852')
 
     def test_header_as_python_reads_it(self):
         p = self.tmp / 'h/v-222222222222/dmsh_vk.lib'
@@ -721,6 +721,31 @@ class Launcher(unittest.TestCase):
         self.assertEqual(vk_android_win.expand_args(['--target', 'vulkan', 'pkg', 'out', '@' + str(f)]),
                          ['--target', 'vulkan', 'pkg', 'out', '00000000000000aa', '00000000000000bb'])
 
+    def test_same_map_rows(self):
+        want, have = self.tmp / 'profile.tsv', self.tmp / 'split.tsv'
+        want.write_bytes(b'# older header\npackage\tindex\na.bin\t0\nb.bin\t1\n')
+        have.write_bytes(b'package\tindex\r\n# new wording\r\na.bin\t0\r\nb.bin\t1')
+        self.assertEqual(self.java('same', want, have), 'true')
+        for rows in (b'a.bin\t0', b'b.bin\t1\na.bin\t0', b'a.bin\t0\nb.bin\t2', b'a.bin\t0\n\nb.bin\t1'):
+            have.write_bytes(b'package\tindex\n' + rows + b'\n')
+            self.assertEqual(self.java('same', want, have), 'false')
+            self.assertEqual(self.java('same', have, want), 'false')
+
+    def test_scan_version(self):
+        profile = self.tmp / 'scan-profile'
+        split = self.tmp / 'scan-split'
+        profile.mkdir()
+        (split / 'pkg').mkdir(parents=True)
+        (profile / 'game.tsv').write_text('shader_scan\tv42\t27\n')
+        marker = split / 'pkg/scan-version.txt'
+        self.assertEqual(self.java('scan', profile, split, 41), 'false')
+        self.assertEqual(self.java('scan', profile, split, 42), 'mismatch')
+        marker.write_text('v42\n')
+        self.assertEqual(self.java('scan', profile, split, 42), 'true')
+        self.assertEqual(self.java('scan', profile, split, 41), 'mismatch')
+        marker.write_text('v41\n')
+        self.assertEqual(self.java('scan', profile, split, 42), 'mismatch')
+
     def test_absent_optional(self):
         """A split that lacks only keys of the profile's shader_optional.tsv is the profile's (PackService splitMatchesProfile), and the shaders step leaves those out;
         a missing key that is not optional, a key the profile lacks, or no shader_optional.tsv is not"""
@@ -815,14 +840,14 @@ class Launcher(unittest.TestCase):
         self.assertEqual(self.java('translate', '', '66d1dd2cd5ff'), '-1')
         self.assertEqual(self.java('translate', '66d1dd2cd5ff=0', '66d1dd2cd5ff'), '0')
         lo, hi, text = self.java('minutes', 22852).split(' ', 2)
-        self.assertTrue(18 <= int(lo) <= 25 and 32 <= int(hi) <= 42, (lo, hi))   # the full step's 20-35 minutes (android/ONDEVICE.md)
+        self.assertTrue(4 <= int(lo) <= 7 and 12 <= int(hi) <= 20, (lo, hi))   # the full step's 7 minutes on an AYN Thor (docs/reference/packing.md), and phones half as fast
         lo2, hi2, _ = self.java('minutes', 2322).split(' ', 2)
-        self.assertTrue(int(lo2) < int(lo) and int(hi2) < int(hi) and int(lo2) >= 5)
+        self.assertTrue(int(lo2) < int(lo) and int(hi2) < int(hi) and int(lo2) >= 1)
         self.assertRegex(text, r'^about \d+-\d+ minutes$')
-        # A whole Prepare: the rewrite and the shaders step, by the game's shader count (DKB 22,852 within the 30-45 minutes measured and estimated, MKW 11,604 less)
+        # A whole Prepare: the rewrite and the shaders step, by the game's shader count (DKB 22,852 around the 9 minutes measured, MKW 11,604 less)
         dkb = [int(x) for x in re.fullmatch(r'about (\d+)-(\d+) minutes', self.java('job', 22852)).groups()]
         mkw = [int(x) for x in re.fullmatch(r'about (\d+)-(\d+) minutes', self.java('job', 11604)).groups()]
-        self.assertTrue(dkb[0] >= int(lo) and 40 <= dkb[1] <= 50 and mkw[0] < dkb[0] and mkw[1] < dkb[1], (dkb, mkw))
+        self.assertTrue(dkb[0] >= int(lo) and 15 <= dkb[1] <= 25 and mkw[0] < dkb[0] and mkw[1] < dkb[1], (dkb, mkw))
 
 
 class RequireAll(unittest.TestCase):

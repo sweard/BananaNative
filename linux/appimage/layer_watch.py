@@ -100,7 +100,7 @@ def counts(root, chain, src):
 
 
 # ---- what the game window (launcher.py) and the game's start (AppRun, --resolve) both ask. env: the settings in force, the environment's value before the game's own
-# <title ID>.env before settings.env (AppRun has them in its environment by then; launcher.py reads the files)
+# <title ID>.env before the console's switch.env or switch2.env before settings.env (AppRun has them in its environment by then; launcher.py reads the files)
 
 def layer_root(env, pack, temp):
     """The layer's folder, as the host picks it (vka_layerreq.h vka_layer_root_of): DM_VK_LAYER_DIR (a relative one is under the pack, the host's working folder), else <temp>/shader_layer"""

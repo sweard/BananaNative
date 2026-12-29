@@ -31,10 +31,13 @@ static inline uint64_t vka_pw_fnv(const void *p, size_t n, uint64_t h) {
     return h ^ (h >> 32);
 }
 #define VKA_PW_FNV0 1469598103934665603ull
+// Bump when recipe fields or shader identifiers change meaning. Preserve the
+// existing v1 hash so compatible driver histories survive translator upgrades.
+#define VKA_RECIPE_VERSION 1
 static inline uint32_t vka_pw_layout(void) {
     static const uint32_t o[] = {offsetof(vka_gkey, dfmt), offsetof(vka_gkey, ncolor), offsetof(vka_gkey, samples), offsetof(vka_gkey, topo), offsetof(vka_gkey, poly_mode),
         offsetof(vka_gkey, fs_variant), offsetof(vka_gkey, alpha_func), offsetof(vka_gkey, gs_fx), offsetof(vka_gkey, vin_u), offsetof(vka_gkey, tex_u), offsetof(vka_gkey, att), offsetof(vka_gkey, vin_static),
-        offsetof(vka_gkey, va), offsetof(vka_gkey, vb), sizeof(vka_gkey), 3 /* the format's own version */};
+        offsetof(vka_gkey, va), offsetof(vka_gkey, vb), sizeof(vka_gkey), 2 + VKA_RECIPE_VERSION};
     return (uint32_t)vka_pw_fnv(o, sizeof o, VKA_PW_FNV0);
 }
 static inline size_t vka_pw_size(const pwrec *r) { return sizeof *r + ((r->klen + 7) & ~(size_t)7); }

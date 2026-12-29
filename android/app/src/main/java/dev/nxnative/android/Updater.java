@@ -261,7 +261,7 @@ final class Updater {
     private static boolean gone(Activity a) { return a.isFinishing() || a.isDestroyed(); }
 
     /** Home's start (MainActivity.onCreate, once per process): old downloads go, then the check; a newer release opens the release page */
-    static void onStart(Activity a) {
+    static void onStart(MainActivity a) {
         if (checkedThisStart) return;
         checkedThisStart = true;
         Context app = a.getApplicationContext();
@@ -284,7 +284,7 @@ final class Updater {
             if (u == null) { Log.i(TAG, "up to date (" + version(app) + ")"); return; }
             Log.i(TAG, u.tag() + " is newer than " + version(app) + ": " + u.apk.name);
             final UpdateCheck.Update got = u;
-            UI.post(() -> { if (!gone(a)) popup(a, got); });
+            UI.post(() -> { if (!gone(a)) a.offerRelease(got); });
         }, "nx-update-check").start();
     }
 

@@ -20,7 +20,13 @@ enum { BK_NONE, BK_AU, BK_NULL };   // what is consuming an output's queue right
 typedef struct { void *ptr; uint64_t cap, size; } gbuf;     // The first 24 bytes written into the guest AudioOutBuffer
 #define QMAX 64
 #define RELMAX QMAX                    // Released max = number of in-flight buffers (the game must take a buffer back before it can append again), same limit as pending
-typedef struct { uint64_t calls, count, qsum, underruns, zero_bytes; uint32_t fmin, fmax; } audio_stats;
+// Only count starvation in an active stream. The graphics scheduler samples
+// the counter outside the real-time audio callback.
+static _Atomic uint64_t g_audio_starved;
+uint64_t dm_audio_starved(void) { return atomic_load_explicit(&g_audio_starved, memory_order_relaxed); }
+
+typedef struct { uint32_t checked, edges, jumps, inside, repeats, silent, excluded; } pcm_stats;
+typedef struct { uint64_t calls, count, qsum, underruns, zero_bytes; uint32_t fmin, fmax; uint64_t held; pcm_stats pcm; } audio_stats;
 typedef struct {
     pthread_mutex_t m;
     void *event;                       // Guest SystemEvent: signaled whenever a buffer is released
@@ -45,7 +51,7 @@ typedef struct {
     int id;                            // open sequence number (#N in the log; tells simultaneous outputs apart, e.g. Engage's Wwise and Unity's built-in FMOD)
     int nlog;                          // Start / Stop / Close lines logged so far (at most 32 per output)
     _Atomic uint64_t under_n, under_b; // underruns: times the pending queue was empty when the callback needed data / zero-filled bytes
-    uint64_t st_calls, st_count, st_qsum, st_u0, st_ub0; uint32_t st_fmin, st_fmax;   // callback-owned accumulators
+    uint64_t st_calls, st_count, st_qsum, st_u0, st_ub0, st_held; uint32_t st_fmin, st_fmax;   // callback-owned accumulators
     audio_stats st_report; _Atomic int st_pending; // one snapshot, consumed by the watchdog or Close under g_aos_lock
     _Atomic uint64_t cb_n;             // device callbacks of this output (the watchdog's evidence that the device still plays it)
     uint64_t wd_n, wd_t;               // watchdog: callback count last seen and when it last moved (under g_aos_lock)
@@ -164,7 +170,7 @@ static uint64_t pull_x(aout *a, uint8_t *dst, uint64_t n, int pad, int stage_tai
         uint32_t qt = atomic_load_explicit(&a->q_tail, memory_order_acquire);
         if (qh == qt || atomic_load_explicit(&a->state, memory_order_acquire) != STATE_STARTED) {
             if (!pad) break;
-            if (qh == qt && atomic_load_explicit(&a->state, memory_order_acquire) == STATE_STARTED) { atomic_fetch_add(&a->under_n, 1); atomic_fetch_add(&a->under_b, n); }
+            if (qh == qt && atomic_load_explicit(&a->state, memory_order_acquire) == STATE_STARTED) { atomic_fetch_add_explicit(&g_audio_starved, 1, memory_order_relaxed); atomic_fetch_add(&a->under_n, 1); atomic_fetch_add(&a->under_b, n); }
             memset(dst, 0, n); break; }
         gbuf *b = a->q[qh & (QMAX - 1)];
         uint64_t k = b->size - a->pos; if (k > n) k = n;
@@ -251,7 +257,7 @@ static OSStatus au_render(void *ctx, AudioUnitRenderActionFlags *f, const AudioT
         a->st_count++;
         if (++a->st_calls % 2000 == 0 && !atomic_load_explicit(&a->st_pending, memory_order_acquire)) {
             uint64_t un = atomic_load(&a->under_n), ubb = atomic_load(&a->under_b);
-            a->st_report = (audio_stats){a->st_calls, a->st_count, a->st_qsum, un - a->st_u0, ubb - a->st_ub0, a->st_fmin, a->st_fmax};
+            a->st_report = (audio_stats){a->st_calls, a->st_count, a->st_qsum, un - a->st_u0, ubb - a->st_ub0, a->st_fmin, a->st_fmax, 0};
             atomic_store_explicit(&a->st_pending, 1, memory_order_release);
             a->st_fmin = ~0u; a->st_fmax = 0; a->st_qsum = a->st_count = 0; a->st_u0 = un; a->st_ub0 = ubb;
         } }
@@ -352,12 +358,13 @@ static uint32_t aa_feed_target(int on, int host_out, int low_latency, int32_t bu
     if (on < 0 ? host_out || !slow : !on) return 0;
     return (b < FEED_MIN_BURST && !low_latency ? FEED_MIXER : b) + RATE / 200;
 }
-struct aa_out { AAudioStream *s; aout *a; int rate, ch; nx_rs rs; int16_t *scratch; uint32_t scratch_frames; _Atomic int lost;
+struct aa_out { AAudioStream *s; aout *a; int rate, ch, xruns, trace_pcm, previous; pcm_stats pcm; int16_t block[4096]; nx_rs rs; int16_t *scratch; uint32_t scratch_frames; _Atomic int lost;
                 int16_t *ring; uint32_t target; _Atomic uint32_t rh, rt; pthread_t ft; _Atomic int frun; int fon; };   // the ring, in frames of 48 kHz at the device's channels
 static void *aa_feeder(void *p) {
     struct aa_out *o = p; aout *a = o->a; int16_t tmp[FEED_CHUNK * FEED_MAXCH];
     dm_host_helper_qos(PLAT_QOS_USER_INTERACTIVE);
     while (atomic_load_explicit(&o->frun, memory_order_acquire)) {
+        if (guest_clock_preparing()) { usleep(1500); continue; }
         uint32_t rt = atomic_load_explicit(&o->rt, memory_order_relaxed), rh = atomic_load_explicit(&o->rh, memory_order_acquire), fill = rt - rh;
         if (fill < o->target) {
             uint32_t n = o->target - fill; if (n > FEED_CHUNK) n = FEED_CHUNK;
@@ -392,22 +399,52 @@ static void aa_take(struct aa_out *o, uint8_t *dst, uint64_t frames) {
     atomic_store_explicit(&o->rh, rh + n, memory_order_release);
     if (n < frames) {
         memset(dst + (size_t)n * 2 * o->ch, 0, (size_t)(frames - n) * 2 * o->ch);
-        if (atomic_load_explicit(&a->state, memory_order_acquire) == STATE_STARTED) { atomic_fetch_add(&a->under_n, 1); atomic_fetch_add(&a->under_b, (frames - n) * 2 * (uint64_t)a->ch); }
+        if (atomic_load_explicit(&a->state, memory_order_acquire) == STATE_STARTED) { atomic_fetch_add_explicit(&g_audio_starved, 1, memory_order_relaxed); atomic_fetch_add(&a->under_n, 1); atomic_fetch_add(&a->under_b, (frames - n) * 2 * (uint64_t)a->ch); }
     }
+}
+// Optional device-side continuity measurements after resampling. An abrupt
+// transient in the game can also produce a large step. Compare boundaries
+// against the same threshold inside blocks before attributing a click.
+static void pcm_check(struct aa_out *o, const int16_t *data, int frames, int padded) {
+    pcm_stats *p = &o->pcm;
+    int ch = o->ch;
+    if (padded || ch <= 0 || frames <= 0 || frames > (int)(sizeof o->block / sizeof *o->block) / ch) {
+        p->excluded++;
+        o->previous = 0;
+        return;
+    }
+    int n = frames * ch, active = 0;
+    for (int i = 0; i < n; i++) {
+        active |= data[i] != 0;
+        if (i < ch && !o->previous) continue;
+        int prev = i < ch ? o->block[o->previous - ch + i] : data[i - ch];
+        int jump = abs((int)data[i] - prev) >= 16384;
+        if (i < ch) { p->edges++; p->jumps += jump; }
+        else { p->checked++; p->inside += jump; }
+    }
+    if (!active) p->silent++;
+    else if (n == o->previous && !memcmp(data, o->block, n * sizeof *data)) p->repeats++;
+    memcpy(o->block, data, n * sizeof *data);
+    o->previous = n;
 }
 static aaudio_data_callback_result_t aa_render(AAudioStream *s, void *ctx, void *data, int32_t frames) {
     (void)s; struct aa_out *o = ctx; aout *a = o->a;
     atomic_fetch_add_explicit(&g_render_calls, 1, memory_order_relaxed); atomic_fetch_add_explicit(&a->cb_n, 1, memory_order_relaxed);
+    // The guest renderer cannot refill while a graphics hold blocks clock
+    // reads. Keep the device heartbeat alive, preserving the queue, ring and
+    // resampler phase until the guest can produce the next sample.
+    if (guest_clock_preparing()) {
+        memset(data, 0, (size_t)frames * 2 * o->ch);
+        o->previous = 0;
+        a->st_held++;
+        return AAUDIO_CALLBACK_RESULT_CONTINUE;
+    }
     {   // the watchdog's snapshot, as au_render keeps it
         uint32_t qd = atomic_load(&a->q_tail) - atomic_load(&a->q_head), fr = (uint32_t)frames;
         if (!a->st_calls || fr < a->st_fmin) a->st_fmin = fr; if (fr > a->st_fmax) a->st_fmax = fr; a->st_qsum += qd;
         a->st_count++;
-        if (++a->st_calls % 2000 == 0 && !atomic_load_explicit(&a->st_pending, memory_order_acquire)) {
-            uint64_t un = atomic_load(&a->under_n), ubb = atomic_load(&a->under_b);
-            a->st_report = (audio_stats){a->st_calls, a->st_count, a->st_qsum, un - a->st_u0, ubb - a->st_ub0, a->st_fmin, a->st_fmax};
-            atomic_store_explicit(&a->st_pending, 1, memory_order_release);
-            a->st_fmin = ~0u; a->st_fmax = 0; a->st_qsum = a->st_count = 0; a->st_u0 = un; a->st_ub0 = ubb;
-        } }
+    }
+    uint64_t before = o->trace_pcm ? atomic_load(&a->under_n) : 0;
     uint64_t fb = 2u * (uint64_t)o->ch;
     if (o->rate == RATE) aa_take(o, data, (uint64_t)frames);   // from the ring
     else {
@@ -419,6 +456,15 @@ static aaudio_data_callback_result_t aa_render(AAudioStream *s, void *ctx, void 
             rs_run(&o->rs, o->scratch, need, d, n);
             d += (size_t)n * o->ch; left -= n;
         }
+    }
+    if (o->trace_pcm) pcm_check(o, data, frames, before != atomic_load(&a->under_n));
+    if (++a->st_calls % 2000 == 0 && !atomic_load_explicit(&a->st_pending, memory_order_acquire)) {
+        uint64_t un = atomic_load(&a->under_n), ubb = atomic_load(&a->under_b);
+        a->st_report = (audio_stats){a->st_calls, a->st_count, a->st_qsum, un - a->st_u0, ubb - a->st_ub0, a->st_fmin, a->st_fmax, a->st_held, o->pcm};
+        o->pcm = (pcm_stats){0};
+        a->st_held = 0;
+        atomic_store_explicit(&a->st_pending, 1, memory_order_release);
+        a->st_fmin = ~0u; a->st_fmax = 0; a->st_qsum = a->st_count = 0; a->st_u0 = un; a->st_ub0 = ubb;
     }
     { static int mute = -1; if (mute < 0) { const char *e = getenv("DM_AUDIO_MUTE"); mute = e && atoi(e); }
       if (mute) memset(data, 0, (size_t)frames * fb); }
@@ -457,6 +503,10 @@ static aaudio_result_t aa_open(struct aa_out *o) {
     aaudio_result_t r = aa_try(o, RATE);
     if (r != AAUDIO_OK) { aaudio_result_t r0 = r; r = aa_try(o, 0); if (r == AAUDIO_OK) LOG("[RED] audio #%d: no 48 kHz stream (%s): resampling to the device's rate", o->a->id, AAudio_convertResultToText(r0)); }
     if (r != AAUDIO_OK) { LOG("[RED] audio #%d: AAudio cannot open an output stream (%s)", o->a->id, AAudio_convertResultToText(r)); atomic_store(&o->lost, 1); return r; }
+    o->xruns = 0;
+    o->previous = 0;
+    const char *trace = getenv("DM_AUDIO_CONTINUITY");
+    o->trace_pcm = trace && atoi(trace);
     o->rate = AAudioStream_getSampleRate(o->s);
     if (o->rate != RATE) {
         rs_init(&o->rs, RATE, o->rate, o->ch);
@@ -524,6 +574,9 @@ static void *null_sink(void *p) {
         // The app suspended (dm_guest_suspend): its audio threads stand still and nothing needs pacing; a pull every 5 ms would wake this thread 200 times a second for
         // nothing. It looks again every 100 ms and starts its count afresh on the resume (as after a process stop, no catching up)
         if (dm_guest_suspended()) { usleep(100000); t = now_ns(); continue; }
+#if PLAT_ANDROID
+        if (guest_clock_preparing()) { usleep(5000); t = now_ns(); continue; }
+#endif
         t += 5000000; uint64_t now = now_ns();
         if (t > now) usleep((useconds_t)((t - now) / 1000)); else if (now - t > 100000000) t = now;
         pull(a, scratch, bytes);
@@ -572,16 +625,34 @@ static uint64_t wd_stall_ns(void) {
     }
     return ns;
 }
-typedef struct { audio_stats stats; int id, ch; } audio_report;
+typedef struct { audio_stats stats; int id, ch, xruns; } audio_report;
 // Both consumers hold g_aos_lock. A local copy owns every log argument, so a slow log cannot hold up registry changes or retain a closed output.
 static int stats_take(aout *a, audio_report *r) {
     if (!atomic_load_explicit(&a->st_pending, memory_order_acquire)) return 0;
-    *r = (audio_report){a->st_report, a->id, a->ch};
+    *r = (audio_report){a->st_report, a->id, a->ch, -1};
+#if PLAT_ANDROID
+    // A filled guest queue can still miss a device deadline. Sample here
+    // under the stream lifetime lock, never in the real-time callback.
+    struct aa_out *o = a->au;
+    if (o && o->s) {
+        int n = AAudioStream_getXRunCount(o->s);
+        if (n >= 0) {
+            r->xruns = n >= o->xruns ? n - o->xruns : n;
+            o->xruns = n;
+        }
+    }
+#endif
     atomic_store_explicit(&a->st_pending, 0, memory_order_release);
     return 1;
 }
 static void stats_log(const audio_report *r) {
     const audio_stats *s = &r->stats;
+    if (r->xruns >= 0) LOG("audio #%d: %d AAudio xruns since previous report", r->id, r->xruns);
+    const pcm_stats *p = &s->pcm;
+    if (p->checked || p->edges || p->excluded)
+        LOG("audio #%d PCM: %u/%u boundary jumps, %u/%u internal jumps, %u repeated, %u silent, %u excluded", r->id,
+            p->jumps, p->edges, p->inside, p->checked, p->repeats, p->silent, p->excluded);
+    if (s->held) LOG("audio #%d: %llu callbacks held during graphics preparation", r->id, (unsigned long long)s->held);
     LOG("audio #%d device callbacks %llu: %u–%u frames each, %.1f blocks queued on average at callback; in these %llu, %llu underruns, %.1f ms zero-padded", r->id,
         (unsigned long long)s->calls, s->fmin, s->fmax, (double)s->qsum / s->count, (unsigned long long)s->count,
         (unsigned long long)s->underruns, s->zero_bytes / (2.0 * r->ch) / (RATE / 1000.0));

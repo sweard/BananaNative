@@ -85,6 +85,15 @@ int main(void) {
     unsigned char capture_work[16] = { [0] = 0xab, [15] = 0xcd };
     h_oe_EnableGameplayRec(capture_work, sizeof capture_work);
     CHECK(capture_work[0] == 0xab && capture_work[15] == 0xcd, "gameplay recording leaves the guest work buffer alone");
+    {   // DM_OPMODE at start: a number, or the mode's name (the Linux launcher's settings write "handheld" and "docked", which atoi both read as 0)
+        // (a word that is no mode, and an empty value, stay what atoi made of them: handheld)
+        static const struct { const char *value; int mode; } o[] = {{"0", 0}, {"1", 1}, {"handheld", 0}, {"docked", 1}, {"Docked", 0}, {"tv", 0}, {"", 0}};
+        size_t right = 0, n = sizeof o / sizeof *o;
+        for (size_t i = 0; i < n; i++) { setenv("DM_OPMODE", o[i].value, 1); g_opmode = -1; right += dm_opmode() == o[i].mode && h_oe_GetOpMode() == o[i].mode; }
+        unsetenv("DM_OPMODE"); g_opmode = -1;
+        CHECK(right == n, "DM_OPMODE: 0 and handheld are handheld; 1 and docked are console");
+        CHECK(dm_opmode() == DM_GAME_OPMODE, "without DM_OPMODE: the profile's mode");
+    }
     unsetenv("DM_OE_SCRIPT"); reset();
     CHECK(h_oe_InactivityMode() == 0 && !h_oe_InactivityExtQ(), "inactivity extension starts disabled");
     h_oe_InactivityExtSafe(1);

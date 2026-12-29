@@ -17,6 +17,7 @@ class Profile:   # what dump_modules asks of a game profile
     def __init__(self, modules, builds): self._m, self._b = modules, builds
     def words(self, key): return self._m.split()
     def builds(self): return self._b
+    def scan_builds(self): return {}
 
 
 def nso(path, build_id):
@@ -225,7 +226,7 @@ class SplitOtherVersions(unittest.TestCase):
         self.assertEqual(len(pa.other_version_keys(g, 1441792)), 135)
         self.assertEqual(len(pa.map_keys(g.dir / 'shader_map.tsv')), 29785)
         self.assertEqual(pa.other_version_keys(g, 1507328), set(), 'what 4.0.1 dropped of 4.0.0 is not in the tags: its shader_optional.tsv names those')
-        named = {l.split('\t')[0] for l in (g.dir / 'shader_optional.tsv').read_text().splitlines() if '4.0.1 only' in l}
+        named = {l.split('\t')[0] for l in (g.dir / 'shader_optional.tsv').read_text().splitlines() if l.endswith('(v1507328) only')}
         self.assertEqual(pa.other_version_keys(g, 1441792), named, 'the tags agree with the profile\'s own list of 4.0.1\'s shaders')
 
     def test_super_mario_bros_wonder_names_both_sides(self):   # its shader_optional.tsv already names each version's own keys: the tags agree with it

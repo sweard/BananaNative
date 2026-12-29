@@ -167,7 +167,7 @@ static int dm_fs_test_fail(const char *pt) {
     return 0;
 }
 static int in_txn_dir(const char *hp) { return save_txn_from_path(hp); }
-static int rm_tree(const char *p);
+static int rm_tree(const char *p), rm_guest_tree(const char *p);
 // Commit durability. A commit stages a fresh copy (.new, only changed files for an additive FUSE commit); the swap that makes it the save is a rename (or, on shared storage, a journal of renames whose marker
 // is fsynced). Without the copy's data on the storage first, a power loss or a forced restart (the phone held off, a kernel reset) after the swap could leave the save as
 // files of the right names and sizes with their data never written: zeros, or nothing. So every file and folder of .new is fsynced before the swap, and the folder holding
@@ -190,8 +190,8 @@ static int sync_tree(const char *p) {
 }
 // Whether a save swap journal (plat_rename_swap's file-level fallback: <save>.pend1 / .pend2) stands beside the save
 static int swap_journal_left(const char *b) {
-    char m[1100]; snprintf(m, sizeof m, "%s.pend1", b); if (!access(m, F_OK)) return 1;
-    snprintf(m, sizeof m, "%s.pend2", b); return !access(m, F_OK);
+    char m[1100]; snprintf(m, sizeof m, "%s.pend1", b); if (!access(m, F_OK) || (errno != ENOENT && errno != ENOTDIR)) return 1;
+    snprintf(m, sizeof m, "%s.pend2", b); return !access(m, F_OK) || (errno != ENOENT && errno != ENOTDIR);
 }
 // Whether a package spec names an NX archive by its name ("<file>.nx[:<selector>]"); for messages only: the open goes by the file's magic
 static int nx_named(const char *spec) {
@@ -918,15 +918,17 @@ HLE_FORCE("_ZN2nn2fs17MountCacheStorageEPKci", "fsp-srv; cache storage → host 
     char b[1100]; cache_dir(index, b, sizeof b); mkdir(b, 0755); return mount_releasable(name, b, 0, 0);
 }
 HLE_FORCE("_ZN2nn2fs18DeleteCacheStorageEi", "fsp-srv; cache storage → deletes the host directory", Result, h_fs_DeleteCache, int index) {
-    char b[1100]; rm_tree(cache_dir(index, b, sizeof b)); return RES_OK;
+    PATH_LOCK();
+    char b[1100];
+    return rm_guest_tree(cache_dir(index, b, sizeof b)) && errno != ENOENT ? err_res("delete cache", b) : RES_OK;
 }
 HLE_FORCE("_ZN2nn2fs17MountCacheStorageEPKc", "fsp-srv; cache storage 0 → host directory (SDK 11 one-argument form, Monster Hunter Rise)", Result, h_fs_MountCache0, const char *name) { return h_fs_MountCache(name, 0); }
 int dm_account_save_dir(const void *uid, const char *base, char *out, size_t cap);
-// Default fallback when neither an ExtendSaveData record nor control.nacp names a save size:
-// 256 MB data and 16 MB journal (not equal: games such as Little Busters! Converted Edition compute
-// usable save space as size - journal, which evaluated to 0 MB when both were 256 MB).
+// Without control.nacp, allow transactions of 30 MiB plus metadata. A smaller
+// journal can trigger rejection before WriteFile. Keep it below the data size
+// because Little Busters! Converted Edition computes usable space as size - journal.
 #define SAVE_FALLBACK_SIZE    ((int64_t)(256 << 20))
-#define SAVE_FALLBACK_JOURNAL ((int64_t)(16 << 20))
+#define SAVE_FALLBACK_JOURNAL ((int64_t)(64 << 20))
 #define SAVE_EXT_UNIT         ((int64_t)(1 << 20))   // nn::fs::SaveDataExtensionUnitSize (1 MiB)
 int dm_control_read(off_t off, void *data, size_t size) {
     const char *path = getenv("DM_CONTROL_NACP");
@@ -1019,7 +1021,7 @@ static int save_size_put_locked(const char *p, int device, int64_t size, int64_t
     }
     return 0;
 }
-// Current save size under g_lock: at least control.nacp's base (or fallback 256 MB / 16 MB),
+// Current save size under g_lock: at least control.nacp's base (or fallback 256 MB / 64 MB),
 // grown monotonically by any valid .size record beside DM_SAVE.
 static void save_size_current_locked(const char *p, int device, int64_t *size, int64_t *journal, const char **from) {
     int64_t bs = 0, bj = 0, rs = 0, rj = 0;
@@ -1032,7 +1034,7 @@ static void save_size_current_locked(const char *p, int device, int64_t *size, i
         if (from) *from = "its record";
     } else {
         *size = bs; *journal = bj;
-        if (from) *from = have_base ? "the control data" : "no record and no control data: 256 MB / 16 MB";
+        if (from) *from = have_base ? "the control data" : "no record and no control data: 256 MB / 64 MB";
     }
 }
 static Result save_size_get(int64_t *size, int64_t *journal, int device, const void *uid) {
@@ -1109,17 +1111,17 @@ static Result save_size_extend(int device, const void *uid, int64_t size, int64_
     return RES_OK;
 }
 // Save data size (Monster Hunter Rise, SDK 11; Little Busters! Converted Edition, SDK 8): an extended size recorded by ExtendSaveData, else the application's control data
-// (UserAccountSaveDataSize / UserAccountSaveDataJournalSize, s64 at 0x3080 / 0x3088), else 256 MB data + 16 MB journal
+// (UserAccountSaveDataSize / UserAccountSaveDataJournalSize, s64 at 0x3080 / 0x3088), else 256 MB data + 64 MB journal
 HLE_FORCE("_ZN2nn2fs15GetSaveDataSizeEPlS1_RKNS_7account3UidE", "fsp-srv; save data size from ExtendSaveData record or control.nacp", Result, h_fs_SaveSize, int64_t *size, int64_t *journal, const void *uid) {
     return save_size_get(size, journal, 0, uid);
 }
 // The largest account save data the game may extend to (Octopath Traveler 0, SDK 19: Unreal's save system asks before its first save, about 13 minutes in; the SDK's version read the
 // fsp-srv object the host never made, SIGSEGV at GetSaveDataSizeMax+0xbc): UserAccountSaveDataSizeMax / JournalSizeMax (s64 at 0x3148 / 0x3150, clamped >= base), else
-// UserAccountSaveDataSize / JournalSize (0x3080 / 0x3088) when the title declares no separate max, else 256 MB data + 16 MB journal
+// UserAccountSaveDataSize / JournalSize (0x3080 / 0x3088) when the title declares no separate max, else 256 MB data + 64 MB journal
 HLE_FORCE("_ZN2nn2fs18GetSaveDataSizeMaxEPlS1_", "fsp-srv; largest save data size from control.nacp", Result, h_fs_SaveSizeMax, int64_t *size, int64_t *journal) {
     int64_t s = 0, j = 0;
     int m = save_size_nacp_max(0, &s, &j);
-    const char *from = m == 1 ? "the control data's max" : m == 0 ? "the control data's base size" : "no control data: 256 MB / 16 MB";
+    const char *from = m == 1 ? "the control data's max" : m == 0 ? "the control data's base size" : "no control data: 256 MB / 64 MB";
     if (m < 0) { s = SAVE_FALLBACK_SIZE; j = SAVE_FALLBACK_JOURNAL; }
     if (size) *size = s;
     if (journal) *journal = j;
@@ -1912,36 +1914,38 @@ static struct dirent *dir_next(DIR *d) {
     return e;
 }
 // Stops at the first child that fails and returns -1 with its errno (or the directory read's); rmdir only once every child is gone
-static int rm_tree(const char *p) {
+static int empty_dir(const char *p) {
     struct stat st; if (lstat(p, &st)) return -1;
     if (!S_ISDIR(st.st_mode)) { errno = ENOTDIR; return -1; }   // a symlink to a directory is not entered: opendir would follow it and empty its target
     DIR *d = opendir(p); if (!d) return -1;
     struct dirent *e; char c[1024]; int rc = 0;
     while ((e = dir_next(d))) {
-        snprintf(c, sizeof c, "%s/%s", p, e->d_name);
+        if (snprintf(c, sizeof c, "%s/%s", p, e->d_name) >= (int)sizeof c) { errno = ENAMETOOLONG; break; }
         if ((rc = rm_entry(c))) break;   // keep the first failure, before readdir can clear errno
     }
     int err = errno; closedir(d);
     if (rc || err) { errno = err; return -1; }
-    return rmdir(p);
+    return 0;
 }
+static int rm_tree(const char *p) { return empty_dir(p) ? -1 : rmdir(p); }
+
+// host_path_ex has resolved repeated separators and dot components. A mounted
+// working directory must survive deletion so the next create and commit work.
+static int mount_root(const char *hp) {
+    for (int i = 0; i < g_nmnt; i++)
+        if (!g_mnt[i].released && !strcmp(g_mnt[i].dir, hp)) return 1;
+    return 0;
+}
+static int rm_guest_tree(const char *hp) { return mount_root(hp) ? empty_dir(hp) : rm_tree(hp); }
 HLE_FORCE("_ZN2nn2fs26DeleteDirectoryRecursivelyEPKc", "fsp-srv → recursive delete (only inside writable mounts)", Result, h_fs_DeleteDirRec, const char *path) { dm_thread_service_request();
     SDK_PATH(path, "_ZN2nn2fs26DeleteDirectoryRecursivelyEPKc", Result (*)(const char *), path);
-    HP(path); RW(); return rm_tree(hp) ? err_res("rmtree", hp) : RES_OK;
+    HP(path); RW(); return rm_guest_tree(hp) ? err_res("rmtree", hp) : RES_OK;
 }
 // empty a directory and keep the directory itself (13 Sentinels)
 HLE_FORCE("_ZN2nn2fs25CleanDirectoryRecursivelyEPKc", "fsp-srv → recursively deletes the directory's contents and keeps the directory (only inside writable mounts)", Result, h_fs_CleanDirRec, const char *path) { dm_thread_service_request();
     SDK_PATH(path, "_ZN2nn2fs25CleanDirectoryRecursivelyEPKc", Result (*)(const char *), path);
     HP(path); RW();
-    DIR *d = opendir(hp); if (!d) return err_res("cleandir", hp);
-    struct dirent *e; char c[1024]; int rc = 0;
-    while ((e = dir_next(d))) {
-        snprintf(c, sizeof c, "%s/%s", hp, e->d_name);
-        if ((rc = rm_entry(c))) break;
-    }
-    int err = errno; closedir(d);
-    if (rc || err) { errno = err; return err_res("cleandir", hp); }
-    return RES_OK;
+    return empty_dir(hp) ? err_res("cleandir", hp) : RES_OK;
 }
 // file data cache (a global read cache in the fs process): the host reads through the page cache and leaves the buffer unused
 HLE_FORCE("_ZN2nn2fs25EnableGlobalFileDataCacheEPvm", "fsp-srv global read cache; unused by the host", void, h_fs_EnableGlobalCache, void *buf, size_t sz) { (void)buf; (void)sz; }
@@ -1954,7 +1958,15 @@ HLE_FORCE("_ZN2nn2fs26DisableGlobalFileDataCacheEv", "fsp-srv global read cache;
 // SDK 11 (Metroid Dread): delete an empty directory
 HLE_FORCE("_ZN2nn2fs15DeleteDirectoryEPKc", "fsp-srv → rmdir(2) (the directory must be empty)", Result, h_fs_DeleteDir, const char *path) { dm_thread_service_request();
     SDK_PATH(path, "_ZN2nn2fs15DeleteDirectoryEPKc", Result (*)(const char *), path);
-    HP(path); RW(); return rmdir(hp) ? err_res("rmdir", hp) : RES_OK;
+    HP(path); RW();
+    if (mount_root(hp)) {
+        DIR *d = opendir(hp); if (!d) return err_res("rmdir", hp);
+        int e = dir_next(d) ? ENOTEMPTY : errno;
+        closedir(d);
+        if (!e) return RES_OK;
+        errno = e; return err_res("rmdir", hp);
+    }
+    return rmdir(hp) ? err_res("rmdir", hp) : RES_OK;
 }
 static Result rename_entry(const char *from, const char *to, const char *sym) {
     // Horizon compares guest mount names even when two mounts share a host directory.
@@ -1966,6 +1978,7 @@ static Result rename_entry(const char *from, const char *to, const char *sym) {
 
     if (from_sep && to_sep) SDK_PATH(from, sym, Result (*)(const char *, const char *), from, to);
     HP(from); RW(); char hp2[1024];
+    if (mount_root(hp)) { errno = EBUSY; return err_res("rename mount root", hp); }
     if (!host_path_ex(to, hp2, sizeof hp2, NULL, 1)) return err_res("rename path", to);
     if (!access(hp2, F_OK)) return RES_PATH_EXISTS;
     if (rename(hp, hp2)) return err_res("rename", hp);

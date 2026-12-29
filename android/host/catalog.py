@@ -29,10 +29,10 @@ def generate(ids, out):
     seeds = []
     # Optional profile macros: a row without the key takes the host's default (the game_profile.h lines the key omits)
     defaults = {'DLSS_INPUT_LOWER_DIV': '0', 'DLSS_INPUT_UPPER_DIV': '0',
-                'PLACE_PART_MB': '0', 'LOW_RAM_ADDR_NOPLACE': '0',
+                'PLACE_PART_MB': '0', 'LOW_RAM_ADDR_NOPLACE': '0', 'LOW_RAM_TEX_SOFT': '0',
                 'TWB_TARGET_W': '0', 'TWB_TARGET_H': '0', 'TWB_TARGET_FORMAT': '0', 'TWB_TARGET_FLAGS': '0',
                 'WINDOW_TABLE': '{{"", 0, 0, {0}, {0}, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, {{0, 0, 0, 0}}, 0, {0}, 0, 0, {{0, 0, 0, {0}}}}}',
-                'NWINDOW_TABLE': '0', 'XFB_GS': '0'}
+                'NWINDOW_TABLE': '0', 'XFB_GS': '0', 'TILED_WB': '0'}
     fg = ROOT / 'dm/gfx/vk_android/vka_fgprof.c'
     defaults.update(re.findall(r'^#define DM_GAME_(FG_\w+) (\S+)', fg.read_text(), re.M))
     for title in ids:
@@ -54,7 +54,8 @@ def generate(ids, out):
     # Keep build gates and recipe sizes with their seed. A selected pointer loses the array's sizeof.
     recipes = ['dm_vk_recipes[]' in seed for seed in unique]
     if any(recipes):
-        seed_data += [game.RECIPE_MODULE, '#define DM_VK_BUILD_RECIPES 1']
+        import vk_prewarm
+        seed_data += [vk_prewarm.recipe_checks(), game.RECIPE_MODULE, '#define DM_VK_BUILD_RECIPES 1']
     for i, seed in enumerate(unique):
         seed_data.append(seed.replace('dm_vk_', f'dm_seed_{i}_'))
     for i, seed in enumerate(seeds):
@@ -67,6 +68,7 @@ def generate(ids, out):
                           f'#define dm_vk_{name} (dm_all_{name}[dm_selected->seed])'])
 
     for name, typ in [('prewarm_seed', 'unsigned char *const'), ('prewarm_compute', 'uint64_t *const'),
+                      ('graphics', 'unsigned char *const'), ('graphics_count', 'size_t'),
                       ('prewarm_seed_len', 'size_t'), ('prewarm_compute_count', 'size_t'),
                       ('compute_first', 'size_t'), ('compute_builds', 'char *const *const')]:
         select(name, typ, '{p}' + name)

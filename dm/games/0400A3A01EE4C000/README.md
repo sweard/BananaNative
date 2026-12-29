@@ -2,6 +2,8 @@
 
 A Switch 2 game: update v655360 (the title screen says Ver. 2.0.1) and update v720896 (Ver. 3.0.0, [below](#ver-300-update-v720896)), SDK 20.5.25 built for the Switch 2 (`Ounce`). Koei Tecmo's KTGL engine on NVN2, modules `main`, `subsdk0` (WebM movies) and `sdk`. **Plays on the Mac**: the opening, the character choice and the first area's tutorial at about 60 fps, including 31 minutes of the user's playtest with no GPU error and no crash. A save from an earlier run loads and continues. No IPA has been built.
 
+**Android prewarm (v720896, 2026-12-24, open).** Turnip captures supplied 16 additional [draw recipes](vk_prewarm.tsv). The frame-path log recorded a link of at least 16 ms for each pair. Each pair matched only one state in its capture. Startup and gameplay impact remain unmeasured.
+
 ## What it needs
 
 | Setting | Where | Why |
@@ -142,6 +144,13 @@ The first boot shows the language list: `A`, `LUp`, `A` picks English. The chara
 The v720896 full scan found 131,505 shader keys. All [13 absent keys](shader_optional.tsv) have v655360 sources in the combined map. The targeted split of [five files](shader_files.tsv) out of 45 reproduced all four tables.
 
 ## Found on this game
+
+- **Resolved:** [The phone's split scans on one core](../../../docs/reference/packing.md#the-phones-split-scans-on-one-core): its `.fdata` file of 2.4 GB is scanned in ranges.
+- [A small block-linear target's storage is not in placed memory](../../../docs/reference/rendering.md#a-small-block-linear-targets-storage-is-not-in-placed-memory-android) (3.0.0, resolved 2026-12-25).
+
+- [Buffer textures between two aligned offsets](../../../docs/reference/rendering.md#buffer-textures-between-two-aligned-offsets-qualcomms-driver) (3.0.0, resolved 2026-12-25).
+
+- **Open (Adreno 740, Qualcomm's driver `0x802a4035`, 2026-12-25): 10 to 11 fps from the language screen on**, where Turnip v27.0.0-R4 holds 59. The GPU is busy about 90 ms a frame at 680 MHz with about 40 draws, the same with and without the fix above. Which pass takes it is not known.
 
 - [NUP update omits main.npdm](../../../docs/reference/packing.md#nup-update-omits-mainnpdm) (3.0.0 preparation report, open pending confirmation).
 

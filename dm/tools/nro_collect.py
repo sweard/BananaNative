@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Collect the NRO modules a game registers (nn::ro): every SHA-256 its NRR files list (RomFS .nrr/*.nrr), found as loose files or inside the RomFS's archives.
-Usage: nro_collect.py <RomFS> <out dir> [<nrr name>] [--exefs <ExeFS>]
+Usage: nro_collect.py <RomFS> <out dir> [<nrr name>] [--exefs <ExeFS>] [--extra-romfs <RomFS>]...
 Writes <out dir>/<name>.nro for each registered NRO found and <out dir>/nro.tsv (name, SHA-256, size, NRR, where it was found); exits 1 when a registered hash is not found.
 An online SDK (ONLINE_SDKS: Epic Online Services, by its export EOS_Platform_Create) is listed with the name 'refused' and not written: the host refuses to load it.
 <nrr name> picks one NRR (default: every NRR; Super Smash Bros. Ultimate 13.0.5 ships 14, one per release, cross2_130004.nrr the newest, with the 98 current hashes).
@@ -13,7 +13,7 @@ files, an NRO compressed with LZ4 (the uncompressed size as a big-endian u32, th
 statically recompiled game). --exefs names that
 ExeFS when it is not the one beside the RomFS (an update without its own RomFS: pack_android.py). DM_NRO_COLLECT_J=1 scans in this process, without a pool (the phone's
 packer must not fork)."""
-import contextlib, hashlib, struct, sys
+import argparse, contextlib, hashlib, struct, sys
 from multiprocessing import Pool
 from romfs import os, open, archive_reader
 from sarc import zs_dict_id, zs_dicts
@@ -34,7 +34,7 @@ def nrr_hashes(romfs, only=None):
     for dp, _, fs in os.walk(romfs):
         for f in sorted(fs):
             if not f.endswith('.nrr') or (only and f != only): continue
-            d = open(os.path.join(dp, f), 'rb').read()
+            with open(os.path.join(dp, f), 'rb') as src: d = src.read()
             if d[:4] != b'NRR0': continue
             # version 1 (byte +5; Mario Tennis Fever, SDK 20.5) has a header 0x180 longer: the hash table's offset and count at +0x4c0 (hle_ro.c reads it the same way)
             off, cnt = struct.unpack_from('<II', d, 0x4c0 if d[5] == 1 else 0x340)
@@ -48,9 +48,8 @@ def nro_size(h):   # an NRO header's total size, or 0 when the bytes are not one
     return n if 0x40 < n < 1 << 30 else 0
 
 
-def compressed_nros(romfs, want):
+def compressed_nros(romfs, want, dictionaries):
     """Loose dictionary-compressed modules, identified by their registered NRR hash."""
-    dictionaries = zs_dicts(romfs, zstd_mod)
     if not dictionaries:
         return {}
     zstd = zstd_mod()
@@ -164,65 +163,102 @@ def online_sdk(body):   # the online SDK an NRO is (by its exports), or None
 
 
 def main():
-    args, exe = list(sys.argv[1:]), None
-    if '--exefs' in args:
-        i = args.index('--exefs'); exe = args[i + 1]; del args[i:i + 2]
-    romfs, out = args[0], args[1]
-    want = nrr_hashes(romfs, args[2] if len(args) > 2 else None)
+    ap = argparse.ArgumentParser(description='Collect modules registered by NRR files.')
+    ap.add_argument('romfs')
+    ap.add_argument('out')
+    ap.add_argument('nrr', nargs='?')
+    ap.add_argument('--exefs')
+    ap.add_argument('--extra-romfs', action='append', default=[])
+    args = ap.parse_intermixed_args()
+    romfs, out = args.romfs, args.out
+    roots = list(dict.fromkeys([romfs, *args.extra_romfs]))
+    want, addon_hashes = {}, set()
+    for index, root in enumerate(roots):
+        hashes = nrr_hashes(root, args.nrr)
+        if index: addon_hashes.update(hashes)
+        for digest, nrr in hashes.items():
+            want.setdefault(digest, nrr)
     if not want: sys.exit(f'no NRR file with hashes in {romfs}')
     os.makedirs(out, exist_ok=True)
-    found, big, indexed = {}, [], 0
+    found, big, indexed_base = {}, [], 0
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'gfx', 'tools'))
     import smash_arc
-    found.update(compressed_nros(romfs, want))
-    for dp, _, fs in os.walk(romfs) if found.keys() != want.keys() else ():
-        for f in sorted(fs):
-            p = os.path.join(dp, f); sz = os.path.getsize(p)
-            if f.endswith('.nrr') or sz < 0x40: continue
-            with open(p, 'rb') as fh: head = fh.read(0x40)
-            if f.lower().endswith('.nrolz'):   # NERD's Hagi: an NRO as one LZ4 block behind its big-endian uncompressed size
-                import lz4.block
-                with open(p, 'rb') as fh: raw = fh.read()
-                try: body = lz4.block.decompress(raw[4:], uncompressed_size=struct.unpack('>I', raw[:4])[0])
-                except Exception: body = b''
-                if body and nro_size(body[:0x40]) == len(body):
+    from yaz0 import decompress
+    # An add-on may reference the application's dictionary or provide its own.
+    app_dicts = zs_dicts(romfs, zstd_mod)
+    for index, root in enumerate(roots):
+        dictionaries = app_dicts | zs_dicts(root, zstd_mod) if index else app_dicts
+        for h, (rel, how, body) in compressed_nros(root, want, dictionaries).items():
+            found.setdefault(h, (f'addon{index}/{rel}' if index else rel, how, body))
+        if found.keys() == want.keys(): break
+    for index, root in enumerate(roots):
+        if found.keys() == want.keys(): break
+        for dp, _, fs in os.walk(root):
+            for f in sorted(fs):
+                p = os.path.join(dp, f); sz = os.path.getsize(p)
+                if f.endswith('.nrr') or sz < 16: continue
+                rel = os.path.relpath(p, root)
+                if index: rel = f'addon{index}/{rel}'
+                with open(p, 'rb') as fh: head = fh.read(0x40)
+                if f.lower().endswith(('.snro', '.nro.szs')) and head[:4] == b'Yaz0':
+                    size = int.from_bytes(head[4:8], 'big')
+                    if 0x40 < size < 1 << 30 and size <= 91 * (sz - 16):
+                        with open(p, 'rb') as fh: raw = fh.read()
+                        try: body = decompress(raw, rel)
+                        except ValueError: continue
+                        if nro_size(body[:0x40]) == len(body):
+                            h = hashlib.sha256(body).digest()
+                            if h in want: found.setdefault(h, (rel, 'yaz0', body))
+                    continue
+                if sz < 0x40: continue
+                if f.lower().endswith('.nrolz'):   # NERD's Hagi: an NRO as one LZ4 block behind its big-endian uncompressed size
+                    import lz4.block
+                    with open(p, 'rb') as fh: raw = fh.read()
+                    try: body = lz4.block.decompress(raw[4:], uncompressed_size=struct.unpack('>I', raw[:4])[0])
+                    except Exception: body = b''
+                    if body and nro_size(body[:0x40]) == len(body):
+                        h = hashlib.sha256(body).digest()
+                        if h in want: found.setdefault(h, (rel, 'lz4', body))
+                    continue
+                if nro_size(head) == sz:
+                    with open(p, 'rb') as fh: body = fh.read()
                     h = hashlib.sha256(body).digest()
-                    if h in want: found[h] = (os.path.relpath(p, romfs), 'lz4', body)
-                continue
-            if nro_size(head) == sz:
-                body = open(p, 'rb').read(); h = hashlib.sha256(body).digest()
-                if h in want: found[h] = (os.path.relpath(p, romfs), 'loose', body)
-            elif head[:8] == smash_arc.MAGIC:
-                # an archive with an index (Super Smash Bros. Ultimate's data.arc): the .nro files among its current files. Its superseded copies, which every older release's NRR still
-                # registers (764 hashes in 14 NRRs, 98 current), are never loaded and are left out
-                indexed += 1; nro = smash_arc.hash40('nro')
-                with archive_reader(p) as m:
-                    for e in smash_arc.files(p):
-                        if e[4] != nro: continue
-                        body = smash_arc.read(m, e); h = hashlib.sha256(body).digest()
-                        if h in want: found[h] = (f'{os.path.relpath(p, romfs)}#{e[0]:010x}', 'index', body)
-                        else: print(f'[RED] {os.path.relpath(p, romfs)}#{e[0]:010x}: an NRO that no NRR registers')
-            else: big.append((p, sz))
-    for label, body in boot_stub_nros(romfs, exe):
+                    if h in want: found.setdefault(h, (rel, 'loose', body))
+                elif head[:8] == smash_arc.MAGIC:
+                    # an archive with an index (Super Smash Bros. Ultimate's data.arc): the .nro files among its current files. Its superseded copies, which every older release's NRR still
+                    # registers (764 hashes in 14 NRRs, 98 current), are never loaded and are left out
+                    if index == 0: indexed_base += 1
+                    nro = smash_arc.hash40('nro')
+                    with archive_reader(p) as m:
+                        for e in smash_arc.files(p):
+                            if e[4] != nro: continue
+                            body = smash_arc.read(m, e); h = hashlib.sha256(body).digest()
+                            if h in want: found.setdefault(h, (f'{rel}#{e[0]:010x}', 'index', body))
+                            else: print(f'[RED] {rel}#{e[0]:010x}: an NRO that no NRR registers')
+                else: big.append((p, sz, rel, index))
+    for label, body in boot_stub_nros(romfs, args.exefs):
         h = hashlib.sha256(body).digest()
         if h in want: found.setdefault(h, (label, 'boot-stub', body))
         else: print(f'[RED] {label}: decoded an NRO that no NRR registers (SHA-256 {h.hex()}): the decoder or its constants are wrong for this build')
-    if indexed:   # the NROs a game loads are the current files of its archives: the hashes not among them belong to superseded copies
-        print(f'{len(found)} NROs among the current files of {indexed} indexed archive(s); {len(want) - len(found)} registered hashes are superseded copies, left out')
-        want = {h: n for h, n in want.items() if h in found}
+    if indexed_base:   # only current copies of indexed base archives; add-ons may still hold other registered modules
+        big = [(p, sz, rel, i) for p, sz, rel, i in big if i]
     left = {h for h in want if h not in found}
     if left and big:
-        jobs = []
-        for p, sz in big:
+        jobs, labels = [], {}
+        for p, sz, rel, _ in big:
+            labels[p] = rel
             step = max(64 << 20, (sz + 47) // 48)
             jobs += [(p, a, min(sz, a + step + 0x40), left) for a in range(0, sz, step)]
-        print(f'{len(want)} registered NROs, {len(found)} loose; scanning {len(big)} files ({sum(s for _, s in big) / 2**30:.1f} GB) for the other {len(left)}', flush=True)
+        print(f'{len(want)} registered NROs, {len(found)} loose; scanning {len(big)} files ({sum(s for _, s, _, _ in big) / 2**30:.1f} GB) for the other {len(left)}', flush=True)
         serial = os.environ.get('DM_NRO_COLLECT_J') == '1'
         with contextlib.ExitStack() as stack:
             results = map(scan, jobs) if serial else stack.enter_context(Pool(min(10, os.cpu_count() or 4))).imap_unordered(scan, jobs)
             for r in results:
                 for h, path, off, how, body in r:
-                    found.setdefault(h, (f'{os.path.relpath(path, romfs)}+{off:#x}', how, body))
+                    found.setdefault(h, (f'{labels[path]}+{off:#x}', how, body))
+    if indexed_base:
+        print(f'{len(want.keys() - found.keys() - addon_hashes)} registered hashes are superseded copies, left out after reading {indexed_base} indexed archive(s)')
+        want = {h: n for h, n in want.items() if h in found or h in addon_hashes}
     rows, i, refused = [], 0, 0
     for h in sorted(found):
         where, how, body = found[h]
@@ -230,10 +266,11 @@ def main():
         if what:   # listed, not written: the host refuses to load it (hle_ro.c)
             rows.append(f'refused\t{h.hex()}\t{len(body)}\t{want[h]}\t{how} {where} ({what})'); refused += 1; continue
         name = f'nro{i}'; i += 1
-        open(os.path.join(out, name + '.nro'), 'wb').write(body)
+        with open(os.path.join(out, name + '.nro'), 'wb') as dst: dst.write(body)
         rows.append(f'{name}\t{h.hex()}\t{len(body)}\t{want[h]}\t{how} {where}')
     if refused: print(f'{refused} NRO(s) of an online SDK refused, not rewritten (listed as refused in nro.tsv)')
-    open(os.path.join(out, 'nro.tsv'), 'w').write('# name\tsha256\tsize\tnrr\twhere\n' + '\n'.join(rows) + '\n')
+    with open(os.path.join(out, 'nro.tsv'), 'w', encoding='utf-8') as manifest:
+        manifest.write('# name\tsha256\tsize\tnrr\twhere\n' + '\n'.join(rows) + '\n')
     miss = [h.hex() for h in want if h not in found]
     print(f'{len(found)} of {len(want)} registered NROs found ({sum(len(found[h][2]) for h in found) / 2**20:.1f} MB) to {out}')
     if miss: print(f'[RED] {len(miss)} registered NROs not found, first {miss[0]}'); sys.exit(1)

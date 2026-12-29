@@ -661,6 +661,14 @@ def open_nup(path):
     return _open(path, (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns))
 
 
+def titles(path):
+    """The title IDs the archive at path can hold packages of, when that is known without opening it whole (an NX archive's Catalog: nx.titles), else None"""
+    path = os.path.abspath(os.fsdecode(path))
+    if not _is_nx(path): return None
+    import nx
+    return nx.titles(path)
+
+
 def split(path):
     """(the .nup (or .nsp) file's path, the rest) of `<file>.nup:<rest>`, split at the last '.nup:' or '.nsp:', or None for any other path. The rest is always written with '/':
     on Windows a path joined to a package (pathlib, os.path.join) has '\\' after the colon (`C:\\games\\game.nup:update\\458752\\romfs`), read the same as '/'

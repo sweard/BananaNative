@@ -3,12 +3,14 @@
 
   pack_run.py <log> <text> <command> [argument...]
 
-The command's output goes to the log, its progress to the window. Cancel, closing the window or a signal to this process ends the command and everything it started, which has ended when
+The command's output goes to the log, its progress to the window. With - for the text there is no window (AppRun --prepare): the command's "progress" and "stage: " lines
+go to standard output as they are, and only a signal cancels. Cancel, closing the window or a signal to this process ends the command and everything it started, which has ended when
 this returns. Exit status: 0 the command ended well and the window closed by itself, 75 cancelled (or the window did not close well), 1 it failed"""
 import ctypes
 import glob
 import os
 import re
+import select
 import signal
 import subprocess
 import sys
@@ -76,20 +78,34 @@ def feed(window, left):
     return b''
 
 
+def put(fd, left):
+    """Writes to standard output what it takes now, never waiting for it: a blocking write to a full pipe (a reader that stopped reading) held this process there,
+    and a signal then cancelled nothing. A pipe that select calls writable takes 4096 bytes at once. Returns what is left; all of it is dropped when the reader is gone"""
+    try:
+        while left and select.select([], [fd], [], 0)[1]: left = left[os.write(fd, left[:4096]):]
+    except OSError: return b''
+    return left
+
+
 def packing(log, text, command, stop):
     with open(log, 'w') as out, open(log, encoding='utf-8', errors='replace', newline='\n') as seen:
-        window = subprocess.Popen(['zenity', '--title=Prepare a game', '--width=520', '--progress', '--auto-close', '--ok-label=Close', '--text=' + text], stdin=subprocess.PIPE, bufsize=0,
-                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); os.set_blocking(window.stdin.fileno(), False); left = b''
+        window = None if text == '-' else subprocess.Popen(['zenity', '--title=Prepare a game', '--width=520', '--progress', '--auto-close', '--ok-label=Close', '--text=' + text], stdin=subprocess.PIPE, bufsize=0,
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); left = b''
+        if window: os.set_blocking(window.stdin.fileno(), False)
         # (close_fds: the command holds the stage's lock too, which AppRun has open)
         job = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, start_new_session=True, close_fds=False); rest = ''
         while True:
             rc = job.poll(); *lines, rest = (rest + seen.read()).split('\n')
-            left = feed(window, left + ''.join(map(progress, lines)).encode())
+            if window: left = feed(window, left + ''.join(map(progress, lines)).encode())
+            else: left = put(1, left + ''.join(x + '\n' for x in lines if x.startswith(('progress ', 'stage: '))).encode())
             if stop: return CANCELLED
             if rc is not None: break
-            if window.poll() is not None: return CANCELLED
+            if window and window.poll() is not None: return CANCELLED
             time.sleep(0.1)
         end = time.monotonic() + WINDOW_S
+        if not window:   # (the rest of the output, for as long as a window would get; a signal still cancels)
+            while left and not stop and time.monotonic() < end: left = put(1, left); time.sleep(0.05)
+            return CANCELLED if stop else 0 if rc == 0 else 1
         while window.poll() is None and not stop and time.monotonic() < end:
             left = feed(window, left)
             if not left: window.stdin.close()   # (the end of the output closes the window)

@@ -54,6 +54,53 @@ static const uint32_t GS_CULL_STREAM[223] = {
     0x00000009, 0x00000023, 0x00000022, 0x0003003e, 0x00000021, 0x00000023, 0x000200dc, 0x0000000e, 0x00060041, 0x00000014, 0x00000024, 0x00000003,
     0x00000013, 0x00000011, 0x0004003d, 0x00000009, 0x00000025, 0x00000024, 0x0003003e, 0x00000021, 0x00000025, 0x000200dc, 0x0000000e, 0x000200dd,
     0x0000000e, 0x000200f9, 0x0000001d, 0x000200f8, 0x0000001d, 0x000100fd, 0x00010038};
+// A compute shader of every texel buffer access (glslc --target-env=vulkan1.1 -O): set 0 binding 2 a textureBuffer (fetch, size), 67 an isamplerBuffer (fetch), 5 an r32ui
+// imageBuffer (load, atomic add, size, store), 6 a writeonly rgba32f imageBuffer (store); an array of two textureBuffers at 7 and one of set 1, which the rewrite leaves alone
+static const uint32_t SPV_TBUF[520] = {
+    0x07230203, 0x00010300, 0x000d000b, 0x00000076, 0x00000000, 0x00020011, 0x00000001, 0x00020011, 0x0000002e, 0x00020011, 0x0000002f, 0x00020011,
+    0x00000032, 0x0006000b, 0x00000001, 0x4c534c47, 0x6474732e, 0x3035342e, 0x00000000, 0x0003000e, 0x00000000, 0x00000001, 0x0006000f, 0x00000005,
+    0x00000004, 0x6e69616d, 0x00000000, 0x0000000c, 0x00060010, 0x00000004, 0x00000011, 0x00000004, 0x00000001, 0x00000001, 0x00040047, 0x0000000c,
+    0x0000000b, 0x0000001c, 0x00040047, 0x0000001c, 0x00000021, 0x00000002, 0x00040047, 0x0000001c, 0x00000022, 0x00000000, 0x00040047, 0x00000023,
+    0x00000021, 0x00000043, 0x00040047, 0x00000023, 0x00000022, 0x00000000, 0x00040047, 0x00000030, 0x00000021, 0x00000007, 0x00040047, 0x00000030,
+    0x00000022, 0x00000000, 0x00040047, 0x00000036, 0x00000021, 0x00000002, 0x00040047, 0x00000036, 0x00000022, 0x00000001, 0x00040047, 0x0000003d,
+    0x00000021, 0x00000005, 0x00040047, 0x0000003d, 0x00000022, 0x00000000, 0x00030047, 0x0000005d, 0x00000019, 0x00040047, 0x0000005d, 0x00000021,
+    0x00000006, 0x00040047, 0x0000005d, 0x00000022, 0x00000000, 0x00040047, 0x00000065, 0x00000006, 0x00000010, 0x00030047, 0x00000066, 0x00000002,
+    0x00050048, 0x00000066, 0x00000000, 0x00000023, 0x00000000, 0x00040047, 0x00000068, 0x00000021, 0x00000009, 0x00040047, 0x00000068, 0x00000022,
+    0x00000000, 0x00040047, 0x0000006f, 0x0000000b, 0x00000019, 0x00020013, 0x00000002, 0x00030021, 0x00000003, 0x00000002, 0x00040015, 0x00000006,
+    0x00000020, 0x00000001, 0x00040015, 0x00000009, 0x00000020, 0x00000000, 0x00040017, 0x0000000a, 0x00000009, 0x00000003, 0x00040020, 0x0000000b,
+    0x00000001, 0x0000000a, 0x0004003b, 0x0000000b, 0x0000000c, 0x00000001, 0x0004002b, 0x00000009, 0x0000000d, 0x00000000, 0x00040020, 0x0000000e,
+    0x00000001, 0x00000009, 0x00030016, 0x00000016, 0x00000020, 0x00040017, 0x00000017, 0x00000016, 0x00000004, 0x00090019, 0x0000001a, 0x00000016,
+    0x00000005, 0x00000000, 0x00000000, 0x00000000, 0x00000001, 0x00000000, 0x00040020, 0x0000001b, 0x00000000, 0x0000001a, 0x0004003b, 0x0000001b,
+    0x0000001c, 0x00000000, 0x00090019, 0x00000020, 0x00000006, 0x00000005, 0x00000000, 0x00000000, 0x00000000, 0x00000001, 0x00000000, 0x0003001b,
+    0x00000021, 0x00000020, 0x00040020, 0x00000022, 0x00000000, 0x00000021, 0x0004003b, 0x00000022, 0x00000023, 0x00000000, 0x0004002b, 0x00000006,
+    0x00000026, 0x00000001, 0x00040017, 0x00000029, 0x00000006, 0x00000004, 0x0004002b, 0x00000009, 0x0000002d, 0x00000002, 0x0004001c, 0x0000002e,
+    0x0000001a, 0x0000002d, 0x00040020, 0x0000002f, 0x00000000, 0x0000002e, 0x0004003b, 0x0000002f, 0x00000030, 0x00000000, 0x0004003b, 0x0000001b,
+    0x00000036, 0x00000000, 0x00090019, 0x0000003b, 0x00000009, 0x00000005, 0x00000000, 0x00000000, 0x00000000, 0x00000002, 0x00000021, 0x00040020,
+    0x0000003c, 0x00000000, 0x0000003b, 0x0004003b, 0x0000003c, 0x0000003d, 0x00000000, 0x00040017, 0x00000041, 0x00000009, 0x00000004, 0x0004002b,
+    0x00000009, 0x00000045, 0x00000003, 0x00040020, 0x00000046, 0x0000000b, 0x00000009, 0x0004002b, 0x00000009, 0x00000048, 0x00000001, 0x00090019,
+    0x0000005b, 0x00000016, 0x00000005, 0x00000000, 0x00000000, 0x00000000, 0x00000002, 0x00000001, 0x00040020, 0x0000005c, 0x00000000, 0x0000005b,
+    0x0004003b, 0x0000005c, 0x0000005d, 0x00000000, 0x0004002b, 0x00000006, 0x00000062, 0x00000004, 0x0003001d, 0x00000065, 0x00000017, 0x0003001e,
+    0x00000066, 0x00000065, 0x00040020, 0x00000067, 0x0000000c, 0x00000066, 0x0004003b, 0x00000067, 0x00000068, 0x0000000c, 0x0004002b, 0x00000006,
+    0x00000069, 0x00000000, 0x00040020, 0x0000006c, 0x0000000c, 0x00000017, 0x0004002b, 0x00000009, 0x0000006e, 0x00000004, 0x0006002c, 0x0000000a,
+    0x0000006f, 0x0000006e, 0x00000048, 0x00000048, 0x00050036, 0x00000002, 0x00000004, 0x00000000, 0x00000003, 0x000200f8, 0x00000005, 0x00050041,
+    0x0000000e, 0x0000000f, 0x0000000c, 0x0000000d, 0x0004003d, 0x00000009, 0x00000010, 0x0000000f, 0x0004007c, 0x00000006, 0x00000011, 0x00000010,
+    0x0004003d, 0x0000001a, 0x0000001d, 0x0000001c, 0x0005005f, 0x00000017, 0x0000001f, 0x0000001d, 0x00000011, 0x0004003d, 0x00000021, 0x00000024,
+    0x00000023, 0x00050080, 0x00000006, 0x00000027, 0x00000011, 0x00000026, 0x00040064, 0x00000020, 0x00000028, 0x00000024, 0x0005005f, 0x00000029,
+    0x0000002a, 0x00000028, 0x00000027, 0x0004006f, 0x00000017, 0x0000002b, 0x0000002a, 0x00050081, 0x00000017, 0x0000002c, 0x0000001f, 0x0000002b,
+    0x00050041, 0x0000001b, 0x00000031, 0x00000030, 0x00000026, 0x0004003d, 0x0000001a, 0x00000032, 0x00000031, 0x0005005f, 0x00000017, 0x00000034,
+    0x00000032, 0x00000011, 0x00050081, 0x00000017, 0x00000035, 0x0000002c, 0x00000034, 0x0004003d, 0x0000001a, 0x00000037, 0x00000036, 0x0005005f,
+    0x00000017, 0x00000039, 0x00000037, 0x00000011, 0x00050081, 0x00000017, 0x0000003a, 0x00000035, 0x00000039, 0x0004003d, 0x0000003b, 0x0000003e,
+    0x0000003d, 0x00050062, 0x00000041, 0x00000042, 0x0000003e, 0x00000011, 0x00050051, 0x00000009, 0x00000043, 0x00000042, 0x00000000, 0x0006003c,
+    0x00000046, 0x00000047, 0x0000003d, 0x00000011, 0x0000000d, 0x000700ea, 0x00000009, 0x00000049, 0x00000047, 0x00000048, 0x0000000d, 0x00000045,
+    0x00050080, 0x00000009, 0x0000004a, 0x00000043, 0x00000049, 0x00040070, 0x00000016, 0x0000004b, 0x0000004a, 0x00050051, 0x00000016, 0x0000004e,
+    0x0000003a, 0x00000000, 0x00050081, 0x00000016, 0x0000004f, 0x0000004e, 0x0000004b, 0x00060052, 0x00000017, 0x00000072, 0x0000004f, 0x0000003a,
+    0x00000000, 0x0004003d, 0x0000001a, 0x00000051, 0x0000001c, 0x00040068, 0x00000006, 0x00000052, 0x00000051, 0x0004003d, 0x0000003b, 0x00000053,
+    0x0000003d, 0x00040068, 0x00000006, 0x00000054, 0x00000053, 0x00050080, 0x00000006, 0x00000055, 0x00000052, 0x00000054, 0x0004006f, 0x00000016,
+    0x00000056, 0x00000055, 0x00050051, 0x00000016, 0x00000058, 0x0000003a, 0x00000001, 0x00050081, 0x00000016, 0x00000059, 0x00000058, 0x00000056,
+    0x00060052, 0x00000017, 0x00000075, 0x00000059, 0x00000072, 0x00000001, 0x0004003d, 0x0000005b, 0x0000005e, 0x0000005d, 0x00040063, 0x0000005e,
+    0x00000011, 0x00000075, 0x0004003d, 0x0000003b, 0x00000061, 0x0000003d, 0x00070050, 0x00000041, 0x00000064, 0x00000010, 0x00000010, 0x00000010,
+    0x00000010, 0x00040063, 0x00000061, 0x00000062, 0x00000064, 0x00060041, 0x0000006c, 0x0000006d, 0x00000068, 0x00000069, 0x00000011, 0x0003003e,
+    0x0000006d, 0x00000075, 0x000100fd, 0x00010038};
 static int g_fail;
 #define CHECK(c, ...) do { if (!(c)) { g_fail++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 static int have_val(void) { return system("spirv-val --version >/dev/null 2>&1") == 0; }
@@ -706,6 +753,9 @@ int main(void) {
         }
         uint32_t *n = vka_spv_quad_shuffle(SPV_REMAP_FRAG, sizeof SPV_REMAP_FRAG / 4, &qn, &ch, err, sizeof err);
         CHECK(!n && !ch && !err[0], "a pixel shader without shuffles left alone");
+        CHECK(vka_spv_only_shuffles(SPV_QUAD_FRAG, sizeof SPV_QUAD_FRAG / 4), "a pixel shader that only shuffles keeps its lanes");
+        CHECK(!vka_spv_only_shuffles(SPV_REMAP_FRAG, sizeof SPV_REMAP_FRAG / 4), "one without subgroup operations has nothing to keep");
+        CHECK(!vka_spv_discards(SPV_QUAD_FRAG, sizeof SPV_QUAD_FRAG / 4), "no discard in it");
         free(n);
     }
     const char *gs = getenv("DM_VK_GS_SPV");
@@ -917,6 +967,50 @@ int main(void) {
             if (val) CHECK(validate(x, xn, "claimed 1.5 geometry shader"), "valid SPIR-V");
             free(x);
         }
+    }
+    {   // Texel buffers whose views start early (vka_spv_tbuf_skip): each access of a single set 0 buffer reads element x + skip[binding % 64], or none when that wraps; a size is less the skip
+        const size_t n = sizeof SPV_TBUF / 4; uint32_t *x = NULL; size_t xn = 0; err[0] = 0;
+        int r = vka_spv_tbuf_skip(SPV_TBUF, n, 325, &x, &xn, err, sizeof err);
+        CHECK(r == 8 && x, "8 texel buffer accesses rewritten, not %d (%s)", r, err);
+        if (x) {
+            uint32_t bnd = x[3]; const uint32_t **def = calloc(bnd, sizeof *def); uint32_t *bind = calloc(bnd, 4), *set = calloc(bnd, 4); int seen[128] = {0}, plain = 0, sizes = 0, block = 0;
+            for (size_t i = 5; i < xn; i += x[i] >> 16) {
+                uint32_t op = x[i] & 0xffff, len = x[i] >> 16;
+                if (op == 71 && x[i + 2] == 33) bind[x[i + 1]] = x[i + 3];
+                else if (op == 71 && x[i + 2] == 34) set[x[i + 1]] = x[i + 3];
+                else if (len >= 3 && op != 71 && op != 72 && op != 5 && op != 6 && op != 15 && op != 16 && op != 62 && op != 99 && x[i + 2] < bnd && (op == 43 || op == 59 || op >= 60)) def[x[i + 2]] = x + i;
+            }
+            #define D(id) (def[id])
+            #define ISOP(p, o) ((p) && ((p)[0] & 0xffff) == (o))
+            for (size_t i = 5; i < xn; i += x[i] >> 16) {
+                uint32_t op = x[i] & 0xffff; const uint32_t *in = x + i;
+                if (op == 59 && bind[in[2]] == 325 && in[3] == 2) block++;
+                int img = op == 95 || op == 98 || op == 60 ? 3 : op == 99 ? 1 : op == 104 ? 3 : 0; if (!img) continue;
+                uint32_t v = in[img]; while (ISOP(D(v), 61) || ISOP(D(v), 100)) v = D(v)[3];   // through the load, and the image of a sampled one
+                if (!ISOP(D(v), 59) || set[v]) { plain++; CHECK(!ISOP(D(in[img + 1]), 169), "an array of texel buffers and another set's are read as they were"); continue; }
+                const uint32_t *ld = NULL;
+                if (op == 104) { for (size_t j = i; j < xn && !ld; j += x[j] >> 16) if ((x[j] & 0xffff) == 130 && x[j + 3] == in[2]) ld = D(x[j + 4]); sizes++; }
+                else {
+                    const uint32_t *sel = D(in[img + 1]), *lt = ISOP(sel, 169) ? D(sel[3]) : NULL, *add = sel ? D(sel[5]) : NULL;
+                    CHECK(ISOP(lt, 176) && ISOP(add, 128) && lt[3] == add[2] && lt[4] == add[4] && ISOP(D(sel[4]), 43) && D(sel[4])[3] == ~0u, "x + skip, or ~0 when it wraps (opcode %u)", op);
+                    if (ISOP(add, 128)) ld = D(add[4]);
+                }
+                const uint32_t *ac = ISOP(ld, 61) ? D(ld[3]) : NULL; CHECK(ISOP(ac, 65) && bind[ac[3]] == 325, "the skip comes from the block at 325");
+                if (ISOP(ac, 65)) { uint32_t at = D(ac[5])[3] * 4 + D(ac[6])[3]; CHECK(at == bind[v] % 64, "binding %u reads word %u", bind[v], at); seen[bind[v] & 127]++; }
+            }
+            #undef D
+            #undef ISOP
+            CHECK(seen[2] == 2 && seen[67] == 1 && seen[5] == 4 && seen[6] == 1 && plain == 2 && sizes == 2 && block == 1, "each binding's accesses: %d %d %d %d, %d left alone, %d sizes, %d block", seen[2], seen[67], seen[5], seen[6], plain, sizes, block);
+            if (val) CHECK(validate(x, xn, "texel buffers with a skip"), "valid SPIR-V");
+            free(def); free(bind); free(set); free(x);
+        }
+        uint32_t m[sizeof SPV_TBUF / 4]; memcpy(m, SPV_TBUF, sizeof m); m[1] = 0x10500; x = NULL;   // from 1.4 the entry point lists the block
+        r = vka_spv_tbuf_skip(m, n, 325, &x, &xn, err, sizeof err); int e0 = 0, e1 = 0;
+        for (size_t i = 5; i < n; i += m[i] >> 16) if ((m[i] & 0xffff) == 15) e0 = (int)(m[i] >> 16);
+        for (size_t i = 5; x && i < xn; i += x[i] >> 16) if ((x[i] & 0xffff) == 15) e1 = (int)(x[i] >> 16);
+        CHECK(r == 8 && e1 == e0 + 1, "one more interface id (%d -> %d)", e0, e1); free(x);
+        r = vka_spv_tbuf_skip(SPV_TRI_VERT, sizeof SPV_TRI_VERT / 4, 320, &x, &xn, err, sizeof err);
+        CHECK(!r && !x, "a module without texel buffers: nothing to do");
     }
     {   // Reuse the pool-read shader with a set-0 binding and remove the compiler's NonUniform declarations.
         uint32_t src[sizeof SPV_PFB_FRAG / 4];

@@ -31,6 +31,7 @@ The v0 full scan on the AYN Thor found 16,275 shaders, including two CGSB record
 - [Fast Prepare repeats a scan that already found every shader](../../../docs/reference/packing.md#fast-prepare-repeats-a-scan-that-already-found-every-shader) (resolved).
 
 - The core mask from the NPDM (`core_mask`).
+- [Clip distances in a mesh vertex block](../../../docs/reference/rendering.md#clip-distances-in-a-mesh-vertex-block) (Android, open). The 40 FLVER programs require both elements of the clip array in the compute fallback. Synthetic mesh code translated with all 40 profile layouts passed compute and vertex validation in both depth modes. Gameplay coverage remains unverified.
 - [Mesh programs that write clip distances had no mesh layout](../../../docs/reference/shaders.md#mesh-programs-that-write-clip-distances-had-no-mesh-layout): the 40 FLVER mesh programs.
 - [An image-only texture size query loads a combined descriptor](../../../docs/reference/shaders.md#an-image-only-texture-size-query-loads-a-combined-descriptor): `DownSampleDepth16CS` (`4c86be7336cbb298`) and `GXViewSpaceShadowVolume_BuildESM` (`7fedb658c57c9984`) failed validation on both Vulkan chains `3abe9fa7fc63` and `632c76f664ca`. Resolved in the shader builder. The two missing cutscene keys below are separate observations.
 - The delivery cache from a host folder (`hle_fs.c`).

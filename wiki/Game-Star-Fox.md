@@ -28,7 +28,7 @@ For the tested settings on the 12 GB Thor, open Star Fox and select **Performanc
 
 1. Choose **Turnip v27.0.0-R3** as the GPU driver. Leave the upscaler at **GSR 2**.
 2. Set **Resolution** to **Performance (720p)** and **3D scene** to **Request no dynamic resolution**. Balanced uses 1080p, Quality uses 1440p and Auto uses the docked default.
-3. Expand **Advanced** and enable **RAM saver Strong**.
+3. Expand **Advanced** and set **RAM saver** to **Strong**.
 4. The test also set the engine scales explicitly. To reproduce it, add the following line in **Extra environment**. Keep unrelated entries and restart the game.
 
 ```text

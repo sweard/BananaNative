@@ -190,6 +190,17 @@ static int init_once(void) {
     if (vk.vkEnumerateDeviceExtensionProperties(V.pd, NULL, &nde, de) < 0 || nde > nde_capacity) {
         free(de); VRED("invalid device extensions enumeration"); return 0;
     }
+    // Check support separately from enumeration. This query does not enable
+    // binary capture or change how the pipeline cache is used.
+#ifdef VK_KHR_pipeline_binary
+    int binaries = has_ext(de, nde, VK_KHR_PIPELINE_BINARY_EXTENSION_NAME);
+    VkPhysicalDevicePipelineBinaryFeaturesKHR bf = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_BINARY_FEATURES_KHR};
+    if (binaries) {
+        VkPhysicalDeviceFeatures2 probe = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &bf};
+        vk.vkGetPhysicalDeviceFeatures2(V.pd, &probe);
+    }
+    VLOG("pipeline binary support: VK_KHR_pipeline_binary %d, pipelineBinaries %u", binaries, bf.pipelineBinaries);
+#endif
     const char *dext[32]; uint32_t ndext = 0;
     { char q[700]; size_t qn = 0; q[0] = 0;   // the vendor's own extensions (tile properties, render pass transforms ...): what a tiler-specific path could use
       for (uint32_t i = 0; i < nde && qn < sizeof q; i++) if (strstr(de[i].extensionName, "_QCOM_")) qn += (size_t)snprintf(q + qn, sizeof q - qn, " %s", de[i].extensionName + 3);
@@ -349,6 +360,7 @@ static int init_once(void) {
     V.imageless = f12.imagelessFramebuffer;   // (enabled with the rest of f12)
     V.draw_count = f12.drawIndirectCount;
     V.minmax = f12.samplerFilterMinmax;   // (enabled with the rest of f12)
+    V.clip_distance = f2.features.shaderClipDistance;
     V.int64 = f2.features.shaderInt64;   // (enabled with the rest of f2)
     V.demote = f13.shaderDemoteToHelperInvocation && VKA_ENV("DM_VK_KILL_DEMOTE", 1);   // (enabled with the rest of f13; DM_VK_KILL_DEMOTE=0: early discards as built)
     V.bda = f12.bufferDeviceAddress; V.uab = f12.descriptorBindingSampledImageUpdateAfterBind && f12.descriptorBindingPartiallyBound && f12.runtimeDescriptorArray;
@@ -455,6 +467,7 @@ static int init_once(void) {
     V.tb_align_s = (uint32_t)p13.storageTexelBufferOffsetAlignmentBytes; V.tb_single_s = p13.storageTexelBufferOffsetSingleTexelAlignment != 0;
     VLOG("texel buffer offsets: uniform %u bytes%s, storage %u bytes%s (minTexelBufferOffsetAlignment %llu)", V.tb_align_u, V.tb_single_u ? " or one texel" : "",
          V.tb_align_s, V.tb_single_s ? " or one texel" : "", (unsigned long long)V.props.limits.minTexelBufferOffsetAlignment);
+    vka_tbuf_init();
     V.cache_ctl = f13.pipelineCreationCacheControl;
     V.subgroup_req_stages = f13.subgroupSizeControl ? p13.requiredSubgroupSizeStages : 0;
     V.subgroup_size = p11.subgroupSize; V.subgroup_min = p13.minSubgroupSize ? p13.minSubgroupSize : p11.subgroupSize; V.subgroup_max = p13.maxSubgroupSize ? p13.maxSubgroupSize : p11.subgroupSize;
@@ -480,6 +493,9 @@ static int init_once(void) {
     V.ub_align = lim->minUniformBufferOffsetAlignment ? lim->minUniformBufferOffsetAlignment : 256; V.sb_align = lim->minStorageBufferOffsetAlignment ? lim->minStorageBufferOffsetAlignment : 256;
     vka_tex_load_views();
     vka_tex_pfb_flags();   // texture pool reads decided (and their buffers made) here, before any module is made, so no module's hook makes them under a caller's lock
+    // Prewarm can start at the first memory pool, before vka_tex_prepare. Publish the
+    // bindless layout with the device so layout_slow always includes the same sets.
+    vka_bindless_init();
     V.ub_range = lim->maxUniformBufferRange; V.sb_range = lim->maxStorageBufferRange; V.max_vin_bindings = lim->maxVertexInputBindings;
 
     VkMemoryPropertyFlags HV = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;

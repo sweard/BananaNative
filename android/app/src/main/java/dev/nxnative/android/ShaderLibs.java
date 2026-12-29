@@ -1,5 +1,6 @@
 package dev.nxnative.android;
 
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -267,7 +268,7 @@ final class ShaderLibs {
 
     /** The warning for a game played on such a library */
     static final String LEGACY_WARNING = "This game's shaders were made before versioned shader updates, so this app version cannot update them in part. "
-            + "You can keep playing on them, but updating the shaders once more is suggested (the game page \u203a Storage \u203a Prepare again): after that, shader fixes arrive as small incremental updates.";
+            + "You can keep playing on them, but updating the shaders once more is suggested (Files and setup \u203a Update): after that, shader fixes arrive as small incremental updates.";
 
     /** {@link #LEGACY_WARNING} for a game the phone can prepare (dump), else the way a game file the phone cannot prepare gets new ones: a library built on a computer */
     static String legacyWarning(boolean dump) {
@@ -357,11 +358,12 @@ final class ShaderLibs {
     }
 
     /**
-     * The phone's time for a shaders step that translates n shaders, as "a-b" minutes: the split of the dump (4-8 min, android/ONDEVICE.md "Time and power"), each shader
-     * translated (45-80 ms: the step's 20-35 min for DKB's 22,852 less the split), and the library written and checked (about 1 min)
+     * The phone's time for a shaders step that translates n shaders, as "a-b" minutes: the split of the dump, the library written and checked (together 1-3 min), and each
+     * shader translated (10-30 ms with the four workers). Measured on an AYN Thor (docs/reference/packing.md, "Timings of a whole Prepare on a phone"): 8 ms a shader in
+     * Mario Kart 8 Deluxe, 17 in Donkey Kong Bananza, the split 7 to 88 s; the upper end is for phones about half as fast
      */
     static int[] minutes(int n) {
-        int lo = 4 + 1 + (int) Math.round(n * 0.045 / 60), hi = 8 + 1 + (int) Math.ceil(n * 0.080 / 60);
+        int lo = 1 + (int) Math.round(n * 0.010 / 60), hi = 3 + (int) Math.ceil(n * 0.030 / 60);
         return new int[] {lo, Math.max(hi, lo + 1)};
     }
 
@@ -638,7 +640,7 @@ final class ShaderLibs {
      */
     static String updatingText(Locale l, long done, long total, String eta, boolean paused) {
         String count = total > 0 ? String.format(l, " %,d / %,d", Math.min(done, total), total) : "";
-        return (paused ? Words.s("home_ready_shader_update_paused", "Ready · shader update paused") : Words.s("home_ready_updating_shaders", "Ready · updating shaders")) + count + (!paused && eta != null && !eta.isEmpty() ? " · " + eta : "");
+        return (paused ? Words.s("home_ready_shader_update_paused", "Update paused") : Words.s("home_ready_updating_shaders", "Updating shaders")) + count + (!paused && eta != null && !eta.isEmpty() ? " · " + eta : "");
     }
 
     static String minutesText(int n) {
@@ -647,12 +649,18 @@ final class ShaderLibs {
     }
 
     /**
-     * A whole Prepare (the code rewritten, then every shader of the game's map, n: Profile.shaderTotal) as "a-b" minutes: the rewrite's 2-5 minutes on the phone
-     * (Donkey Kong Bananza 74 s, ONDEVICE.md "Phone test status") and the shaders step as {@link #minutes}. DKB (22,852 shaders) 24-45, Mario Kart World (11,604) 16-30
+     * A whole Prepare (the code rewritten, then every shader of the game's map, n: Profile.shaderTotal) as "a-b" minutes: the rewrite's 1-4 minutes on the phone
+     * (Mario Kart 8 Deluxe 1, Donkey Kong Bananza 2) and the shaders step as {@link #minutes}. DKB (22,852 shaders) 6-19, Mario Kart World (11,604) 4-13
      */
     static String jobMinutesText(int n) {
+        int[] m = jobMinutes(n);
+        return String.format(Locale.ROOT, "about %d-%d minutes", m[0], m[1]);
+    }
+
+    /** The same as two numbers (the update and setup dialogs) */
+    static int[] jobMinutes(int n) {
         int[] m = minutes(n);
-        return String.format(Locale.ROOT, "about %d-%d minutes", m[0] + 2, m[1] + 5);
+        return new int[] {m[0] + 1, m[1] + 4};
     }
 
     /** The profile's selected shader set: its file in dm/games/&lt;title ID&gt;/ (rows "key&lt;TAB&gt;stage"; android/SHADERS.md "Selected shaders") */
@@ -685,6 +693,27 @@ final class ShaderLibs {
     /** The profile's keys that a dump of one of its registered builds may lack: column 1 of dm/games/&lt;title ID&gt;/shader_optional.tsv (scripts/pack_android.py optional_keys) */
     static final String OPTIONAL = "shader_optional.tsv";
 
+    /** Compare the ordered rows as shader_split.py tables_data does. Older profiles use different comment text.
+     * Keep just the current rows in memory: two 100 MiB maps as lists of strings exhausted the packer's 512 MiB heap. */
+    static boolean sameMap(File want, File have) throws IOException {
+        try (BufferedReader a = Files.newBufferedReader(want.toPath(), StandardCharsets.UTF_8);
+             BufferedReader b = Files.newBufferedReader(have.toPath(), StandardCharsets.UTF_8)) {
+            while (true) {
+                String left = nextMapRow(a), right = nextMapRow(b);
+                if (left == null) return right == null;
+                if (!left.equals(right)) return false;
+            }
+        }
+    }
+
+    private static String nextMapRow(BufferedReader reader) throws IOException {
+        String line;
+        do {
+            line = reader.readLine();
+        } while (line != null && line.startsWith("#"));
+        return line;
+    }
+
     /** The keys of a shader_map.tsv (column 4 of its package rows, as pack_android.py map_keys reads them) */
     static Set<String> mapKeys(File map) throws IOException {
         Set<String> keys = new HashSet<>();
@@ -708,17 +737,6 @@ final class ShaderLibs {
         return false;
     }
 
-    /** A table's rows without its comment lines ("#"): the header prose is the tool's wording at the time, not the dump's (shader_split.py's changed to "no PC shader
-     *  pairing supplied", and the profiles split before still carry the older line), so two maps of the same shaders differ only there */
-    static List<String> tableRows(File f) throws IOException {
-        List<String> out = new ArrayList<>();
-        for (String l : Files.readAllLines(f.toPath(), StandardCharsets.UTF_8)) if (!l.startsWith("#")) out.add(l);
-        return out;
-    }
-
-    /** Whether a split's shader_map.tsv lists the shaders of the profile's: the same rows in the same order, comment lines left out ({@link #tableRows}) */
-    static boolean sameMap(File profileMap, File splitMap) throws IOException { return tableRows(profileMap).equals(tableRows(splitMap)); }
-
     /**
      * The keys of the profile's shader_map.tsv that a split's map (splitMap) lacks, sorted, when the split is the profile's but for keys its {@link #OPTIONAL} names
      * (a registered build of the game without a few of its shaders: Mario Kart World's 1.8.0 as an update, docs/reference/packing.md "A game with several registered
@@ -726,6 +744,21 @@ final class ShaderLibs {
      * not optional, or lacks none. The shaders step then builds the map's other keys.
      */
     static List<String> absentOptional(File profile, File splitMap) throws IOException { return absentOptional(profile, splitMap, -1); }
+
+    /** A full scan is selected by the splitter from the main build ID. Check it against the chosen version. */
+    static boolean scanPackage(File profile, File split, long version) throws IOException {
+        String wanted = "v" + version;
+        File marker = new File(split, "pkg/scan-version.txt");
+        boolean scanned = marker.isFile();
+        boolean expected = false;
+        for (String line : Files.readAllLines(new File(profile, "game.tsv").toPath(), StandardCharsets.UTF_8)) {
+            String[] c = line.split("\t", 3);
+            if (c.length >= 2 && c[0].equals("shader_scan") && c[1].equals(wanted)) expected = true;
+        }
+        if (scanned != expected || scanned && !wanted.equals(new String(Files.readAllBytes(marker.toPath()), StandardCharsets.US_ASCII).trim()))
+            throw new IOException("Shader scan does not match " + wanted);
+        return scanned;
+    }
 
     // A profile whose shader tables are the union of several versions of the game (game.tsv shader_versions), prepared from a dump of one of them. shader_split.py
     // prefixes the source of a shader that first appears in a later version with that version (/v1507328/Common/..., main@v1507328; the first version's rows carry

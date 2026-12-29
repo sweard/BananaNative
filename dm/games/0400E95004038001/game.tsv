@@ -7,18 +7,21 @@ app_category	public.app-category.role-playing-games
 pad_layout	full
 
 build	v0	3.0.1	main=8bef68ed1eebc24bf7278040e63b83f6	subsdk0=593524e167fecd3c7a42a184c9da3963	subsdk3=07e685d1c23a77a389fd205288ae904c	sdk=41d4de4a3b78214ad20c896960df0e5e
+build	v1114112	3.0.1	main=8bef68ed1eebc24bf7278040e63b83f6	subsdk0=593524e167fecd3c7a42a184c9da3963	subsdk3=07e685d1c23a77a389fd205288ae904c	sdk=41d4de4a3b78214ad20c896960df0e5e
 package	v0
 shader_versions	v0
+shader_covers	v1114112
 modules	main subsdk0 subsdk3 sdk
 romfs_marker	bf2.ard
 zip_store	.ard:.arh:.pck:.webm:.metallib
 
-# Monolith reserves two 60 GiB ranges. Keep the native address-space layout for Android.
-mem_reserve	0x2028000000
-mem_alias	0x2000000000
+# patches.py skips the duplicate 60 GiB reservation in nnMain for this build.
+mem_reserve	0x1028000000
+mem_alias	0x1000000000
 mem_stack	0x10000000
 app_pool	0x240000000
 sys_resource	0x6000000
+core_mask	0x3f
 # Use the engine's interval for both simulation and pacing (monolith_fps.py).
 fps_target	30
 # Place only touched granules of the medium-sized pools on memory-constrained devices.
@@ -30,7 +33,16 @@ android_window	phone
 graphics_scale	1536x864	1	console
 graphics_scale	1280x720	0	handheld
 dlss_standin	1
-dlss_input_range	2	1
+dlss_input_range	4	1
+# Keep the 3D camera and 2D layout aligned with the selected picture shape (xc2_wide.c).
+aspect	21:9
+aspect	4:3
+aspect	10:9
+aspect	1:1
+# README.md, Android profile: upstream's Adreno 830 comparison at Argentum Bazaar.
+recommend	driver.id=8	driver=18
+# README.md, Android profile: upstream verified the FSR 3.1 stand-in with Turnip.
+recommend	any	upscaler=fsr3
 
 shader_groups	/stream/=stream /sound/=sound
 shader_note	Xenoblade Chronicles 2 – Nintendo Switch 2 Edition shaders

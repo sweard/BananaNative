@@ -20,6 +20,11 @@ static int frame(vka_fgnpace *p, double t, int prev, double acq, double gw) {
 }
 
 int main(void) {
+    CHECK(vka_fg_movie_fit(1, 16666667, 60) == 0, "60 Hz movie takes every refresh");
+    CHECK(vka_fg_movie_fit(3, 8333333, 60) == 1, "120 Hz panel has one spare refresh per picture");
+    CHECK(vka_fg_movie_fit(1, 16666667, 30) == 1, "30 Hz movie still fits");
+    CHECK(vka_fg_movie_fit(1, 8333333, 30) == 1, "never raise the held budget");
+    CHECK(vka_fg_movie_fit(2, 16666667, 0) == 2, "restore gameplay budget after movie");
     vka_fgnpace p; vka_fgnpace_reset(&p);
     double t = 10.0, dt = 1.0 / 30;
     CHECK(frame(&p, t, 0, 0, 0) == 0, "the first frame only starts the clock");

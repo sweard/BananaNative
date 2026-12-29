@@ -494,6 +494,7 @@ static void read_layout(module_t *m, const char *dir) {
 uint8_t *dm_fps_state;
 uint32_t *dm_fps_limit_state;
 int dm_fps_variable;
+int dm_fps_elapsed_update;   // the loaded update hook measures its own elapsed time independently of the integer window rate
 static int fps_state_variable;
 int dm_fps_step_max;   // the largest step the stubs give the game (STEP_MAX in its fixups table; 0 = FSTEP_MAX): the frame step holds frames and pays back within it (hle_nvn.c)
 static const char *g_fps_mod;   // the module holding the state page (for the log)
@@ -515,6 +516,7 @@ static void oot_patches_apply(void) {
     int pool_x2 = max_res || (pool && !strcmp(pool, "1"));
     int fps_unlock = unlock && !strcmp(unlock, "1");
     uint32_t flags = (uint32_t)(max_res | pool_x2 << 1 | fps_unlock << 2);
+    dm_fps_elapsed_update = PLAT_ANDROID && g_oot_patches && fps_unlock;
     if (!g_oot_patches) {
         if (flags) LOG("[RED] Ocarina add-ons require a rewritten main with OOT_PATCHES support");
         return;
@@ -1392,6 +1394,16 @@ static void render_factor_apply(module_t *m) {
 // text is still writable (map_image, before the seal), and only when the module's build is the row's and the word is the row's; otherwise one [RED] line and the game's own
 // size. render_cfg's max_render takes the written size's only when it was written (dm_rt_pool_max_render). Not on iOS (the text is signed code there)
 #include "rt_pool.h"
+#if PLAT_ANDROID
+#include "phx_step.h"
+static void phx_step_apply(module_t *m) {
+    extern uintptr_t dm_fps_decouple_address(void);
+    if (!DM_GAME_PHX_PC || strcmp(m->name, "main") || strcmp(m->build_id, DM_GAME_PHX_BUILD)) return;
+    if (phx_step_install(m->base, m->text_end, DM_GAME_PHX_PC, DM_GAME_PHX_HASH, dm_fps_decouple_address()))
+        LOG("main: PHX fixed frame mode follows the full game speed setting");
+    else LOG("[RED] PHX frame controller did not match, keeping the game's original timing");
+}
+#endif
 __attribute__((weak)) int vka_low_ram(void);
 static void rt_pool_apply(module_t *m) {
 #ifdef DM_GAME_CATALOG
@@ -1650,7 +1662,7 @@ static void map_image(module_t *m, const char *dir) {
 #endif
         install_key_page(m); window_apply(m); window_table_apply(m); docked_sr_apply(m); render_factor_apply(m); shape_apply(m); fiber_pac_apply(m); pac_patch_text(m); rt_pool_apply(m);
 #if PLAT_ANDROID
-        dm_bcat_prepare_local_gifts(m);
+        phx_step_apply(m); dm_bcat_prepare_local_gifts(m);
 #endif
         if (bl && mprotect(m->base + m->back_off, bl, PROT_READ | PROT_EXEC)) die("%s mprotect back patch", m->name);
         uint64_t rx = (m->text_end + 0x3FFF) & ~0x3FFFull;
@@ -1664,7 +1676,7 @@ static void map_image(module_t *m, const char *dir) {
     if (m->base == MAP_FAILED) die("%s mmap", m->name);
     memcpy(m->base, raw, sz); free(raw); install_key_page(m); window_apply(m); window_table_apply(m); docked_sr_apply(m); render_factor_apply(m); shape_apply(m); fiber_pac_apply(m); pac_patch_text(m); rt_pool_apply(m);
 #if PLAT_ANDROID
-    dm_bcat_prepare_local_gifts(m);
+    phx_step_apply(m); dm_bcat_prepare_local_gifts(m);
 #endif
     uint64_t rx = (m->text_end + 0x3FFF) & ~0x3FFFull;
     if (mprotect(m->base, rx, PROT_READ | PROT_EXEC)) die("%s mprotect text", m->name);

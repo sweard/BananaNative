@@ -115,9 +115,14 @@ def kept_library(i, e, chain):
     h = lib_header(os.path.join(e['pack'], e['shaders'])) if e.get('pack') and e.get('shaders') else None
     return bool(h and SRC.get('abi') and h['abi'] == SRC['abi'] and h['game'].upper() == i and (h['vk_chain'], chain) in KNOWN)
 
+def console_env(i):
+    """The settings file of a game's console, as AppRun's loadenvs has it"""
+    return 'switch2.env' if i.startswith('0400') else 'switch.env'
+
 def settings(i):
-    """The settings the game starts with, in AppRun's order: the environment, then the game's own <title ID>.env, then settings.env"""
-    return {**env_read(os.path.join(CONF, 'settings.env')), **env_read(os.path.join(CONF, i + '.env')), **os.environ}
+    """The settings the game starts with, in AppRun's order (loadenvs): the environment, then the game's own <title ID>.env, then its console's file
+    (switch2.env for a Switch 2 title, 0400…; switch.env for every other), then settings.env"""
+    return {**env_read(os.path.join(CONF, 'settings.env')), **env_read(os.path.join(CONF, console_env(i))), **env_read(os.path.join(CONF, i + '.env')), **os.environ}
 
 def layer_dir(i, pack):
     """The game's shaders built while playing: the folder its requests, Prepare's starter shaders and the builder use (layer_watch.py layer_root)"""
@@ -134,8 +139,8 @@ def yes(parent, text):   # NX_LAUNCHER_YES=1: every question answered yes (unatt
 
 def tilde(p): return '~' + p[len(HOME):] if p and p.startswith(HOME + '/') else p
 
-# ---- options (the settings dialog). The same keys and meanings as AppRun's settings.env text; AppRun reads <ID>.env first, then settings.env, and the
-# first line of a key wins (loadenv/setdef), so here too a key's value is its first line that is not a comment.
+# ---- options (the settings dialog). The same keys and meanings as AppRun's settings.env text; AppRun reads <ID>.env first, then the console's switch.env or switch2.env
+# (which no dialog edits), then settings.env, and the first line of a key wins (loadenv/setdef), so here too a key's value is its first line that is not a comment.
 # (key, label, help, [(value, text)], default text, the game.tsv key it needs or None)
 OPTIONS = [
     ('Picture and speed', None),
@@ -205,7 +210,7 @@ GAME_ENV_HEADER = """# BananaNative settings for one game (the title ID in this 
 # Written by the game window's Options; lines KEY=VALUE as in settings.env. A line starting with '#' is switched off."""
 
 class OptionsDialog(QDialog):
-    """Every game (game=None: settings.env) or one game (<ID>.env, whose defaults are the settings for every game)"""
+    """Every game (game=None: settings.env) or one game (<ID>.env, whose defaults are the settings for every game with those of its console's file over them)"""
     def __init__(self, parent, game=None, name=None, pack=None):
         super().__init__(parent); self.game = game
         self.path = os.path.join(CONF, (game or 'settings') + '.env')
@@ -214,9 +219,10 @@ class OptionsDialog(QDialog):
             except OSError: pass   # (then Save writes only the chosen lines)
         self.setWindowTitle(f'Options: {name}' if game else 'Settings for every game'); self.resize(860, 720)
         cur, common = env_read(self.path), env_read(os.path.join(CONF, 'settings.env'))
+        if game: common.update(env_read(os.path.join(CONF, console_env(game))))   # (what the game gets when it is "Inherit settings")
         kinds = tsv(os.path.join(pack, 'game.tsv')) if pack else None
         v = QVBoxLayout(self); v.setContentsMargins(20, 16, 20, 16)
-        intro = QLabel(f'Options for <b>{name}</b> only. “Same as every game” follows Settings.' if game else
+        intro = QLabel(f'Options for <b>{name}</b> only. “Inherit settings” takes a value from the settings of its console\'s games ({console_env(game)}), when that file has it, and otherwise from Settings.' if game else
                        'Settings for every game. A game can change them under its own <b>Options</b>.')
         intro.setWordWrap(True); v.addWidget(intro)
         area = QScrollArea(); area.setWidgetResizable(True); area.setFrameShape(QFrame.Shape.NoFrame); v.addWidget(area, 1)
@@ -235,7 +241,7 @@ class OptionsDialog(QDialog):
             cb = QComboBox(); cb.setMinimumWidth(300)
             if game:
                 inherit = dict(choices).get(common.get(key), common.get(key)) if key in common else deftext
-                cb.addItem(f'Same as every game ({inherit})', None)
+                cb.addItem(f'Inherit settings ({inherit})', None)
             else: cb.addItem(f'Default ({deftext})', None)
             for val, text in choices: cb.addItem(text, val)
             val = cur.get(key)
@@ -513,7 +519,7 @@ class Window(QWidget):
             # 2026-11-17: five compute shaders missing in the first 30 s, black picture with sound for the whole run). layer_watch.py --prepare builds it, with
             # the guards of shaders while playing (memory, the folder's quota and the disk's 1 GiB, one build a game at a time). It never fails the Prepare:
             # what is not built now is built while playing
-            # It gets the settings the game starts with: the limits (an environment value, the game's file, settings.env) and the folder
+            # It gets the settings the game starts with: the limits (an environment value, the game's file, its console's, settings.env) and the folder
             lay = layer_dir(self.busy, self.out); s = settings(self.busy)
             lim = ' '.join(f'{k}={shq(s[k])}' for k in ('NX_LAYER_MIN_MB', 'NX_LAYER_STOP_MB', 'NX_LAYER_MAX_MB') if k in s)
             first = os.path.join(self.src, 'dm/games', self.busy, 'shader_first.tsv')

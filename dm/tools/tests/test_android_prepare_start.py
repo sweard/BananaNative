@@ -16,6 +16,52 @@ MAIN = REPO / 'android/app/src/main/java/dev/nxnative/android'
 OD = REPO / 'android/app/src/ondevice/java/dev/nxnative/android'
 
 
+class PrepareFlowJvm(unittest.TestCase):
+    @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'needs a JDK')
+    def test_plan_and_play(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / 'PrepareFlowTest.java'
+            src.write_text("""
+package dev.nxnative.android;
+
+class PrepareFlowTest {
+    public static void main(String[] args) {
+        // A player building shaders from an older pack. Reuse matching code, leave
+        // unknown code alone unless explicitly asked, and keep automatic deltas small.
+        assert PrepareFlow.rewrite(false, false, false, true, false);
+        assert !PrepareFlow.rewrite(false, true, false, true, false);
+        assert !PrepareFlow.rewrite(false, null, false, true, false);
+        assert PrepareFlow.rewrite(false, null, true, true, false);
+        assert !PrepareFlow.rewrite(false, false, false, true, true);
+        assert !PrepareFlow.rewrite(false, false, false, false, false);
+        assert PrepareFlow.rewrite(true, null, false, false, false);
+
+        PrepareFlow<String> flow = new PrepareFlow<>();
+        flow.follow("a@1", "play");
+        flow.observing("a@1");
+        assert "play".equals(flow.finish("a@1", true));
+        assert flow.finish("a@1", true) == null;
+        flow.follow("a@1", null);
+        assert flow.finish("a@1", true) == null;
+        flow.follow("a@1", "play");
+        assert flow.finish("a@2", true) == null;
+        assert flow.finish("a@1", true) == null;
+        flow.follow("a@1", "play");
+        assert flow.finish("a@1", false) == null;
+        assert flow.finish("a@1", true) == null;
+        flow.follow("a@1", "play");
+        flow.observing("b@1");
+        assert flow.finish("a@1", true) == null;
+        flow.follow("a@1", "play");
+        flow.cancel();
+        assert flow.finish("a@1", true) == null;
+    }
+}
+""", encoding='utf-8')
+            subprocess.run(['javac', '-d', tmp, str(OD / 'PrepareFlow.java'), str(src)], check=True)
+            subprocess.run(['java', '-ea', '-cp', tmp, 'dev.nxnative.android.PrepareFlowTest'], check=True)
+
+
 class PrepareStart(unittest.TestCase):
     def test_the_start_comes_before_the_notification_question(self):
         od = (OD / 'Ondevice.java').read_text(encoding='utf-8')

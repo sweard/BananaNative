@@ -11,6 +11,12 @@ Program 1 of application `010015100B514000`, display version 1.2.1 (update v3276
 | `render_cond on` | `game.tsv` | without it the half-resolution depth and occlusion targets are wiped between their draws and the overworld turns blue (nxnative PR #1639) |
 | resource heap +16 KB, `main+0x130514` | [`patches.py`](patches.py) | New Game crashed in `nvnMemoryPoolGetFlags`: a resource heap runs short by the host's NVN2 command-memory sizes (nxnative #1580; open there) |
 
+## Game speed
+
+Current, 1.2.1 (2026-12-23). The controller at framework +0x258 stores its rate at +0x50. Immediately after calling it, `main+0x1bb9d0` reads that field and stores 60 divided by the rate at `main+0x3aac460`. At the division in the controller (`main+0x1bbfb0`), both successors of the comparison discard the old dividend in x8. The taken path loads x8 and the other calls a setter whose first instruction loads w8. This allows `fps_decouple sead`. Prepare the code again for an older pack.
+
+On the AYN Thor with Turnip v27.0.0-R4 and a 40 fps limit, the controller supplied 10.01 seconds in 10.01 seconds at 39.9 fps. The run reached a course. Later windows delivered 94.8–98.4% during uneven frame times. The Qualcomm system driver also reached Scram, Skedaddlers! at the same limit. It delivered 10.00 s in 10.00 s in a steady window, 7.15 s in 10.00 s across loading and 9.76 s in 10.02 s in the course. These readings measure the rate sent to the game. The test used a copy of the prepared pack with the gate metadata updated at the verified site.
+
 ## Display selection
 
 Current, Android 1.2.1, AYN Thor (1080p). The three 3840×2160 window textures are allocations. The active crop and scene targets were 2560×1440 in Docked and 1920×1080 in Handheld. With Auto on the built-in panel, the map near Piranha Plants on Parade ran at 29.8–30.0 FPS on the system driver and 57.8–58.6 FPS on Turnip 27.0 R3 in short samples. The latter also ran the start of the course at 57.6–58.4 FPS. The game still chooses its presentation interval.
@@ -23,6 +29,8 @@ Current, Android 1.2.1, AYN Thor (1080p). The three 3840×2160 window textures a
 - The dump folder in the console's layout holds program 1 at `updates/327680/program/1/` beside program 0. The survey and the split ran on a folder of program 1's ExeFS, program 0's newest RomFS and the add-on (`scripts/pack_dump.py` takes a program ID with its index in the low byte, and relates add-ons to the application).
 
 ## Found on this game
+
+- [Measured game speed](../../../docs/reference/frame-rate.md#a-game-whose-speed-follows-its-present-interval-runs-slow-when-frames-come-late) applies to the [Switch 2 controller](#game-speed).
 
 - [Android display selection](../../../docs/reference/services.md#android-display-selection)
 
@@ -39,6 +47,7 @@ Current, Android 1.2.1, AYN Thor (1080p). The three 3840×2160 window textures a
 - [Blocking inside nvnWindowAcquireTexture inflates a game's measured CPU frame time](../../../docs/reference/frame-rate.md#blocking-inside-nvnwindowacquiretexture-inflates-a-games-measured-cpu-frame-time): `sead::GameFrameworkNx` (`main+0x1bba10`, interval controller `main+0x1bbee0`, `waitDrawDone_` `main+0x184660`; upstream's disassembly) acquires before recording its draw work and takes its CPU time before `nvnSyncWait(acquire_sync)`, while a presentation thread (`main+0xc5900`) submits and presents in parallel. The acquire's wait now runs in that `nvnSyncWait`, with no game-specific rule. Open: the phone check (present interval back from 2 to 1 after a slow frame).
 - [An `.nx` with an add-on and a later version of it is refused, or reads the older one](../../../docs/reference/packing.md#an-nx-with-an-add-on-and-a-later-version-of-it-is-refused-or-reads-the-older-one): the game's `.nx` holds add-on `010015100B515001` at v0 and v131072; the launcher refused the file and the shader split stopped. Every reader now takes v131072.
 - **The targeted split scanned every file** (no `shader_files.tsv`; now 419 files): [A Switch 2 Edition's targeted split scans every file](../../../docs/reference/packing.md#a-switch-2-editions-targeted-split-scans-every-file-its-profile-has-no-shader_filestsv-android).
+- [A dynamic interval controller switches between 60 and 30 fps](../../../docs/reference/frame-rate.md#a-dynamic-interval-controller-switches-between-60-and-30-fps-in-any-game-that-has-it-android): on an AYN Thor (Turnip T31v2) two runs dropped from 60 to 30 for single frames 219 and 208 times at about 10 ms of GPU work. With the cap at 30 the interval stayed 2 for every frame up to the save selection.
 
 ## Startup queue waits
 

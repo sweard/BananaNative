@@ -186,6 +186,14 @@ What the handheld needs: glibc 2.39 or newer, a Vulkan driver with `VK_EXT_map_m
 **Prepare** also needs `curl` and `spirv-val` (Ubuntu / Debian: `spirv-tools`) and downloads, once, about 130 MB of
 source plus the .NET 10 runtime into `~/.local/share/banananative/packer`.
 
+`--prepare <game file (.nup)>` does the same with no window, for a frontend or over ssh (in Steam's Game Mode a window
+started outside Steam is not shown): every shader, as AppRun's own Prepare; the tools are downloaded without asking;
+messages go to standard error and the packer's `progress <n> <of>` and `stage: <step>` lines to standard output as
+they are. Exit status: 0 with the pack in place (`~/Games/BananaNative/packs/<title ID>`), 1 when it failed, 75 when
+a signal stopped it, 2 without a game file; but for 0 the old pack stays. To stop it, signal it or its process group.
+The folder is named by the title ID in the file's name: a file that holds another game fails, once packed. The device
+is kept awake where `kde-inhibit` or `systemd-inhibit` runs a command; where neither does, the Prepare goes on.
+
 **Prepare** downloads the exact source the AppImage was built from (`<NX_SOURCE_URL>/archive/<commit>.tar.gz`), so the
 commit you built must be public there. The default is this repository, which is right for a clone of `android` or a
 release tag. If you build from your own commits, push them to your own fork on git.eden-emu.dev and build with
@@ -214,6 +222,7 @@ build. fontTools (for `nintendo_ext.ttf`) is an exact version, a wheel, not hash
 
     BananaNative-aarch64.AppImage <pack folder> [game file (.nup)]
     BananaNative-aarch64.AppImage                    (no argument, from a desktop) a game picker
+    BananaNative-aarch64.AppImage --prepare <game file (.nup)>   make the game's pack with no window (below)
     BananaNative-aarch64.AppImage --games | --install | --list | --selftest [title ID]
 
 Opened with no argument from a desktop (a double-click, no terminal), it shows the game window (`launcher.py`, PyQt6 from
@@ -234,7 +243,10 @@ with a host here, which Steam's **Add a Non-Steam Game** also lists (they carry 
 
 The launcher reads the title ID from the pack's `pack.tsv`, looks for the `.nup` beside the pack or in `~/Games` when
 none is given, keeps saves, caches and logs in `~/.local/share/banananative/<title ID>/` and reads settings from
-`~/.config/banananative/settings.env` and `<title ID>.env` (`KEY=VALUE`; a variable already in the environment wins).
+`~/.config/banananative/settings.env`, then a console's file (`switch2.env` for Switch 2 titles, `0400…`; `switch.env`
+for the others) and `<title ID>.env`, each winning over the one before (`KEY=VALUE`; a variable already in the
+environment wins over them all). The game window's Settings and Options edit the first and the last; a game's
+Options show a console's file's values as what every game has.
 Its defaults: handheld mode at graphics scale 2, the RAM saver, a fixed texture cache limit of 2300 MiB on a system
 with no swap and 12 GB or less, texture cache evictions on a 3 ms budget a frame, and Gamescope's Vulkan layer off
 (`NX_GAMESCOPE_WSI=1` keeps it).
@@ -253,7 +265,7 @@ missing (Star Fox from the desktop, before this: five compute shaders missing in
 the whole run). A pack with no library that has no starter shaders yet (one made elsewhere) gets them at its first start. Until a shader is built, what uses it is not drawn: things pop in
 during the first minutes, and a little at each new place. Guards: the starter list's extraction and each batch start only with 500 MiB available (`NX_LAYER_MIN_MB`),
 a running one stops below 250 (`NX_LAYER_STOP_MB`), the folder (without other versions' libraries) stays under 2 GiB (`NX_LAYER_MAX_MB`) and nothing
-starts with 1 GiB or less free on the disk; one build at a time per game. The folder is `DM_VK_LAYER_DIR` when set (a relative one is under the pack; an absolute one belongs in one game's file, not in `settings.env`, as a folder holds one game's shaders): the host, the builder, Prepare and the game window all use it. Prepare takes the same settings as a start: the environment, the game's file, `settings.env`. At Prepare a guard that stops the starter list never fails the Prepare: what is left is built while playing. When the tools themselves fail, the pack is kept and the window says so;
+starts with 1 GiB or less free on the disk; one build at a time per game. The folder is `DM_VK_LAYER_DIR` when set (a relative one is under the pack; an absolute one belongs in one game's file, not in `settings.env` or a console's file, as a folder holds one game's shaders): the host, the builder, Prepare and the game window all use it. Prepare takes the same settings as a start: the environment, the game's file, its console's file (`switch.env` or `switch2.env`), `settings.env`. At Prepare a guard that stops the starter list never fails the Prepare: what is left is built while playing. When the tools themselves fail, the pack is kept and the window says so;
 while playing an unchanged failure is tried again after 1 minute, doubled each time up to 16, and the game's card shows it. It needs `spirv-val`, `nice` and `ionice`, and pack tools of this AppImage's shader version, the translator wrapper among them (Prepare downloads them once; after an update, the earlier AppImage's
 tools serve while the shader version is the same). When an update changed the shader version and its tools are not there yet, a quick pack's card says it needs
 preparing again, not that it is ready. Prepare makes the new pack in a folder of its own beside the old one (`.<title ID>-prepare-…`) and puts it in its place at the end (`linux/appimage/pack_swap.py`): only the files the packer wrote into the old pack are deleted (and the

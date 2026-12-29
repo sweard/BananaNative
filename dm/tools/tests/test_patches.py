@@ -154,6 +154,7 @@ class Registry(unittest.TestCase):
                             # The measured actor clocks and fades were located and verified with the frame-step reader.
                             external = found.get('variable', ()) if isinstance(found, dict) else ()
                             external = set(external[:4] + external[5:]) if external else set()
+                            if isinstance(found, dict): external.update(off for off, _, _ in found.get("fade copies", ()))
                             self.assertTrue(all(0x100000 <= off < 0x200000 or off - 0x100000 in external
                                                 for off, _ in sites), f'{p}: {rule["name"]} has an unrecognized external site')
                             moved, _, moved_others, _ = docs_patches.frame_step_sites(
@@ -662,6 +663,345 @@ class RewriteKey(unittest.TestCase):
             self.assertEqual(nsp.patch_files(REPO, tmp / 'exe', ['main']), sdk_wide)
         with mock.patch.dict(os.environ, {'DM_GAMES_DIR': os.pathsep.join([str(tmp / 'profiles')] * 2)}):
             self.assertEqual(nsp.patch_files(REPO, tmp / 'exe', ['main']), sdk_wide + [mine])
+
+    SMO = [REPO / 'dm/games' / gid / 'patches.py' for gid in ('0100000000010000', '0400000000010000')]   # Super Mario Odyssey, its Switch 2 Edition
+
+    def test_smo_opening_init_order_is_per_profile(self):
+        # The fix is each Odyssey profile's own code: the two patches.py are the same file but for the MATCH_STUBS line, and what a rule runs is in that file or in a rewriter
+        # file (pack_android.REWRITER). A pack's rewrite key hashes both, so a change to the fix redoes the two games' packs; no other game's key reads it
+        sys.path.insert(0, str(REPO / 'scripts'))
+        import pack_android
+        a, b = (p.read_text().splitlines() for p in self.SMO)
+        self.assertEqual(len(a), len(b))
+        self.assertEqual([(x.split("build_id='")[0], y.split("build_id='")[0]) for x, y in zip(a, b) if x != y], [("MATCH_STUBS = {'main': [dict(smo_opening_init_order, ",) * 2])
+        tmp = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, tmp)
+        (tmp / 'main').write_bytes(b'a module')
+
+        def key_reads(gid):   # the repository files a game's rewrite key hashes
+            read = []; read_bytes = Path.read_bytes
+            with mock.patch.object(Path, 'read_bytes', autospec=True, side_effect=lambda f: (read.append(f), read_bytes(f))[1]):
+                pack_android.rewrite_key(tmp / 'main', game.load(gid))
+            return {f for f in read if f.is_relative_to(REPO)}
+
+        for p in self.SMO:
+            reads = key_reads(p.parent.name)
+            self.assertIn(p, reads)
+            for v in vars(MODS[p]).values():   # the file's own functions and what it imports from the repository
+                src = getattr(getattr(v, '__code__', None), 'co_filename', None) or getattr(v, '__file__', None)
+                if src and Path(src).is_relative_to(REPO): self.assertIn(Path(src), reads, f'{p}: {src} is not in the rewrite key')
+        for gid in ('040074A01BF12000', '0100ECD018EBE000'):   # Donkey Kong Bananza, Paper Mario: The Thousand-Year Door
+            for f in key_reads(gid): self.assertNotIn(b'smo_opening_init_order', f.read_bytes(), f'{gid}: its rewrite key reads {f}')
+
+    def test_smo_opening_init_order_locator(self):
+        import types
+        import nso_asm
+        from nso_match import MatchError, validate_stub
+
+        builds = {'0100000000010000': 'b424be150a8e7d78701cbe7a439d9ebf', '0400000000010000': 'dfc5bb2d13bddab19e37f703dc40dff8'}
+        for p in self.SMO:   # each profile binds its copy of the rule to its registered main build
+            m = MODS[p]
+            rule, = m.MATCH_STUBS['main']
+            self.assertEqual(rule, dict(m.smo_opening_init_order, build_id=builds[p.parent.name]))
+            validate_stub(rule)
+            self.assertEqual(m.BINDING, m.smo_opening_init_order_binding)
+        locate, stub = rule['locate'], rule['stub']
+
+        def adrp_add(rd, pc, target):
+            return [nso_asm.ADRP(rd, pc, target), nso_asm.ADDI(rd, rd, target & 0xfff)]
+
+        def build(
+            *,
+            this_reg=19,
+            seq_off=0x18,
+            init_thr_off=0x68,
+            done_off=0x1f8,
+            thr_done_off=0x18,
+            shrink_wrapped_init=True,
+            align_is_done_16=False,
+            interleave_seq_adrp=False,
+            orr_3c_with_mov_x0=False,
+            drop_init_str=False,
+            drop_done_store=False,
+            done_store_base=19,
+            done_store_reg=8,
+            done_value=1,
+            done_skip_save_this=False,
+            done_bl_before_store=False,
+            bad_is_done=False,
+            drop_start_after_create=False,
+            drop_scene_store=False,
+            scene_store_reg=20,
+            scene_store_val_zero=False,
+            clear_scene_after=False,
+            paired_scene=False,
+        ):
+            scene_off = seq_off + 8
+            is_first_fn = 0x800
+            create_scene_fn = 0x810
+            ge_step_fn = 0x820
+            demo_ctor_fn = 0x900
+            seq_init_fn = 0xa00
+            init_sys_fn = 0xb00
+            start_fn = 0xc00
+            is_done_fn = 0xc30 if align_is_done_16 else 0xc24
+            exe_start_fn = 0xd00
+
+            str_demo = 0x5100
+            str_init = 0x5120
+            str_seq = 0x5140
+            got_slot = 0x7080
+
+            demo_w = adrp_add(1, demo_ctor_fn, str_demo) + [0xd65f03c0]
+            seq_init_w = (
+                adrp_add(10, seq_init_fn, str_init)
+                + [
+                    nso_asm.ADRP(9, seq_init_fn + 8, got_slot),
+                    nso_asm.LDRX(9, 9, (got_slot & 0xfff) // 8),
+                    nso_asm.BL(seq_init_fn + 16, demo_ctor_fn),
+                    0xd65f03c0,
+                ]
+            )
+            done_val_insn = 0x52800008 | (done_value << 5)  # movz w8, #done_value
+            done_store_insn = (
+                0xd503201f
+                if drop_done_store
+                else (0x39000000 | (done_off << 10) | (done_store_base << 5) | done_store_reg)
+            )
+            if shrink_wrapped_init:
+                init_sys_w = [
+                    0x39400008 | (done_off << 10),        # ldrb w8, [x0, #done_off]
+                    0x34000048,                           # cbz w8, +8 (init_sys_fn + 12)
+                    0xd65f03c0,                           # ret
+                ]
+                if not done_skip_save_this:
+                    init_sys_w.append(nso_asm.MOVX(19, 0))
+                if done_bl_before_store:
+                    init_sys_w.append(nso_asm.BL(init_sys_fn + len(init_sys_w) * 4, is_first_fn))
+                init_sys_w.extend([
+                    done_val_insn,
+                    done_store_insn,
+                    0xd65f03c0,
+                ])
+            else:
+                init_sys_w = [
+                    0xd503201f,                           # prologue nop
+                    nso_asm.MOVX(19, 0),                  # mov x19, x0
+                    0x39400268 | (done_off << 10),        # ldrb w8, [x19, #done_off]
+                    0x35000068,                           # cbnz w8, +12 (epilogue at +24)
+                    done_val_insn,
+                    done_store_insn,
+                    0xd503201f,                           # epilogue nop
+                    0xd65f03c0,                           # ret
+                ]
+            start_w = [
+                0xd503201f, 0xd503201f, 0xd503201f, 0xd503201f,
+                0xd63f0100,                           # blr x8
+                0x3900027f | (thr_done_off << 10),    # strb wzr, [x19, #thr_done_off]
+                0xd503201f, 0xd503201f,
+                0xd65f03c0,
+            ]
+            is_done_w = [
+                0x39400000 | (((thr_done_off + 1) if bad_is_done else thr_done_off) << 10),
+                0xd65f03c0,
+            ]
+
+            exe_w = [
+                nso_asm.MOVX(this_reg, 0),
+                nso_asm.BL(exe_start_fn + 4, is_first_fn),
+                0,  # +8: tbz w0, #0, check_60f
+                (0xd2800000 | scene_store_reg) if scene_store_val_zero else 0xd503201f,  # +12: body
+                (0xd503201f if drop_scene_store else
+                 0xa9000009 | ((seq_off // 8) << 15) | (scene_store_reg << 10) | (this_reg << 5)
+                 if paired_scene else nso_asm.STRX(scene_store_reg, this_reg, scene_off // 8)),
+                *(
+                    [nso_asm.STRX(31, this_reg, scene_off // 8)]
+                    if clear_scene_after
+                    else []
+                ),
+                0xa9400408 | (((seq_off // 8) & 0x7f) << 15) | (this_reg << 5),  # ldp x8, x1, [xThis, #seq_off]
+            ]
+            if interleave_seq_adrp:
+                adrp_pc = exe_start_fn + len(exe_w) * 4
+                exe_w.extend([
+                    nso_asm.ADRP(5, adrp_pc, str_seq),
+                    0x9a8903e0,  # csel x0, xzr, x9, eq (interleaved)
+                    nso_asm.ADDI(5, 5, str_seq & 0xfff),
+                ])
+            else:
+                exe_w.extend(adrp_add(5, exe_start_fn + len(exe_w) * 4, str_seq))
+            create_i = len(exe_w)
+            exe_w.append(nso_asm.BL(exe_start_fn + create_i * 4, create_scene_fn))
+            exe_w.append(nso_asm.LDRX(0, this_reg, init_thr_off // 8))
+            start_call_i = len(exe_w)
+            exe_w.append(0xd503201f if drop_start_after_create else nso_asm.BL(exe_start_fn + start_call_i * 4, start_fn))
+            exe_w.append(0xd503201f)
+            check_60f_i = len(exe_w)
+            if orr_3c_with_mov_x0:
+                exe_w.extend([
+                    0x321e0fe1,                            # orr w1, wzr, #0x3c
+                    0xaa0003e0 | (this_reg << 16),         # mov x0, xThis
+                    nso_asm.BL(exe_start_fn + (check_60f_i + 2) * 4, ge_step_fn),
+                    0,                                     # tbz w0, #0, epilogue
+                    0xd503201f,
+                ])
+                tbz_ep_i = check_60f_i + 3
+            else:
+                exe_w.extend([
+                    0x52800781,                            # movz w1, #0x3c
+                    nso_asm.BL(exe_start_fn + (check_60f_i + 1) * 4, ge_step_fn),
+                    0,                                     # tbz w0, #0, epilogue
+                    0xd503201f,
+                ])
+                tbz_ep_i = check_60f_i + 2
+            epilogue_i = len(exe_w)
+            exe_w.extend([0xd503201f, 0xd65f0fff])  # retab
+
+            exe_w[2] = 0x36000000 | (((check_60f_i - 2) & 0x3fff) << 5)
+            exe_w[tbz_ep_i] = 0x36000000 | (((epilogue_i - tbz_ep_i) & 0x3fff) << 5)
+
+            cw = [
+                (is_first_fn, [0xd65f03c0]),
+                (create_scene_fn, [0xd65f03c0]),
+                (ge_step_fn, [0xd65f03c0]),
+                (demo_ctor_fn, demo_w),
+                (seq_init_fn, seq_init_w),
+                (init_sys_fn, init_sys_w),
+                (start_fn, start_w),
+                (is_done_fn, is_done_w),
+                (exe_start_fn, exe_w),
+            ]
+            funcs = {addr: addr + len(ws) * 4 for addr, ws in cw}
+            ro = [
+                (str_demo, b'StartOpeningDemo\x00'),
+                (str_seq, b'Sequence=ProductSequence\x00'),
+            ]
+            if not drop_init_str:
+                ro.append((str_init, b'InitSystem\x00'))
+            mod = _synth_module(
+                funcs=funcs, code_writes=cw, ro_writes=ro,
+                relas=[(got_slot, init_sys_fn)], text_end=0x2000, img_size=0x8000,
+            )
+            return mod, exe_start_fn, init_sys_fn, start_fn, is_done_fn, start_call_i * 4
+
+        # Positive 1: canonical Switch 2 1.4.1 shape.
+        mod1, exe1, init1, start1, is_done1, sc1 = build()
+        got_fn, found1, others1 = locate(mod1)
+        self.assertEqual(got_fn, exe1)
+        self.assertEqual(others1, {
+            'InitSystem functor': init1,
+            'AsyncFunctorThread::start': start1,
+            'AsyncFunctorThread::isDone': is_done1,
+        })
+        self.assertEqual(
+            (found1['this_reg'], found1['seq_off'], found1['scene_off'], found1['init_thr_off'], found1['done_off'], found1['thr_done_off']),
+            (19, 0x18, 0x20, 0x68, 0x1f8, 0x18),
+        )
+
+        # Positive 2: Switch 1 1.0.0/1.4.1 compiler variants (non-shrink-wrapped initSystem, 16-byte aligned isDone,
+        # interleaved adrp+add, orr #0x3c + mov x0, xThis) + shifted register/offsets + stub emission check.
+        mod2, exe2, _, start2, is_done2, sc2 = build(
+            this_reg=22, seq_off=0x28, init_thr_off=0x78, done_off=0x1e8, thr_done_off=0x20,
+            shrink_wrapped_init=False, align_is_done_16=True, interleave_seq_adrp=True, orr_3c_with_mov_x0=True,
+        )
+        got_fn2, found2, others2 = locate(mod2)
+        self.assertEqual(got_fn2, exe2)
+        self.assertEqual(
+            (found2['this_reg'], found2['seq_off'], found2['scene_off'], found2['init_thr_off'], found2['done_off'], found2['thr_done_off']),
+            (22, 0x28, 0x30, 0x78, 0x1e8, 0x20),
+        )
+        emitted, puts, sites = [], [], []
+        area = [0x10000]
+        def emit(w):
+            emitted.append(w)
+            area[0] += 4
+        ctx = types.SimpleNamespace(
+            here=lambda: area[0], emit=emit, base=got_fn2, others=others2, found=found2,
+            site=lambda a, orig: sites.append((a, orig)), put=lambda a, ws, why: puts.append((a, ws)),
+        )
+        stub(ctx)
+        # Every word, encoded here by hand: a wrong branch target in the stub is the race back, or a wait that never ends
+        S, tbz = 0x10000, got_fn2 + found2['tbz_delta']
+        body, check_60f, epilogue = tbz + 4, got_fn2 + found2['check_60f_delta'], got_fn2 + found2['epilogue_delta']
+        rel = lambda at, to, bits: ((to - at) >> 2) & ((1 << bits) - 1)
+        b = lambda at, to: 0x14000000 | rel(at, to, 26)
+        bl = lambda at, to: 0x94000000 | rel(at, to, 26)
+        cb = lambda op, rt, at, to: op | rel(at, to, 19) << 5 | rt   # 0x34 cbz w, 0xb4 cbz x, 0x35 cbnz w
+        ldr = lambda rt, rn, off: 0xf9400000 | (off // 8) << 10 | rn << 5 | rt
+        self.assertEqual(emitted, [
+            cb(0x34000000, 0, S, S + 0x20),                  # not the first step: to the scene check
+            ldr(8, 22, 0x28), 0x39400000 | 0x1e8 << 10 | 8 << 5 | 8,   # the sequence's InitSystem-done byte
+            cb(0x34000000, 8, S + 0x0c, S + 0x14),
+            b(S + 0x10, body),                               # done already: the game's own first step
+            ldr(0, 22, 0x78), bl(S + 0x18, start2), b(S + 0x1c, epilogue),   # else start InitSystem alone and leave
+            ldr(8, 22, 0x30), cb(0xb4000000, 8, S + 0x24, S + 0x2c),
+            b(S + 0x28, check_60f),                          # the scene exists: the game's later steps
+            ldr(0, 22, 0x78), bl(S + 0x30, is_done2), cb(0x35000000, 0, S + 0x34, S + 0x3c),
+            b(S + 0x38, epilogue),                           # InitSystem still runs: leave
+            0xd5033bbf, b(S + 0x40, body),                   # dmb ish; InitSystem done: the game's first step now
+        ])
+        self.assertEqual(puts, [(tbz, [b(tbz, S)]), (got_fn2 + sc2, [nso_asm.NOP])])
+        self.assertEqual(sites, [(tbz, found2['tbz_orig']), (got_fn2 + sc2, found2['start_call_orig'])])   # both sites checked against what was located
+
+        # Positive 3: shrink-wrapped leaf body storing done byte directly through x0 before any call.
+        mod3, exe3, _, _, _, _ = build(done_skip_save_this=True, done_store_base=0)
+        self.assertEqual(locate(mod3)[0], exe3)
+        paired, exe4, _, _, _, _ = build(paired_scene=True)
+        self.assertEqual(locate(paired)[0], exe4)
+
+        # Fail-closed cases.
+        for label, bad_mod in (
+            ('missing_init_str', build(drop_init_str=True)[0]),
+            ('missing_done_store', build(drop_done_store=True)[0]),
+            ('missing_done_store_non_shrink', build(shrink_wrapped_init=False, drop_done_store=True)[0]),
+            ('done_store_wrong_object', build(done_store_base=20)[0]),
+            ('done_store_wrong_object_non_shrink', build(shrink_wrapped_init=False, done_store_base=20)[0]),
+            ('done_store_cleared_wzr', build(done_store_reg=31)[0]),
+            ('done_store_cleared_wzr_wrong_object', build(done_store_base=20, done_store_reg=31)[0]),
+            ('done_store_cleared_wzr_non_shrink', build(shrink_wrapped_init=False, done_store_reg=31)[0]),
+            ('done_store_cleared_mov_zero', build(done_value=0)[0]),
+            ('done_store_truncated_to_zero', build(done_value=256)[0]),
+            ('null_scene_in_pair', build(paired_scene=True, scene_store_reg=31)[0]),
+            ('done_store_x0_after_call', build(done_skip_save_this=True, done_bl_before_store=True, done_store_base=0)[0]),
+            ('mismatched_is_done', build(bad_is_done=True)[0]),
+            ('missing_start_call', build(drop_start_after_create=True)[0]),
+            ('missing_scene_store', build(drop_scene_store=True)[0]),
+            ('null_scene_store_xzr', build(scene_store_reg=31)[0]),
+            ('null_scene_store_mov_zero', build(scene_store_val_zero=True)[0]),
+            ('scene_store_cleared_after', build(clear_scene_after=True)[0]),
+        ):
+            with self.subTest(label=label):
+                with self.assertRaises(MatchError):
+                    locate(bad_mod)
+
+
+def _synth_module(*, funcs, code_writes=(), ro_writes=(), relas=(), text_end=0x2000, img_size=0x6000):
+    """Build a minimal synthetic Module with MOD0, DT_RELA, code, and rodata."""
+    import struct
+    img = bytearray(img_size)
+    # MOD0 at 0x10 pointing to DT_DYNAMIC at text_end + 0x100
+    dyn = text_end + 0x100
+    struct.pack_into('<I', img, 4, 0x10)
+    img[0x10:0x14] = b'MOD0'
+    struct.pack_into('<i', img, 0x14, dyn - 0x10)
+    rela_base = text_end + 0xd00
+    for off, words in code_writes:
+        struct.pack_into(f'<{len(words)}I', img, off, *words)
+    for off, data in ro_writes:
+        img[off:off + len(data)] = data
+    dyn_entries = []
+    if relas:
+        dyn_entries.extend([(7, rela_base), (8, 24 * len(relas))])
+        for idx, (slot, target) in enumerate(relas):
+            struct.pack_into('<QQq', img, rela_base + idx * 24, slot, 1027, target)
+    if dyn_entries:
+        dyn_entries.append((0, 0))
+        for i, (t, v) in enumerate(dyn_entries):
+            struct.pack_into('<qQ', img, dyn + i * 16, t, v)
+    from nso_match import Image
+    mod = Image.__new__(Image)
+    mod.image, mod.text_end, mod.functions = bytes(img), text_end, dict(funcs)
+    mod.imports, mod.bodies, mod.fingerprints = None, {}, {}
+    return mod
 
 
 if __name__ == '__main__':

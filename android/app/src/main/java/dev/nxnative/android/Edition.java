@@ -90,6 +90,17 @@ final class Edition {
         return null;
     }
 
+    /**
+     * The game whose settings a card's page shows: the one Play starts, so with the switch on, program 1 under its own title ID (GameActivity reads the running program's
+     * settings; a setting saved under the card's ID never reached the edition). Without a pack yet, program 1 with the pack folder Prepare will make
+     */
+    static Game forSettings(Context c, Game g) {
+        if (!on(c, g.titleId) || !offered(g)) return g;
+        Game e = forPlay(c, g);
+        String p1 = program1(new File(g.gameDir));
+        return e != null ? e : new Game(p1, name(g), g.gameDir, AppStorage.pack(c, p1).getPath());
+    }
+
     /** Program 1's name on the card: the game's with the edition */
     static String name(Game g) { return g.name + " - Nintendo Switch 2 Edition"; }
 }

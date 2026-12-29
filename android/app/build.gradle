@@ -201,8 +201,13 @@ def gpuTsOf = { String game -> tsvRows(game, 'gpu_timestamps').with { rs -> rs.i
 def windowOf = { String game -> tsvRows(game, 'android_window').with { rs -> rs.isEmpty() || rs[0].size() < 2 ? '' : rs[0][1].trim() } }
 // How the game keeps its speed at low frame rates (game.tsv fps_decouple): "1" for sead (its speed follows its measured frame rate: the launcher offers a frame limit instead of
 // 60 / 30 / 20, with presentation on the host's tick, Prefs.paced), "skip" for skip (a frame-counting game skips late frames' presents through its own draw flag: the game's own
-// interval stays, Prefs.frameSkip), or empty. Both show Full game speed at low frame rates
-def decoupleOf = { String game -> tsvRows(game, 'fps_decouple').with { rs -> rs.isEmpty() ? '' : rs[0].size() > 1 && rs[0][1].trim() == 'skip' ? 'skip' : '1' } }
+// interval stays, Prefs.frameSkip), "step" for engines with a floating-point step (including PHX), or empty.
+def decoupleOf = { String game ->
+    def rows = tsvRows(game, 'fps_decouple')
+    if (rows.isEmpty()) return ''
+    def mode = rows[0].size() > 1 ? rows[0][1].trim() : ''
+    return mode == 'phx' ? 'step' : mode in ['skip', 'step'] ? mode : '1'
+}
 // Whether the host can steer the game's dynamic resolution (game.tsv drs_ctl rows): "1", or empty. The launcher then offers its Dynamic resolution setting (Prefs.drsGame)
 def drsOf = { String game -> tsvRows(game, 'drs_ctl').isEmpty() ? '' : '1' }
 // The profile's default frame limit (game.tsv fps_limit: frames a second, the host's limiter, hle_fpslock.c), or empty without one (0 = none). The launcher then offers a frame limit
@@ -282,7 +287,7 @@ def recommendOf = { String game ->
     def fail = { String why -> throw new GradleException("dm/games/$game/game.tsv: recommend: $why (dm/games/README.md \"Recommended settings\")") }
     def presets = presetsOf(game).split(';').findAll { it }.collect { it.split('\\|')[0] }
     def opts = optionsOf(game).split(';').findAll { it }.collect { it.split('\\|')[0] }
-    def limited = decoupleOf(game) == '1' || fpsLimitOf(game) != ''
+    def limited = (decoupleOf(game) in ['1', 'step']) || fpsLimitOf(game) != ''
     def dlss = dlssOf(game) == '1'
     rows.collect { c ->
         def words = c.drop(1).collectMany { it.trim().split(/\s+/) as List }.findAll { it }
@@ -466,6 +471,14 @@ def nxAdvanced = tasks.register('nxAdvancedAssets', Sync) {
 }
 android.sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/nxadvanced/assets').get().asFile)
 tasks.named('preBuild') { dependsOn nxAdvanced }
+
+// Only the selected profiles' conversion instructions. Mod files come from the player.
+def nxModPorts = tasks.register('nxModPorts', Sync) {
+    from(new File(repo, 'dm/games')) { nxGames.each { g -> include "$g/mod_ports/*.tsv" } }
+    into layout.buildDirectory.dir('generated/nxmods/assets/games')
+}
+android.sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/nxmods/assets').get().asFile)
+tasks.named('preBuild') { dependsOn nxModPorts }
 
 // The shared-font stand-in (GameFonts.java, dm/third_party/fonts): Noto Sans Regular, subset, with its licence, copied at every build into the APK's assets/fonts/
 def nxFontAssets = tasks.register('nxFontAssets', Sync) {

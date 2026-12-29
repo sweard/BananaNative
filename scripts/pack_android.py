@@ -44,7 +44,7 @@ sys.path.insert(0, str(REPO / 'dm/gfx/tools'))
 import dmsh_chain
 
 REWRITER = ('patch_nso.py', 'nso.py', 'mod_layout.py', 'nso_code.py', 'nso_asm.py', 'nso_match.py', 'sdk_patches.py', 'engine_patches.py', 'jump_solver.py', 'ue_cvar.py', 'ue_malloc.py', 'fps_target.py',
-            'ue_region.py', 'loader_census.py', 'monolith_fps.py', 'ue_fixed_rate.py', 'unity_fps.py', 'unity_bucket.py', 'ue_ring.py', 'snowdrop_pools.py')
+            'ue_region.py', 'loader_census.py', 'monolith_fps.py', 'ue_fixed_rate.py', 'unity_fps.py', 'unity_bucket.py', 'ue_ring.py', 'snowdrop_pools.py', 'totk_screen_pick.py')
 FORMAT = 1   # pack.tsv format; the launcher refuses another
 
 
@@ -260,7 +260,7 @@ def nso_text_size(path):   # the module's code segment, decompressed (NSO header
 
 # ---- NROs: the modules a game loads at run time (nn::ro) ----
 NRO_TOOLS = ('dm/tools/nro_collect.py', 'dm/tools/boot_nro.py', 'dm/tools/nso.py', 'dm/tools/nso_syms.py', 'dm/tools/romfs.py',
-             'dm/gfx/tools/smash_arc.py', 'dm/gfx/tools/cra.py', 'dm/tools/sarc.py')
+             'dm/gfx/tools/smash_arc.py', 'dm/gfx/tools/cra.py', 'dm/tools/sarc.py', 'dm/gfx/tools/yaz0.py')
 
 
 def rfs():   # dm/tools/romfs.py: the os, open of plain folders and of paths inside a .nup package or a RomFS image
@@ -279,7 +279,7 @@ def nrr_files(romfs):   # [(path in the RomFS, bytes)] of its NRR files (*.nrr: 
     return out
 
 
-def nro_key(exe, romfs, nrrs):
+def nro_key(exe, romfs, nrrs, extra_romfs=()):
     """What the collection depends on: its tools, the NRRs, the ExeFS's modules (a boot stub's NRO: their headers, which hold the build ID, and sizes) and the RomFS's
     file list with sizes (where a registered NRO is found)"""
     R = rfs(); h = hashlib.sha256()
@@ -289,9 +289,11 @@ def nro_key(exe, romfs, nrrs):
         p = R.os.path.join(str(exe), n)
         if R.os.path.isfile(p):
             with R.open(p, 'rb') as f: part(h, n, f.read(0x100) + str(R.os.path.getsize(p)).encode())
-    for dp, _, fs in R.os.walk(str(romfs)):
-        for f in sorted(fs):
-            p = R.os.path.join(dp, f); part(h, R.os.path.relpath(p, str(romfs)), str(R.os.path.getsize(p)).encode())
+    for i, root in enumerate((romfs, *extra_romfs)):
+        if i: part(h, 'addon', str(root).encode())
+        for dp, _, fs in R.os.walk(str(root)):
+            for f in sorted(fs):
+                p = R.os.path.join(dp, f); part(h, R.os.path.relpath(p, str(root)), str(R.os.path.getsize(p)).encode())
     return h.hexdigest()
 
 
@@ -301,16 +303,17 @@ def pack_nros(d):   # the NROs d/nro.tsv lists with files (a 'refused' row, an o
     return [l.split('\t')[0] for l in t.read_text(encoding='utf-8').splitlines() if l and not l.startswith('#') and not l.startswith('refused\t')]
 
 
-def collect_nros(exe, romfs, work, in_process=False):
+def collect_nros(exe, romfs, work, in_process=False, *, extra_romfs=()):
     """The NROs the game registers: {name: collected .nro} in <work>/android-nro/ (dm/tools/nro_collect.py, with the version's own ExeFS for a boot stub's NRO),
     {} without NRRs. Reused while nro_key is unchanged (Super Smash Bros. Ultimate's scan takes minutes). in_process: in this Python, without a pool (the phone).
     Written in place, its key file the marker (deleted first, written last, by a file's rename): a folder renamed under /storage/emulated goes through MediaProvider,
     which may refuse it with EPERM (BananaNative issues #1 and #296; android/app Outputs.java)"""
     work = Path(work); coll, kf = work / 'android-nro', work / 'android-nro.key'
-    nrrs = nrr_files(romfs)
+    roots = list(dict.fromkeys([romfs, *extra_romfs]))
+    nrrs = [(f'{i}/{name}', body) for i, root in enumerate(roots) for name, body in nrr_files(root)]
     if not nrrs:
         kf.unlink(missing_ok=True); shutil.rmtree(coll, ignore_errors=True); return {}
-    key = nro_key(exe, romfs, nrrs)
+    key = nro_key(exe, romfs, nrrs, roots[1:])
     if collected_nros(work) is None or kf.read_text().strip() != key:
         work.mkdir(parents=True, exist_ok=True); kf.unlink(missing_ok=True)
         shutil.rmtree(work / 'android-nro.partial', ignore_errors=True)   # left by a version that renamed the folder into place
@@ -318,6 +321,7 @@ def collect_nros(exe, romfs, work, in_process=False):
         coll.mkdir()
         stage(f'finding the NROs {len(nrrs)} NRR file{"s" if len(nrrs) != 1 else ""} register{"" if len(nrrs) != 1 else "s"}')
         args, log = [str(romfs), str(coll), '--exefs', str(exe)], work / 'nro_collect.log'
+        for root in roots[1:]: args.extend(('--extra-romfs', str(root)))
         if in_process: rc = run_in_process(REPO / 'dm/tools/nro_collect.py', args, {'DM_NRO_COLLECT_J': '1'}, log)
         else:
             with open(log, 'w') as f: rc = subprocess.run([sys.executable, str(REPO / 'dm/tools/nro_collect.py'), *args], env=child_env(), stdout=f, stderr=subprocess.STDOUT).returncode
@@ -842,6 +846,17 @@ def ue_shaders(py, rd, ed, pkg):
     return None
 
 
+def scan_package(g, pkg, ver):
+    """A full split must match both the profile and the selected version."""
+    marker = pkg / 'scan-version.txt'
+    version = f'v{ver}'
+    scanned = marker.read_text(encoding='ascii').strip() if marker.is_file() else None
+    expected = version if version in g.scan_builds() else None
+    if scanned != expected:
+        raise Error(f'{g.id}: shader package does not match {version}, split this build again')
+    return scanned is not None
+
+
 def split_shaders(a, g, vdir, pkg, parts=None, aoc=(), nros=None):   # parts: the version's (romfs, exefs) when they are not vdir's own (pack_dump.version_part); aoc: add-on RomFS roots to split too; nros: collected_nros
     """The Switch shader package from the dump, as the phone's split step makes it (the version's romfs and main, android/app PackService "split"): shader_split.py into
     <pkg> (written beside it, then renamed, so a stopped split leaves no half package). Its tables go beside the package. The library is the profile's (its shader_map.tsv
@@ -876,7 +891,8 @@ def split_shaders(a, g, vdir, pkg, parts=None, aoc=(), nros=None):   # parts: th
         rc = subprocess.run([py, str(SPLIT), *args], env=env).returncode
     if rc: raise Error(f'shader_split.py exit code {rc}')
     if not map_keys(tmp / 'shader_map.tsv') and not no_nvn_shaders(g): raise Error(empty_split(g, rd, tmp, pkg.with_name('split.log') if embedded else None))   # no shader read is a failure, not an empty library
-    if (g.dir / 'shader_map.tsv').is_file():
+    bundled = (g.dir / 'shader_map.tsv').is_file() and not scan_package(g, tmp / 'pkg', getattr(a, 'pack_ver', None))
+    if bundled:
         want, have = map_keys(g.dir / 'shader_map.tsv'), map_keys(tmp / 'shader_map.tsv')
         missing = sorted(want - have)
         ver = getattr(a, 'pack_ver', None)   # the dump's version: the shaders only another listed version has may be lacking (may_lack)
@@ -889,7 +905,7 @@ def split_shaders(a, g, vdir, pkg, parts=None, aoc=(), nros=None):   # parts: th
             if (g.dir / f).is_file() and table_lines(g.dir / f) != table_lines(tmp / f):   # the comment lines name the game and the split's wording at the time
                 print(f'shaders: the dump\'s {f} differs from the profile\'s ({len(have - want)} shaders more); the library is the profile\'s, its shaders found in the package by key')
     shutil.rmtree(pkg, ignore_errors=True); (tmp / 'pkg').rename(pkg)
-    absent = sorted(want - have) if (g.dir / 'shader_map.tsv').is_file() else []   # the keys only another registered build has (shader_optional.tsv): listed for a library build to leave out
+    absent = sorted(want - have) if bundled else []   # the keys only another registered build has (shader_optional.tsv): listed for a library build to leave out
     if absent:
         (pkg / '_absent.tsv').write_text(''.join(k + '\n' for k in absent))
         print(f'shaders: {len(absent)} of the profile\'s {len(want)} shaders are not in this dump (they belong to another registered build or listed version of the game, '
@@ -929,6 +945,8 @@ def pack_shaders(a, g, work, out, vdir, parts=None, aoc=()):
     stamp = lib.with_name(lib.name + '.package')
     stage('checking the shader library')
     current = library_current(lib, g)
+    if pkg.is_dir() and (g.dir / 'game.tsv').is_file():
+        scan_package(g, pkg, getattr(a, 'pack_ver', None))
     digest = shader_package_digest(pkg) if pkg.is_dir() else None
     if current and digest is not None:
         current = stamp.is_file() and stamp.read_text(encoding='ascii').strip() == digest
@@ -1218,7 +1236,7 @@ def main():
             if gaps: raise Error(f'--keep-code: the rewrite step has not finished for {", ".join(gaps)} in {out}: run the rewrite step again')
             print('  modules kept as they are (--keep-code)')
         else:
-            nros = collect_nros(exe, romfs, work, a.in_process)   # into the pack's work folder (work_dir), as the shaders
+            nros = collect_nros(exe, romfs, work, a.in_process, extra_romfs=tuple(p for _, p in sorted(dlc.items())))
             try:
                 rewrite(sys.executable, srcs | nros, out, max(1, a.j), g, a.in_process)
                 rewrite_variants(sys.executable, srcs, out, g, a.in_process)   # game.tsv variant rows (a native 4:3 mod) into <pack>/<variant>/

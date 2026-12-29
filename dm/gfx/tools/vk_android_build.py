@@ -301,12 +301,20 @@ if argv == ['--abi']: print(delta.abi_digest()); sys.exit(0)
 
 
 class _Tables:
-    """Use the split's tables beside <split>/pkg only where the profile has none."""
+    """Use generated tables for an explicitly scanned build or where the profile has none."""
     def __init__(self, game, package):
         self.game, self.rows = game, game.rows
         split = Path(package).absolute().parent
-        self.generated = {name: split / name for name in ('shader_map.tsv', 'shader_facts.tsv', 'shader_pairs.tsv', 'pso_pairs.tsv')
-                          if not game.table(name).is_file() and (split / name).is_file()}
+        marker = Path(package) / 'scan-version.txt'
+        scan = marker.is_file()
+        if scan and marker.read_text(encoding='ascii').strip() not in game.scan_builds():
+            sys.exit(f'[RED] {game.id}: shader package names an unexpected scan version')
+        self.generated = {}
+        for name in ('shader_map.tsv', 'shader_facts.tsv', 'shader_pairs.tsv', 'pso_pairs.tsv'):
+            if scan and not (split / name).is_file():
+                sys.exit(f'[RED] {game.id}: scanned package missing {name}')
+            if scan or not game.table(name).is_file() and (split / name).is_file():
+                self.generated[name] = split / name
 
     def table(self, name):
         return self.generated.get(name, self.game.table(name))
@@ -688,7 +696,8 @@ XLATE_GATE = threading.Semaphore(XLATE_J)   # (a worker's is its QueueGate, belo
 
 
 def translate(jobs_list, w, tag):
-    jp = os.path.join(w, f'job_{tag}.json'); json.dump(jobs_list, open(jp, 'w'))
+    jp = os.path.join(w, f'job_{tag}.json')
+    with open(jp, 'w') as f: f.write(json.dumps(jobs_list))   # (json.dump writes the same text through the encoder's Python form, ten times slower)
     with XLATE_GATE:
         if XLATE_LIB: return XLATE_LIB([jp, w], os.path.join(w, f'log_{tag}.txt'))
         return subprocess.run([XLATE, jp, w], capture_output=True, text=True)
@@ -772,8 +781,8 @@ def finish(key, w, job, c1):
         gl = any(d.get(spv.DEC_SPEC_ID) == [VK['SPEC_GL_DEPTH']] for d in m.decos.values())
     alpha = stage == 'ps' and spv.alpha_test(m, VK['SPEC_ALPHA_FUNC'])
     mods = [(VK['MOD_BASE'], m.data())]
-    if stage == 'cs':   # its subgroup shuffles through workgroup memory, for drivers without an arbitrary-index shuffle instruction (vk_android_spv.py shuffle_lds)
-        x = spv.Module(m.data())
+    if stage == 'cs' and spv.OP_GROUP_NON_UNIFORM_SHUFFLE in m.opcodes():   # its subgroup shuffles through workgroup memory, for drivers without an arbitrary-index shuffle instruction (vk_android_spv.py shuffle_lds)
+        x = spv.Module(mods[0][1])
         if spv.shuffle_lds(x, VK['SHARED_MAX']): mods.append((VK['MOD_SHUFFLE_LDS'], x.data()))
     for variant, data in mods:
         err = validate(data, w, f'{key}_{variant}')
@@ -1256,6 +1265,7 @@ if WORKER:
             while not stopped():
                 try: item = jobs.get(timeout=1)
                 except QueueEmpty: continue
+                if item is None: return   # (Pool.close: nothing more to wait for)
                 n, batch, where, ps_in = json.loads(item)
                 try:
                     for key, (name, k, off, ln) in where.items(): loc[key] = (name, k); at[(name, k)] = (off, ln)
@@ -1492,7 +1502,9 @@ class Pool:
         """Stop the workers (each ends after the shader in hand; a rerun translates what has no result) and close their interpreters"""
         if self.closed: return
         self.closed = True
-        if self.stop is not None: self.stop.put(1)
+        if self.stop is not None:
+            self.stop.put(1)
+            for _ in range(self.n * self.t): self.jobs.put(None)   # wakes the threads that wait for a batch: a queue's get sleeps whole seconds
         for th in self.threads:
             while th.is_alive(): th.join(0.1)
         for it in self.interps:
@@ -1520,6 +1532,16 @@ def close_pool():
     POOL.clear()
 
 
+def batches_of(ks, threads):
+    """ks cut into batches of BATCH shaders, the last ones smaller: a batch takes at most half of its share of what is left, so the threads end a phase together. With
+    whole batches to the end, every thread but one waited for the last: up to 64 shaders, 13 s of Pokopia's on a phone, at the end of each of the two phases"""
+    out, i = [], 0
+    while i < len(ks):
+        n = min(BATCH, max(4, -(-(len(ks) - i) // (2 * threads))))
+        out.append(ks[i:i + n]); i += n
+    return out
+
+
 def translate_keys(ks, count=True):
     """Translate the shaders ks (pixel shaders first, then the vertex shaders their inputs pad) and write their result files"""
     for _phase in ([k for k in ks if STAGE_OF[k] != 'vs'], [k for k in ks if STAGE_OF[k] == 'vs']):
@@ -1539,9 +1561,9 @@ def translate_keys(ks, count=True):
                             continue
                         _b = next(m for m in _r[1] if m[0] == VK['MOD_BASE'])
                         PS_INPUTS[k] = set(spv.Module(delta.spirv(stored_bytes(_b[2]), _b[3], zstd)).io(spv.SC_INPUT))
-        batches = [_phase[i:i + BATCH] for i in range(0, len(_phase), BATCH)]
-        if not batches: continue
+        if not _phase: continue
         pool = pool_for(-(-len(ks) // BATCH))
+        batches = batches_of(_phase, pool.n * pool.t if pool else NJ)
         if pool: pool.run(batches, count); continue
         with cf.ThreadPoolExecutor(NJ) as ex:
             for _ in ex.map(lambda b: run_batch(b, count), batches): pass
@@ -1600,10 +1622,12 @@ if not layer_build:
     index = {k: r[0] for k, st, _, r in results if st == 'ok'}
     for v in index.values():
         for b in v.get('bindings', ()): b['kind_num'] = KIND_NUM[b['kind']]
-    with open(os.path.join(out, 'index.json'), 'w') as f:
-        json.dump({'chain': CHAIN, 'vk_chain': VKV, 'game': GAME.id, 'inputs': INPUTS, 'shaders': index}, f, separators=(',', ':'))
+    with open(os.path.join(out, 'index.json'), 'w') as f:   # one json.dumps a shader: json.dump's text, by the encoder's C form and without the whole text in memory
+        f.write(json.dumps({'chain': CHAIN, 'vk_chain': VKV, 'game': GAME.id, 'inputs': INPUTS, 'shaders': {}}, separators=(',', ':'))[:-2])
+        for n, (k, v) in enumerate(index.items()): f.write((',' if n else '') + json.dumps(k) + ':' + json.dumps(v, separators=(',', ':')))
+        f.write('}}')
 with open(os.path.join(out, '_vk_build.json'), 'w') as f:
-    json.dump([{'key': k, 'st': st, 'err': e} for k, st, e, _ in results], f)
+    f.write(json.dumps([{'key': k, 'st': st, 'err': e} for k, st, e, _ in results]))
 # The new library read back and every entry hashed: vk_delta.tsv beside it (what a Mac build gives the profile: vk_android_build.py --publish-delta), and with a manifest of this
 # version, each entry checked against it: a mismatch or a shader the manifest has and the library lacks is a [RED] line naming the key (the library is kept: it is what this
 # machine's tools made). A full build with a manifest checks the same, so a phone's full build is compared with the Mac's too

@@ -168,7 +168,7 @@ The SDK's movie library (`movie::Decoder`, `movie::Extractor`), which the host t
 
 ### Output slot counts per decoder kind
 
-A decoder hands out as many outputs as it has slots, and while every slot is taken it takes no input ([Packets wait while every output slot is taken](#packets-wait-while-every-output-slot-is-taken)). The counts now (`hle_movie.c`): `MD_NOUT` 64 for a Vorbis decoder (the most any decoder has), `MD_NOUT_AAC` 32 for AAC and `MD_NOUT_VIDEO` 16 for video; a slot is allocated when first used. Every decoder had 8 at first. The entries below raised them one game at a time, and each gives the counts of its time: audio 32 ([Audio decoders keep more outputs than a pre-decoding player fills](#audio-decoders-keep-more-outputs-than-a-pre-decoding-player-fills)), audio 64 ([Audio output slots for players that hold every output](#audio-output-slots-for-players-that-hold-every-output)), video 16 ([Video output slots: how far the extractor gets ahead](#video-output-slots-how-far-the-extractor-gets-ahead)) and AAC 32 ([AAC decoders offer at most 32 outputs](#aac-decoders-offer-at-most-32-outputs)).
+CPU video exposes two indices while keeping 16 decoded slots. Other modes expose one index per slot. A full internal queue stops further decoding ([Packets wait while every output slot is taken](#packets-wait-while-every-output-slot-is-taken)). The counts now (`hle_movie.c`): `MD_NOUT` 64 for a Vorbis decoder (the most any decoder has), `MD_NOUT_AAC` 32 for AAC and `MD_NOUT_VIDEO` 16 for video; a slot is allocated when first used. Every decoder had 8 at first. The entries below raised them one game at a time, and each gives the counts of its time: audio 32 ([Audio decoders keep more outputs than a pre-decoding player fills](#audio-decoders-keep-more-outputs-than-a-pre-decoding-player-fills)), audio 64 ([Audio output slots for players that hold every output](#audio-output-slots-for-players-that-hold-every-output)), video 16 ([Video output slots: how far the extractor gets ahead](#video-output-slots-how-far-the-extractor-gets-ahead)) and AAC 32 ([AAC decoders offer at most 32 outputs](#aac-decoders-offer-at-most-32-outputs)).
 
 ### Packets wait while every output slot is taken
 
@@ -212,6 +212,13 @@ A decoder hands out as many outputs as it has slots, and while every slot is tak
 - **Cause:** the player opens an AudioOut of its own (`main+0xe92c2c`), sizes its buffers by the audio decoder's `GetOutputBufferSize`, decodes straight into them (`SetDataAndCapacity` with that size) and appends each whole, advancing its audio clock by size / 4 samples (`main+0xe92a74`). The host answered 128 KB, a bound for any Vorbis packet, so every 4 KB AAC frame played as 0.68 s and the clock crawled (a temporary log of `AppendAudioOutBuffer` showed 131,072-byte buffers).
 - **Fix:** an AAC decoder now reports one frame: 1024 samples per channel, 2048 with SBR (object type 5 or 29 in the AudioSpecificConfig; except on the Mac also a track rate twice the configuration's, `aac_asc.h`), which is what each output holds; Vorbis keeps the bound, its packets vary in length.
 - **Found on:** [Mario vs. Donkey Kong](../../dm/games/0100B99019412000/README.md) (1.0.1, the same movie as in [AAC decoders offer at most 32 outputs](#aac-decoders-offer-at-most-32-outputs)).
+
+### CPU video output indices and the final timestamp
+
+- **Symptom:** A movie stalls after a few dozen pictures or hangs at the end.
+- **Cause:** Exposing all decoded pictures at once can fill the player queue. An empty end marker with an earlier timestamp can also break its ordering.
+- **Fix:** Expose two CPU video indices, map them to the internal picture queue, and keep an empty end marker at or after the last picture timestamp.
+- **Found on:** Hatsune Miku Project DIVA Mega Mix in [nxnative](https://github.com/seedds/nxnative/commit/3e5b0bf3).
 
 ## Native-texture output
 
@@ -271,6 +278,13 @@ A decoder hands out as many outputs as it has slots, and while every slot is tak
 - **Cause:** `movie::Extractor` (libwebm in `subsdk0`) runs natively. The host used to force `SetDataSource` to fail because Engage's Unity demuxes by itself.
 - **Fix:** the host no longer forces `SetDataSource` to fail.
 - **Found on:** [Metroid Dread](../../dm/games/010093801237C000/README.md).
+
+### Empty video drains marked a delayed picture as the end
+
+- **Symptom:** A looping tutorial stops on a black panel. The rest of the scene continues drawing. VP9 reports the end twice and the next decoder never starts presenting its clip.
+- **Cause:** A hardware decoder can return earlier packets' pictures on a zero-byte end-of-stream submission. The host attached the end marker to the last of those pictures. A synchronous decoder returned a separate empty buffer for the same submission.
+- **Fix:** Carry the input size through delivery. A zero-byte drain publishes its own empty marker after all delayed pictures, including overflow from the Android decoder. A final packet with data can still flag its last picture.
+- **Found on:** [Kirby Air Riders](../../dm/games/040077201BE50000/README.md#found-on-this-game).
 
 ### VP9 on host threads with libvpx
 
@@ -430,6 +444,13 @@ A decoder hands out as many outputs as it has slots, and while every slot is tak
 - **Found on:** [Mario Kart World](../../dm/games/0400C3F00006E000/README.md) 1.0.0 ([PR #3173](https://github.com/seedds/nxnative/pull/3173), reported by gnosticgeek); protocol verified by disassembly on Donkey Kong Bananza (SDK 20.5.19), Mario Kart World 1.8.0 (SDK 21.4.0), Ocarina of Time (SDK 22.2.8) and Fire Emblem Fortune's Weave (SDK 22).
 
 ## Movie players
+
+### A game's neural movie upscaler holds the GPU for longer than a movie frame (Android)
+
+- **Symptom:** (Android) prerendered movies play at about 3 pictures a second, and the phone's own screens slow down while they run. The pace lines show the GPU busy for over 300 ms a frame with few draws, while `movie::Decoder` reports a few milliseconds a picture.
+- **Cause:** Switch 2 games can run the decoded picture through neural networks (Rouleau, or NDVE in the SDK's movie library) before drawing it. They are written for the console's tensor instructions, which the translator spells out as ordinary arithmetic, and the GPU they occupy is the one the phone draws its screens with. Read from the code and the frame times; the passes have not been timed one by one.
+- **Fix (a workaround):** a rewriter cut in the game's profile that takes the game's own path without the upscaler. Look for the test before the network's draw, and prefer to stop the upscaler from being made, which also saves its memory. The picture loses the network's clean-up. The networks themselves are still too slow for a phone (open).
+- **Found on:** [Tears of the Kingdom – Nintendo Switch 2 Edition](../../dm/games/0400F2C0115B6001/README.md#prerendered-movies) (323 ms a frame; the movies play normally with the cut); [Ocarina of Time](../../dm/games/0400486024DEC000/README.md) (NDVE, 47.5 ms a frame on an M-series Mac).
 
 ### Unity's video planes and checking the movie path
 

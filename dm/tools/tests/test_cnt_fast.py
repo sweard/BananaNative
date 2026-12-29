@@ -130,7 +130,16 @@ int main(void) {
         guest_clock_freeze_for(2, 0);
         /* Wait-mask reason 1 also disables fast clock cleanly. */
         guest_clock_freeze_for(1, 1);
-        assert(atomic_load_explicit(&g_gfz_wait, memory_order_acquire) == 1);
+        assert(atomic_load_explicit(&g_gfz_wait, memory_order_acquire) == (1 << 1));
+        assert(!guest_clock_preparing());
+        guest_clock_freeze_for(3, 1);
+        assert(guest_clock_preparing());
+        guest_clock_freeze_for(4, 1);
+        guest_clock_freeze_for(3, 0);
+        assert(guest_clock_preparing());
+        guest_clock_freeze_for(4, 0);
+        assert(!guest_clock_preparing());
+        assert(atomic_load_explicit(&g_gfz_wait, memory_order_acquire) == (1 << 1));
         assert(atomic_load_explicit(&dm_cnt_fast.seq, memory_order_acquire) == 0);
         guest_clock_freeze_for(1, 0);
     }

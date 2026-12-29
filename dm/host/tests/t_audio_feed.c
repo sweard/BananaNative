@@ -49,6 +49,8 @@ aaudio_result_t AAudioStream_requestStart(AAudioStream *s) { (void)s; return 0; 
 aaudio_result_t AAudioStream_requestStop(AAudioStream *s) { (void)s; return 0; }
 int32_t AAudioStream_getBufferCapacityInFrames(AAudioStream *s) { (void)s; return 0; }
 int32_t AAudioStream_getDeviceId(AAudioStream *s) { (void)s; return 0; }
+static int xruns;
+int32_t AAudioStream_getXRunCount(AAudioStream *s) { (void)s; return xruns; }
 int32_t AAudioStream_getFramesPerBurst(AAudioStream *s) { (void)s; return 0; }
 int32_t AAudioStream_getPerformanceMode(AAudioStream *s) { (void)s; return 0; }
 int32_t AAudioStream_getSampleRate(AAudioStream *s) { (void)s; return 0; }
@@ -96,7 +98,46 @@ static unsigned run(uint32_t target, int burst, int *bad_samples) {   // every 2
     aa_feed_stop(&O); atomic_store(&game_run, 0); pthread_join(g, NULL); free(O.ring);
     return (unsigned)atomic_load(&A.under_n);
 }
+static int preparing;
+int guest_clock_preparing(void) { return preparing; }
 int main(void) {
+    struct aa_out probe = {.ch = 2};
+    int16_t wave[] = {20000, -20000, 20001, -20001};
+    int16_t zero[4] = {0};
+    pcm_check(&probe, wave, 2, 0);
+    pcm_check(&probe, wave, 2, 0);
+    assert(probe.pcm.repeats == 1 && probe.pcm.edges == 2 && !probe.pcm.jumps && !probe.pcm.inside);
+    pcm_check(&probe, zero, 2, 0);
+    pcm_check(&probe, zero, 2, 0);
+    assert(probe.pcm.jumps == 2 && probe.pcm.silent == 2 && probe.pcm.repeats == 1);
+    pcm_check(&probe, zero, 2, 1);
+    pcm_check(&probe, wave, 2, 0);
+    pcm_check(&probe, wave, INT32_MAX, 0);
+    assert(probe.pcm.jumps == 2 && probe.pcm.excluded == 2 && !probe.previous);
+
+    setup(0);
+    audio_report report;
+    A.au = &O;
+    O.s = (AAudioStream *)&O;
+    xruns = 3; A.st_pending = 1;
+    assert(stats_take(&A, &report) && report.xruns == 3 && !report.stats.underruns);
+    xruns = 5; A.st_pending = 1;
+    assert(stats_take(&A, &report) && report.xruns == 2);
+    xruns = 1; A.st_pending = 1;
+    assert(stats_take(&A, &report) && report.xruns == 1);
+    O.s = NULL; A.st_pending = 1;
+    assert(stats_take(&A, &report) && report.xruns == -1);
+    A.au = NULL;
+    int16_t hold[BURST * 2];
+    memset(hold, 0x55, sizeof hold);
+    preparing = 1;
+    aa_render(NULL, &O, hold, BURST);
+    for (int i = 0; i < BURST * 2; i++) assert(!hold[i]);
+    assert(A.cb_n == 1 && A.st_held == 1 && !A.st_calls && !A.under_n && !A.q_head && !A.rel_tail);
+    preparing = 0;
+    aa_render(NULL, &O, hold, 1);
+    assert(hold[0] == 17070 && hold[1] == 7070 && !A.under_n);
+
     // one callback, no ring: a 6-channel block reaches the stereo device whole and in order (the frame stride is the guest's 12 bytes, the device's 4), the rest is silence
     setup(0); int16_t out[BURST * 2]; memset(out, 0x55, sizeof out);
     aa_render(NULL, &O, out, BURST);

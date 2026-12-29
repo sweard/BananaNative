@@ -134,6 +134,14 @@ public final class ShaderLibsJvmTest {
                 }
                 break;
             }
+            case "scan": {
+                try {
+                    System.out.println("scan " + ShaderLibs.scanPackage(new File(a[1]), new File(a[2]), Long.parseLong(a[3])));
+                } catch (java.io.IOException e) {
+                    System.out.println("scan mismatch");
+                }
+                break;
+            }
             case "versions": {   // a dump of one of the versions the profile's tables are the union of (ShaderLibs.absentOptional with a version)
                 try {
                     File prof = new File(a[1]);

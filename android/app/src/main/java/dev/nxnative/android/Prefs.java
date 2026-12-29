@@ -3,6 +3,8 @@ package dev.nxnative.android;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import java.io.File;
+
 /** The launcher's own settings (the on-screen controls keep theirs in TouchControls): the overlay over the game, frame generation. */
 final class Prefs {
     private Prefs() {}
@@ -44,7 +46,7 @@ final class Prefs {
     static boolean overlay(Context c, String titleId) { return titleId == null ? overlay(c) : of(c).getBoolean(gameKey("overlay", titleId), overlay(c)); }
     static void overlay(Context c, String titleId, boolean on) { if (titleId == null) overlay(c, on); else of(c).edit().putBoolean(gameKey("overlay", titleId), on).commit(); }
     /** The overlay's item keys (Overlay.ITEMS, in its order): the game's own values are kept per key */
-    static final String[] OVERLAY_KEYS = {"fps", "throttle", "gpu", "cpu", "battery", "tag", "memory"};
+    static final String[] OVERLAY_KEYS = {"fps", "throttle", "gpu", "cpu", "battery", "tag", "memory", "simple"};
     /** Whether the game has its own overlay settings (the switch or any item) */
     static boolean ownOverlay(Context c, String titleId) {
         SharedPreferences p = of(c);
@@ -71,8 +73,14 @@ final class Prefs {
     static boolean startupLog(Context c) { return of(c).getBoolean("startup_log", false); }
     static void startupLog(Context c, boolean on) { of(c).edit().putBoolean("startup_log", on).commit(); }
 
-    /** Home's tile order (GameOrder: game ids, one per line): a recency list (played or added last first) the player may change with Move; empty: the order the games were added in */
+    /** Home's tile order (GameOrder: game ids, one per line): a recency list (played or added last first); empty: the order the games were added in */
     static java.util.List<String> gameOrder(Context c) { return GameOrder.decode(of(c).getString("game_order", "")); }
+    /** How Home orders its games: played or added last first, by name, or the player's own order (Move), which has a list of its own so that playing a game never changes it */
+    static final int SORT_RECENT = 0, SORT_NAME = 1, SORT_OWN = 2;
+    static int homeSort(Context c) { return Math.max(SORT_RECENT, Math.min(SORT_OWN, of(c).getInt("home_sort", SORT_RECENT))); }
+    static void homeSort(Context c, int how) { of(c).edit().putInt("home_sort", how).commit(); }
+    static java.util.List<String> gameOrderOwn(Context c) { return GameOrder.decode(of(c).getString("game_order_own", "")); }
+    static void gameOrderOwn(Context c, java.util.List<String> ids) { of(c).edit().putString("game_order_own", GameOrder.encode(ids)).commit(); }
     static void gameOrder(Context c, java.util.List<String> ids) { of(c).edit().putString("game_order", GameOrder.encode(ids)).commit(); }
     /** The names the player gave games (GameNames: one line per game); empty: none */
     static String gameNames(Context c) { return of(c).getString("game_names", ""); }
@@ -181,9 +189,9 @@ final class Prefs {
     static void pinThreadsDefault(Context c, boolean on) { of(c).edit().putBoolean("pin_threads", on).commit(); }
     static boolean pinThreads(Context c, String titleId) { return of(c).getBoolean(gameKey("pin_threads", titleId), pinThreads(c)); }
     static void pinThreads(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("pin_threads", titleId), on).commit(); }
-    /** Xbox button label swap: 0 off; 1 labels (the prompts' A/B and X/Y drawn the Xbox way: DM_XBOX_LABELS, hle_fs.c); 2 labels + confirm with A (A and B by label,
+    /** Button layout: 0 Switch; 1 labels (the prompts' A/B and X/Y drawn the Xbox way: DM_XBOX_LABELS, hle_fs.c); 2 labels + confirm with A (A and B by label,
      *  DM_PAD_LABELLED=2, so only X/Y are redrawn). The main screen's default (off), then each game's own */
-    static final String[] XBOX_NAMES = {"Off", "Swap labels for X/Y and A/B", "Swap labels for X/Y, swap buttons A/B"};
+    static final String[] XBOX_NAMES = {"Switch", "Xbox labels", "Xbox labels, A confirms"};
     static int xboxButtons(Context c) { int v = of(c).getInt("xbox_buttons", 0); return v >= 0 && v < XBOX_NAMES.length ? v : 0; }
     static void xboxButtonsDefault(Context c, int v) { of(c).edit().putInt("xbox_buttons", v).commit(); }
     static int xboxButtons(Context c, String titleId) { int v = of(c).getInt(gameKey("xbox_buttons", titleId), xboxButtons(c)); return v >= 0 && v < XBOX_NAMES.length ? v : 0; }
@@ -284,8 +292,11 @@ final class Prefs {
     static void decouple(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("decouple", titleId), on).commit(); }
     /** Games whose framework runs whole fixed steps a frame that the host holds (game.tsv fps_steps: hle_fpslock.c steps_tick), as Mario Kart World's */
     static boolean steps(String titleId) { Profile p = Profile.of(titleId); return p != null && p.steps; }
-    /** Hold 60 fps (per game, default off), for steps games at the cap of 60: one step a frame always, where the game's own mode runs two (30 fps) after a frame its work
-     *  overran. A frame that runs long then plays a little slower instead of dropping to 30 (DM_FPS_HOLD60=1 at start, Native.hold60Set while it runs) */
+    /** Whether this pack's main has sead's frame-rate controller with the host's gate on it (main.fixups.tsv SEAD_CTL, nso_code.py sead_observe): the frame rate cap and Hold 60 fps
+     *  then work, in any game that has it. A pack made before the gate has no such line: Prepare again adds it */
+    static boolean seadCtl(File packDir) { return Profile.fixupHeader(packDir, "SEAD_CTL"); }
+    /** Whether Hold 60 fps does something: a framework of whole steps (steps), or that controller */
+    static boolean canHold60(String titleId, File packDir) { return steps(titleId) || !paced(titleId) && seadCtl(packDir); }
     static boolean fullVegetation(Context c, String titleId) { return of(c).getBoolean(gameKey("full_vegetation", titleId), Recommend.bool(rec(c, titleId, Recommend.VEGETATION), true)); }
     static void fullVegetation(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("full_vegetation", titleId), on).commit(); }
     /** Advanced › 3D scene (Game settings, a game with scene_scale rows: SceneRes; before the Resolution presets, Scene resolution): the row's name, "" for Game default (the game's own palette).
@@ -302,6 +313,7 @@ final class Prefs {
 
     static boolean gameOption(Context c, String titleId, String env) { return of(c).getBoolean(gameKey("opt_" + env, titleId), Recommend.bool(rec(c, titleId, Recommend.OPTION + env), false)); }
     static void gameOption(Context c, String titleId, String env, boolean on) { of(c).edit().putBoolean(gameKey("opt_" + env, titleId), on).commit(); }
+    /** A saved choice wins over the profile recommendation, including an explicit off. */
     static boolean hold60(Context c, String titleId) { return of(c).getBoolean(gameKey("hold60", titleId), Recommend.bool(rec(c, titleId, Recommend.HOLD60), false)); }
     static void hold60(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("hold60", titleId), on).commit(); }
     static String HOLD60_TEXT() { return Tx.s(R.string.game_hold60_text); }
@@ -333,15 +345,29 @@ final class Prefs {
     }
     /** The recommended frame rate cap as the launcher stores it (Recommend.cap), null for none */
     static Integer recCap(Context c, String titleId) { return Recommend.cap(rec(c, titleId, Recommend.FPS_CAP), limited(titleId)); }
-    /** Game settings › Reset to defaults: every choice of the game's own back to the main screen's default (Extra environment's lines stay) */
+    /** Game settings › Reset to defaults: every choice of the game's own back to the main screen's default (resetGame; Button mapping, the Advanced switches and Extra
+     *  environment's lines stay). A new row's key belongs here: test_android_settings_slim.py holds this list to the keys the app stores per game */
     static final String[] GAME_SETTINGS = {"window", "console_mode", "render_pct", "gfx_quality", "fps_cap", "gpu_driver", "gpu_ts", "gpu_report", "pause_return", "ndsr_choice2", "ndsr_sharp", "drs2", "ram_saver", "ram_saver_strong", "decouple", "hold60", "vk_adpf_span_any", "full_vegetation", "gsr2_clarity", "gsr2_output", "gsr2_handheld_output", "dlss_sharp", "dlss_mode", "opt_" + Profile.FSR4_SGSR, "scene_res", "res_preset", "aspect", "cheats", "screen_scale",
-            "stretch", "picture_size", "motion_pct", "layer_label", "overlay", "lsfg", "lsfg_mult", "lsfg_target", "lsfg_flow", "vela_fg", "vela_fg_model", VelaNpu.DISPATCH_KEY, FgChoice.LATENCY_KEY, "lsfg_quality", "lsfg_engine", "custom_card"};
+            "stretch", "picture_size", "motion_pct", "layer_label", "overlay", "lsfg", "lsfg_mult", "lsfg_target", "lsfg_flow", "vela_fg", "vela_fg_model", VelaNpu.DISPATCH_KEY, FgChoice.LATENCY_KEY, "lsfg_quality", "lsfg_engine", "custom_card",
+            "app_volume", "lang", "rumble", "xbox_buttons", "panel_pad", "rotation_auto", "pin_threads", "vk_fp16", "vk_classic_rp", "vk_instance", "vk_pso_async", "vk_skip_layers"};
+    /** Stored facts and settings Home does not show, beside GAME_SETTINGS: what a run noted, and what is set in Settings for the running game */
+    private static final java.util.Set<String> NOT_ON_HOME = new java.util.HashSet<>(java.util.Arrays.asList(GAME_SETTINGS));
+    static { java.util.Collections.addAll(NOT_ON_HOME, "own_rate", "vk_facts", "bananas_popped"); }
+
+    /** The stored state Home is made from, to tell whether it changed while a page covered it (MainActivity.homeSignature): every setting but those above, and the game list */
+    static String homeState(Context c) {
+        java.util.TreeMap<String, Object> m = new java.util.TreeMap<>(of(c).getAll());
+        m.keySet().removeIf(k -> { int at = k.indexOf('@'); return NOT_ON_HOME.contains(at < 0 ? k : k.substring(0, at)); });
+        return m + "\n" + new java.util.TreeMap<>(open(c, "games").getAll());
+    }
+
     static void resetGame(Context c, String titleId) {
         SharedPreferences.Editor e = of(c).edit();
         for (String k : GAME_SETTINGS) e.remove(gameKey(k, titleId));
         e.remove(gameKey("lp_mode", titleId));   // Turn Link Play off, retaining the saved host and room for next time.
+        e.remove(gameKey("layer_build", titleId));   // not in the list: Play's state on Home follows it
         for (String k : OVERLAY_KEYS) e.remove(gameKey("overlay_" + k, titleId));
-        TouchControls.lookDefault(c, titleId);   // the on-screen controls' look (their own file)
+        TouchControls.gameDefault(c, titleId);   // the on-screen controls (their own file)
         Profile p = Profile.of(titleId);
         if (p != null) {
             for (Profile.Option opt : p.options) e.remove(gameKey("opt_" + opt.env, titleId));
@@ -685,7 +711,8 @@ final class Prefs {
         if (off) s.add(name); else s.remove(name);
         of(c).edit().putString(gameKey("mods_off", titleId), Mods.encodeOff(s)).commit();
     }
-    static boolean cheatsGame(String titleId) { Profile p = Profile.of(titleId); return p != null && p.cheats; }
+    /** Cheats are the host's own (hle_cheats.c), for any game: the player imports files for the game's build. Some profiles bring a file too (Profile.cheats) */
+    static boolean cheatsGame(String titleId) { return Profile.of(titleId) != null; }
     static boolean cheats(Context c, String titleId) { return cheatsGame(titleId) && of(c).getBoolean(gameKey("cheats", titleId), false); }
     static void cheats(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("cheats", titleId), on).commit(); }
     /** The cheats turned on in the in-game panel, by key (Cheats.Entry.key), kept per game and written into &lt;build&gt;.enabled before each start (Cheats.install) */
@@ -714,6 +741,7 @@ final class Prefs {
     static boolean ramSaverStrong(Context c, String titleId) { return of(c).getBoolean(gameKey("ram_saver_strong", titleId), false); }
     static void ramSaverStrong(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("ram_saver_strong", titleId), on).commit(); }
     static int ramSaverLevel(Context c, String titleId) { return ramSaverStrong(c, titleId) ? 2 : ramSaver(c, titleId) ? 1 : 0; }
+    static void ramSaverLevel(Context c, String titleId, int level) { ramSaver(c, titleId, level > 0); ramSaverStrong(c, titleId, level == 2); }
     /** Game settings › Classic render passes (DM_VK_CLASSIC_RP): VkRenderPasses with imageless framebuffers instead of dynamic rendering. Off by default (a GPU loss on Adreno 830 with Turnip, open) */
     static boolean gpuReport(Context c, String id) { return of(c).getBoolean(gameKey("gpu_report", id), false); }
     static void gpuReport(Context c, String id, boolean on) { of(c).edit().putBoolean(gameKey("gpu_report", id), on).commit(); }
@@ -752,7 +780,7 @@ final class Prefs {
 
     /**
      * Update a game's shaders by themselves (Settings › System, on by default): when a game's library is not this app version's and the dump can make it, Home's check
-     * and Play start the update in the background (Ondevice.autoUpdate, with its quick check first). Off: nothing starts by itself; the card says "Ready · update"
+     * and Play start the update in the background (Ondevice.autoUpdate, with its quick check first). Off: nothing starts by itself; the card says "Update available"
      * and the game's page offers Update shaders
      */
     static boolean autoShaderUpdate(Context c) { return of(c).getBoolean("auto_shader_update", true); }

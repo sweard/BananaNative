@@ -20,7 +20,7 @@ import java.util.Map;
  * the APK has them, the readiness rows (the profile's readiness.tsv: "level|fact|min|what", ';' between rows: Readiness.parseReqs), its status row (playable or
  * bring-up, experimental when absent; dm/games/README.md "Readiness rows"), the shader delta rows (vk_delta.tsv's "from" rows: "version=count", ',' between them),
  * its "stamp" rows ("version:old SHA-256:new SHA-256", ';' between them), what Game resolution sets (resolutionEnv), the RomFS checks (romfsChecks), the GPU
- * timestamp mode (gpuTs), the default Game resolution (window), whether the game is paced or skips late frames (decoupled, frameSkip: "1" or "skip"), dynamic
+ * timestamp mode (gpuTs), the default Game resolution (window), whether the game is paced or skips late frames (decoupled, floatStep, frameSkip: "1", "step" or "skip"), dynamic
  * resolution (drs), the default frame limit (fpsLimit) and whether the game's DLSS runs on the host's stand-in (dlss), and, after the vegetation flag and the
  * option rows, the 3D scene overlays (scenes), the Resolution presets (presets), the Speedhack's layers (skipLayers) and the recommended settings (recommend).
  * A game without a profile here cannot run in this APK (its host has no profile for it): the launcher says so instead of starting it.
@@ -98,7 +98,8 @@ final class Profile {
         return Double.parseDouble(label.substring(0, c)) / Double.parseDouble(label.substring(c + 1)) > 16.0 / 9.0;
     }
     boolean dlss;   // game.tsv has dlss_standin rows (build.gradle dlssOf): the game's DLSS runs on the host's GSR2 stand-in, with its Upscaler modes and sliders (Prefs.dlssGame)
-    boolean decoupled;   // game.tsv has fps_decouple sead (build.gradle decoupleOf "1"): the game's speed follows its measured frame rate, so it gets a frame limit (Prefs.paced)
+    boolean decoupled;   // measured rate or floating-point step, both use the frame limiter
+    boolean floatStep;   // the host follows the window interval until the step gate measures elapsed time
     boolean frameSkip;   // game.tsv has fps_decouple skip (decoupleOf "skip"): late frames skip their present through the game's own draw flag (Prefs.frameSkip)
     String romfsChecks = "";   // game.tsv romfs_check rows (build.gradle romfsChecksOf): "<path>|<line>|<expected or main>", ';' between them (RomfsCheck)
 
@@ -360,9 +361,21 @@ final class Profile {
         return env;
     }
 
-    /** Environment lines ("<ENV>=1") for options enabled for this profile */
-    List<String> optionsEnv(java.util.function.Predicate<String> isOptionOn) {
-        return buildOptionsEnv(options, isOptionOn);
+    /** A recommendation can apply before the pack has been rebuilt with the required hook. */
+    List<String> optionsEnv(File packDir, java.util.function.Predicate<String> isOptionOn) {
+        List<Option> supported = new ArrayList<>();
+        for (Option opt : options) if (opt.isSupported(packDir)) supported.add(opt);
+        return buildOptionsEnv(supported, isOptionOn);
+    }
+
+    /** hasFixupMarker for a line of the file's header (its first lines, all starting with #): stops at the first other line, so a miss does not read the whole table */
+    static boolean fixupHeader(File packDir, String marker) {
+        File f = packDir == null ? null : new File(packDir, "main.fixups.tsv");
+        if (f == null || !f.isFile()) return false;
+        try (BufferedReader r = Files.newBufferedReader(f.toPath(), StandardCharsets.UTF_8)) {
+            for (String line; (line = r.readLine()) != null && line.startsWith("#"); ) if (line.equals("# " + marker + "\t1")) return true;
+        } catch (IOException e) { /* no answer: not there */ }
+        return false;
     }
 
     /** Whether a pack's main.fixups.tsv has "# <marker> 1" */
@@ -373,10 +386,10 @@ final class Profile {
         String target = "# " + marker.trim();
         try (BufferedReader r = Files.newBufferedReader(f.toPath(), StandardCharsets.UTF_8)) {
             String line;
-            while ((line = r.readLine()) != null) {
+            while ((line = r.readLine()) != null && line.startsWith("#")) {
                 if (line.startsWith(target)) {
                     String[] parts = line.split("\\s+");
-                    if (parts.length >= 3 && "1".equals(parts[2])) return true;
+                    if (parts.length >= 3 && marker.trim().equals(parts[1]) && "1".equals(parts[2])) return true;
                 }
             }
         } catch (IOException e) {
@@ -1060,7 +1073,8 @@ final class Profile {
             p.romfsChecks = c.length > 10 ? c[10] : "";
             if (c.length > 11 && !c[11].isEmpty()) p.gpuTs = c[11];
             p.window = c.length > 12 ? c[12] : "";
-            p.decoupled = c.length > 13 && c[13].equals("1");
+            p.floatStep = c.length > 13 && c[13].equals("step");
+            p.decoupled = p.floatStep || (c.length > 13 && c[13].equals("1"));
             p.frameSkip = c.length > 13 && c[13].equals("skip");
             p.drs = c.length > 14 && c[14].equals("1");
             try { p.fpsLimit = c.length > 15 && !c[15].isEmpty() ? Math.max(0, Integer.parseInt(c[15])) : 0; } catch (NumberFormatException e) { p.fpsLimit = 0; }
@@ -1136,7 +1150,7 @@ final class Profile {
         if (of(titleId) != null) return null;
         Profile other = otherPrograms(titleId).isEmpty() ? null : otherPrograms(titleId).get(0);
         if (other != null)   // a dump of the game alone, whose other program (a Switch 2 Edition) this APK runs: say what the dump lacks (Pack.playableIdOf)
-            return Words.s("err_dump_has_only_switch_game", "This dump has only the Switch game (%1$s). This app version runs its %2$s (%3$s), program %4$s of the game, which this dump does not hold. Dump the game again with its Nintendo Switch 2 Edition upgrade, so that the dump holds program %4$s too, then add that dump.", titleId, other.name, other.titleId, program(other.titleId));
+            return Words.s("err_dump_has_only_switch_game", "These game files have only the Switch game (%1$s). This app version runs its %2$s (%3$s), program %4$s of the game, which they do not hold. Dump the game again with its Nintendo Switch 2 Edition upgrade, so that program %4$s is there too, then add that.", titleId, other.name, other.titleId, program(other.titleId));
         return notIncluded(titleId, name);
     }
 

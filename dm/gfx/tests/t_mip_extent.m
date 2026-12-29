@@ -107,6 +107,21 @@ static void plane_case(const char *name,int stencil,int clear_only) {
         char label[96];snprintf(label,sizeof label,"%s_preserved_depth",name);save(label,l,b,n*4);free(b);}
 }
 int main(int argc,char **argv){@autoreleasepool{
+    NVNtextureBuilder tb; h_nvnTextureBuilderSetDefaults(&tb);
+    h_nvnTextureBuilderSetTarget(&tb, NVN_TEXTURE_TARGET_2D_ARRAY);
+    h_nvnTextureBuilderSetFormat(&tb, NVN_FORMAT_RGBA8);
+    h_nvnTextureBuilderSetSize3D(&tb, 128, 128, 4);
+    h_nvnTextureBuilderSetLevels(&tb, 3);
+    NVNtextureView tv; h_nvnTextureViewSetDefaults(&tv);
+    EXPECT("default builder view", 0, h_nvnTextureBuilderGetViewOffset(&tb, &tv));
+    h_nvnTextureViewSetLevels(&tv, 1, 1); h_nvnTextureViewSetLayers(&tv, 2, 1);
+    EXPECT("builder mip and layer", 128 * 128 * 4 + h_nvnTextureBuilderGetStorageSize(&tb) / 2, h_nvnTextureBuilderGetViewOffset(&tb, &tv));
+    NVNblendState bs; h_nvnBlendStateSetDefaults(&bs);
+    h_nvnBlendStateSetAdvancedNormalizedDst(&bs, 1);
+    EXPECT("normalized blend destination", 1, h_nvnBlendStateGetAdvancedNormalizedDst(&bs));
+    h_nvnBlendStateSetAdvancedNormalizedDst(&bs, 0);
+    EXPECT("unnormalized blend destination", 0, h_nvnBlendStateGetAdvancedNormalizedDst(&bs));
+
     setvbuf(stdout,NULL,_IONBF,0);int stencil_only=argc>1&&!strcmp(argv[1],"--stencil-only");setenv("DM_NVN_TBDR",stencil_only?"1":"0",1);mtl_init();NSError *e=nil;
     id<MTLLibrary> lib=[g_dev newLibraryWithSource:@"#include <metal_stdlib>\nusing namespace metal;struct O{float4 p[[position]];float2 uv[[user(locn0)]];};\n"
       "vertex O v(uint n[[vertex_id]]){float2 p[3]={float2(-1,-1),float2(3,-1),float2(-1,3)};return {float4(p[n],.25,1),float2((p[n].x+1)/2,(1-p[n].y)/2)};}\n"

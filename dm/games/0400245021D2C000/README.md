@@ -6,6 +6,8 @@ A Switch 2 game: update v131072 (Ver. 1.0.2 on its title screen), SDK 20.5.15 bu
 
 **Open on Android.** On the same device, the Qualcomm system driver (512.676.53, Vulkan 1.3.128) intermittently crashed during title playback. Faults included `main+0x10e063c` reading a null vtable and `main+0x10935c0` trying to decrement a reference count through an invalid pointer. A diagnostic run with draws and dispatches disabled passed the title crash point. A later run at default settings passed the title, then showed a white screen after the opening movie and crashed at `main+0x18ae540`. Its log reports buffer texture offsets rejected by the driver's 64-byte alignment requirement. A 540p test on December 22 showed a 960×540 scene on the title screen, then crashed at `main+0x22f7c` during user selection. A 432p run reached user selection and then crashed during loading at `libc.so+0x44034` with fault address `0xffffffff1`. The writer of the invalid pointers and any connection between the texture errors and the crashes are unknown.
 
+**Android prewarm (v131072, 2026-12-24, open).** Turnip captures supplied 6 additional [draw recipes](vk_prewarm.tsv). Each measured build and wait took at least 16 ms. Startup and gameplay impact remain unmeasured.
+
 ## What it needs
 
 | Setting | Where | Why |
@@ -82,6 +84,7 @@ The v131072 Thor scan found 133,154 shaders in the [pak and IoStore container](s
 
 ## Found on this game
 
+- [Prepare returns to Home between shaders and the code update](../../../docs/reference/packing.md#prepare-returns-to-home-between-shaders-and-the-code-update-android) (resolved in the launcher, phone retest pending). On an AYN Thor with v131072, the two jobs took 26 minutes combined, including 872 s rewriting main and about 9 minutes finding shaders.
 - [An inline shader probe aborts the game decoder](../../../docs/reference/packing.md#an-inline-shader-probe-aborts-the-game-decoder) (resolved). In the SunaAnko VDB cloud material at offset 3600, a 256-byte candidate declared one payload byte. Rejecting that candidate preserved the four table records in the package. WorldGridMaterial also contained an invalid fill marker. Rejecting that candidate preserved its 451 records.
 - [Unreal packages report that Shaders is not iterable](../../../docs/reference/packing.md#unreal-packages-report-that-shaders-is-not-iterable) (resolved).
 
@@ -98,6 +101,7 @@ The v131072 Thor scan found 133,154 shaders in the [pak and IoStore container](s
 - Texture and sampler words in either order: the G-buffer bound as dummies, a black picture.
 - Buffer textures behind handles in uniform buffers, and rows of finalized descriptors: flat-coloured objects, and a new Metal texture per bind.
 - A deferred write under a false guard: the white-out from bloom.
+- [Clip distances in a mesh vertex block](../../../docs/reference/rendering.md#clip-distances-in-a-mesh-vertex-block) ([#522](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative/issues/522#issuecomment-53068), update 131072, open). MauroRolly validated 5,041 non-indexed mesh conversions offline with both output forms. On a Galaxy S25 with the Qualcomm system driver, the indexed raster test passed 10 of 20 cases with separate outputs and 20 of 20 with grouped outputs. The control failed the same ten cases as before, with a different READFS pixel count. On an Adreno 740, the grouped outputs passed all 20 synthetic cases on both the system driver and Turnip v27.0.0-R3. Adding a per-primitive location and drawing without indices also produced the expected masks for both store forms on both drivers. Gameplay impact remains unverified.
 - Ampere forms with a handle in a register, and SURED's other operations.
 - [TXD through a uniform register kept no handle](../../../docs/reference/shaders.md#txd-through-a-uniform-register-kept-no-handle): reads deleted in 14,079 shaders the playtests have not reached.
 - [Layer entry points with the point size passed by reference](../../../docs/reference/shaders.md#layer-entry-points-with-the-point-size-passed-by-reference): 38 vertex shaders without them.

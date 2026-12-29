@@ -4,6 +4,7 @@
 # https://github.com/Link-248/asterwake/blob/b780cc944a6e59098524bf6292903933411bca85/dm/games/0400486024DEC000/vk_prewarm.bin
 # Original SHA-256 9ddc3a3f9d0fb3616b0c90def708b6fe4d98dc7a41db0c9fa6888b315de54924
 # 2060 records. Draw columns: state, vertex, pixel, optional geometry. Compute column: shader.
+recipe	1
 build	v131072	main=e0f3ccfaf50065ae4ea01eb5aeb13b1a	subsdk0=b0110087a7b339ef74588d3bd0b4dd5d	sdk=1643a838814f9c10c696f930ed681e7f
 state	1	cfmt0=122	dfmt=126	ncolor=1	samples=1	topo=3	gl_depth=1	att0.en=1	att0.src=6	att0.dst=7	att0.srca=6	att0.dsta=7	att0.mask=15
 draw	1	f3ae428ac196e3b0	66871b8dd643382d

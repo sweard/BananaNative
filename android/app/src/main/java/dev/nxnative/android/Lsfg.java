@@ -176,8 +176,7 @@ final class Lsfg {
     }
 
     private static RadioGroup choice(Context c, int[] values, int current, String[] labels, java.util.function.IntConsumer pick) {
-        RadioGroup g = new RadioGroup(c);
-        g.setOrientation(LinearLayout.HORIZONTAL);
+        RadioGroup g = new Ui.RadioRow(c);
         for (int i = 0; i < values.length; i++) {
             RadioButton b = new RadioButton(c);
             b.setText(labels[i]);

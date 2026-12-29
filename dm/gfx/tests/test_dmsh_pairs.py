@@ -179,18 +179,34 @@ class Pairing(unittest.TestCase):
 
 class VariationPairs(unittest.TestCase):
     def test_bnsh_cover_keeps_real_and_depth_only_variations_separate(self):
-        from unittest.mock import patch
         import shader_split as split
+
+        def pixel_code(attribute):
+            code = bytearray(0x68)
+            code[0x48 + attribute] = 1  # generic NVN pixel input mask
+            return bytes(code)
+
         keys = {'v1': ('m#BNSH@0#var0', 'vs', b'', b'v1'),
                 'v2': ('m#BNSH@0#var1', 'vs', b'', b'v2'),
-                'p1': ('m#BNSH@0#var0', 'ps', b'', b'p1')}
-        p2 = ('solo#BNSH@0#var0', 'ps', b'', b'p2')
-        with patch.object(split, 'ps_inputs', side_effect=lambda code: {int(chr(code[-1]))}):
-            self.assertEqual(split.bnsh_cover_pairs(keys, {('v1', 'p1')}, set()), set())
-            keys['p2'] = p2
-            self.assertEqual(split.bnsh_cover_pairs(keys, {('v1', 'p1')}, set()), {('v2', 'p2')})
-            self.assertEqual(split.bnsh_cover_pairs(keys, {('v1', 'p1')}, {('m1', 'p2', 'mesh')}), set())
-            self.assertEqual(split.bnsh_cover_pairs({'v2': keys['v2'], 'p2': p2}, set(), set()), {('v2', 'p2')})
+                'p1': ('m#BNSH@0#var0', 'ps', b'', pixel_code(1))}
+        p2 = ('solo#BNSH@0#var0', 'ps', b'', pixel_code(2))
+        self.assertEqual(split.bnsh_cover_pairs(keys, {('v1', 'p1')}, set()), set())
+        keys['p2'] = p2
+        self.assertEqual(split.bnsh_cover_pairs(keys, {('v1', 'p1')}, set()), {('v2', 'p2')})
+        self.assertEqual(split.bnsh_cover_pairs(keys, {('v1', 'p1')}, {('m1', 'p2', 'mesh')}), set())
+        self.assertEqual(split.bnsh_cover_pairs({'v2': keys['v2'], 'p2': p2}, set(), set()), {('v2', 'p2')})
+
+    def test_bnsh_cover_uses_each_pixel_stages_control_version(self):
+        import shader_split as split
+        ctl = split.CTL_MAGIC + bytes([0xc9]) + bytes(split.NVN2_KEY_CTL - 5)
+        ampere = bytearray(0x80)
+        ampere[0x18 + 31] = 1
+        legacy = bytearray(0x80)
+        legacy[0x48] = 1
+        keys = {'v': ('m#BNSH@0', 'vs', b'', b''),
+                'p1': ('m#BNSH@1', 'ps', ctl, bytes(ampere)),
+                'p2': ('m#BNSH@2', 'ps', b'', bytes(legacy))}
+        self.assertEqual(split.bnsh_cover_pairs(keys, set(), set()), {('v', 'p1'), ('v', 'p2')})
 
     def test_geometry_pairs(self):   # a variation with a vertex and a geometry shader: (vertex, geometry, 'geo'), for geo_pairs.tsv and its mesh library
         import shader_split as split

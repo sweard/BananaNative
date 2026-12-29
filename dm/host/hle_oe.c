@@ -1,6 +1,6 @@
 // nn::oe (application operating environment): on the real device the console state is queried through the am/oe services; the host gives fixed state directly.
 // oe::Initialize is in hle_sdkinit.c, not here.
-// Environment switches: DM_OPMODE=0 handheld / 1 console (default: the profile's op_mode, console unless set; console corresponds to the console-mode render profile); DM_LANG=language code (default en-US; a BCP-47 style tag such as fr-FR is mapped to the console's code, dm_lang_code; the iOS app sets it from the IPA's DMLanguage, main.m).
+// Environment switches: DM_OPMODE=0 (or handheld) handheld / 1 (or docked) console (default: the profile's op_mode, console unless set; console corresponds to the console-mode render profile); DM_LANG=language code (default en-US; a BCP-47 style tag such as fr-FR is mapped to the console's code, dm_lang_code; the iOS app sets it from the IPA's DMLanguage, main.m).
 #include "hle.h"
 #include <ctype.h>
 #include <time.h>
@@ -12,10 +12,19 @@
 // performance handheld) unless DM_OPMODE is set
 static _Atomic int g_opmode = -1;
 __attribute__((weak)) int dm_window_table_opmode(void) { return -1; }   // loader.c; the weak default is for builds without it (the unit tests that include this file)
+// DM_OPMODE's value: a number, or the mode's name. The Linux launcher's settings offer "handheld" and "docked" (linux/appimage/AppRun, launcher.py), and atoi
+// read both as 0: a game set to docked there started handheld. Anything else is read as atoi did, and said: a word that is not a mode started handheld in silence
+static int opmode_of(const char *e) {
+    if (!strcmp(e, "handheld")) return 0;
+    if (!strcmp(e, "docked")) return 1;
+    char *end; long v = strtol(e, &end, 10);
+    if (*e && (end == e || *end)) LOG("[RED] DM_OPMODE=%s: must be 0 or handheld, 1 or docked; read as %ld", e, v);
+    return (int)v;
+}
 int dm_opmode(void) {
     int m = g_opmode;
     if (m < 0) {
-        const char *e = getenv("DM_OPMODE"); int wt = e ? -1 : dm_window_table_opmode(), v = e ? atoi(e) : wt >= 0 ? wt : DM_GAME_OPMODE;
+        const char *e = getenv("DM_OPMODE"); int wt = e ? -1 : dm_window_table_opmode(), v = e ? opmode_of(e) : wt >= 0 ? wt : DM_GAME_OPMODE;
         int exp = -1; atomic_compare_exchange_strong(&g_opmode, &exp, v); m = g_opmode;
         if (wt >= 0) LOG("oe: operation mode %d (%s, the Graphics quality: DM_GFX_QUALITY)", v, v ? "console" : "handheld");
     }

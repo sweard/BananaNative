@@ -60,7 +60,11 @@ int main(void) {
         if (!strcmp(DM_GAME_ID, "04007EF01F8AE000")) assert(!DM_GAME_NMONOLITH_DISPLAY);
         if (!strcmp(DM_GAME_ID, "0400C3F00006E000")) assert(!strcmp(versions[1].version, "1.9.0"));
         if (!row->multi) assert(!dm_catalog_program(1));
-        assert(dm_vk_prewarm_seed && dm_vk_prewarm_compute);
+        assert(dm_vk_prewarm_seed && dm_vk_prewarm_compute && dm_vk_graphics);
+        for (size_t j = 0; j < dm_vk_graphics_count; ++j) {
+            unsigned sample = dm_vk_graphics[17*j+16] & 15;
+            assert(sample && !(sample & (sample-1)));
+        }
         assert(dm_vk_compute_first <= dm_vk_prewarm_compute_count);
         assert(dm_vk_compute_builds);
 #ifdef DM_VK_BUILD_RECIPES

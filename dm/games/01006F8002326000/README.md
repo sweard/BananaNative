@@ -47,11 +47,17 @@ On the Mac: a new game through Tom Nook's counter (name entry on the game's own 
 - The keyboard's ocean background has 8 geometry shaders, which do not translate; the name entry draws without them.
 - Prewarm list: recorded from a fresh save through the counter, the movie and the arrival to the dock (965 lines).
 
+## RomFS mods
+
+Current import check. The [Ralsei Villager](https://gamebanana.com/mods/620449) 3.0.3 ZIP imported 15 model files, two message files and one Bcsv file from `RalseiMod/romfs` on the JVM. The top-level readme stayed out. This checks package selection only. In-game behavior and compatibility with other edits to the same tables remain unverified.
+
 ## Mac routes
 
 - From a fresh save, `DM_KEYS="40:A*51/2,145:B*12/0.4,151:Down,152:Right*4/0.4,154.5:A,155.5:Right*4/0.4,158:A,159:Down*2/0.4,160.5:Left*2/0.4,162:A,163.5:Plus,167:A*4/2,175:Plus,178:A*146/2,179:Plus*30/4"` names the player "tom" on the keyboard, takes the defaults, watches the movie and reaches the dock at about frame 14,100 (470 s).
 
 ## Found on this game
+
+- [Imported mod files sit above the RomFS root](../../../docs/reference/packing.md#imported-mod-files-sit-above-the-romfs-root).
 
 - [Generated frames flash black bands on Turnip](../../../docs/reference/frame-rate.md#generated-frames-flash-black-bands-on-turnip).
 
