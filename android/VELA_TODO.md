@@ -1,5 +1,9 @@
 # Vela NPU TODO for Android
 
+## Vela v0.35.0 · Android bridge
+
+The [SM8850 build](README.md#local-vela-npu-build-for-sm8850) keeps the six existing FSR 4.1.1 graphs and MLFI FG2. Compare group registration and peak HTP memory against `DM_VELA_MULTI_CONTEXTS=0`, including a live serial/concurrent plan change. Compare Instant against `DM_VELA_GFFE=0` on identical pans, disocclusions, cuts and HUD overlays. Device measurements remain open.
+
 ## Vela v0.32.1 · Android port and Turnip Gen8 V41
 
 The [local debug build](README.md#local-vela-npu-build-for-sm8850) retains all six SR graphs and MLFI FG2. See the [V41 device comparison](../dm/games/04007EF01F8AE000/README.md#vela-0321-on-turnip-gen8-v41) for the test conditions and measurements. The v0.32.1 runs cover V41 only.

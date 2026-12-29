@@ -58,7 +58,7 @@ if (velaStage) {
     def fg = file(new File(velaStage, 'assets/vela/fg'))
     def modules = ['activity.spv', 'activity_detail.spv', 'mlfi/edge_snap480_1.spv', 'mlfi/edge_snap480_2.spv', 'mlfi/mlfi_fg2_192_s160_3lvl_u8.bin',
                     'mlfi/pack_mlfi_qrgb.spv', 'mlfi/pack_mlfi_fused.spv', 'mlfi/decode_mlfi_s1.spv',
-                    'mlfi/decode_mlfi_s3.spv', 'mlfi/warp_mlfi.spv', 'mlfi/warp_predict.spv']
+                    'mlfi/decode_mlfi_s3.spv', 'mlfi/warp_mlfi.spv', 'mlfi/warp_predict.spv', 'mlfi/warp_gffe.spv']
     (0..7).each { modules.add("mlfi/pan_est_${it}.spv") }
     def required = modules.collect { new File(fg, it) } as Set
     if (fileTree(fg).files != required)

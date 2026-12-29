@@ -1,4 +1,4 @@
-// Vela v0.32.1 SDR optical flow at t=0.5. Shader bindings and push constants
+// Vela v0.35.0 SDR optical flow at t=0.5. Shader bindings and push constants
 // match npu-layer/npufg. Android owns queue submission, history and presentation.
 struct VelaFgPasses {
     int width{}, height{};
@@ -6,7 +6,7 @@ struct VelaFgPasses {
     static constexpr auto read=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     FgFlow flow;
     FgLowMotion motion;
-    FgPass pack, luma_pack, analyze, flow_decode, edge_snap[2], pan[8], mask_decode, warp, predict;
+    FgPass pack, luma_pack, analyze, flow_decode, edge_snap[2], pan[8], mask_decode, warp, predict, gffe;
     Image flows[2]{}, hud[2]{}, luma[2]{}, mask{}, flow_mid{}, meta_sad{};
     Buffer unused_rgb_buffer{}, activity{}, pan_data{};
     unsigned slot{};
@@ -101,12 +101,22 @@ struct VelaFgPasses {
         try {
             predict.group_height=8;
             predict.init(sr.dev,path/"warp_predict.spv",{sample,sample,sample,sample,store,sample,sample,store},28);
-            return true;
         } catch(const std::exception &error) {
             log((std::string("Vela FG: prediction unavailable: ")+error.what()).c_str());
             predict.destroy(sr.dev);
             return false;
         }
+        if(fv::env_i("DM_VELA_GFFE",1)) {
+            try {
+                gffe.group_height=8;
+                gffe.init(sr.dev,path/"warp_gffe.spv",
+                          {sample,sample,sample,sample,store,sample,sample,store,sample,sample},28);
+            } catch(const std::exception &error) {
+                log((std::string("GFFE unavailable, using two-frame prediction: ")+error.what()).c_str());
+                gffe.destroy(sr.dev);
+            }
+        }
+        return true;
     }
 
     void destroy_flow(VkDevice device) {
@@ -119,7 +129,7 @@ struct VelaFgPasses {
 
     void destroy(VkDevice device) {
         destroy_flow(device);
-        for(auto pass : {&pack,&luma_pack,&analyze,&flow_decode,&mask_decode,&warp,&predict}) pass->destroy(device);
+        for(auto pass : {&pack,&luma_pack,&analyze,&flow_decode,&mask_decode,&warp,&predict,&gffe}) pass->destroy(device);
         for(auto im : {&flows[0],&flows[1],&hud[0],&hud[1],&luma[0],&luma[1],&mask})
             fsr4core::destroy_image(device,*im);
         fsr4core::destroy_buffer(device,unused_rgb_buffer);
@@ -237,7 +247,7 @@ struct VelaFgPasses {
     }
 
     void synthesize(Runtime &sr,VkCommandBuffer cb,const Image &prev,const Image &cur,VkSampler sampler,
-                    const Image &out,bool cut,bool extrapolate=false) {
+                    const Image &out,bool cut,bool extrapolate,const Image *older) {
         const auto color=VK_IMAGE_ASPECT_COLOR_BIT;
         if(!has_prior) {
             auto image=hud[slot^1].image;
@@ -254,10 +264,20 @@ struct VelaFgPasses {
         const struct { int w,h,swap,flags; float t; int mv_w,mv_h; } pc{
             int(out.width),int(out.height),0,hud_update | unbiased | int(cut) | (has_prior ? 0 : reset_hud)
                 | (extrapolate ? advect_flow : 0),extrapolate ? 1.5f : 0.5f,flow.width,flow.height};
-        (extrapolate ? predict : warp).record(cb,out.width,out.height,{FgResource::sample(prev,sampler),FgResource::sample(cur,sampler),
-            FgResource::sample(cut ? cur : flows[slot],sampler),FgResource::sample(cut ? cur : mask,sampler),
-            FgResource::store(out),FgResource::sample(cur,sampler),FgResource::sample(hud[slot^1],sampler),
-            FgResource::store(hud[slot])},&pc,sizeof(pc));
+        const auto a=FgResource::sample(prev,sampler), b=FgResource::sample(cur,sampler);
+        const auto field=FgResource::sample(cut ? cur : flows[slot],sampler);
+        const auto weights=FgResource::sample(cut ? cur : mask,sampler);
+        const auto dst=FgResource::store(out), prior=FgResource::sample(hud[slot^1],sampler);
+        const auto next=FgResource::store(hud[slot]);
+        if(older) {
+            // The previous decoded (and optionally Edge Snapped) field is
+            // still sampled in slot^1. No copy or new flow dispatch is needed.
+            gffe.record(cb,out.width,out.height,{a,b,field,weights,dst,b,prior,next,
+                FgResource::sample(*older,sampler),FgResource::sample(flows[slot^1],sampler)},&pc,sizeof(pc));
+        } else {
+            (extrapolate ? predict : warp).record(cb,out.width,out.height,
+                {a,b,field,weights,dst,b,prior,next},&pc,sizeof(pc));
+        }
         sr.image_barrier(cb,hud[slot].image,color,general,read);
         slot^=1;
         has_prior=!cut;

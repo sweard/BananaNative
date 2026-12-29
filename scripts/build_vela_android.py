@@ -35,7 +35,7 @@ FG_SHADERS = {
     'decode_mlfi_s3': ('ef4b14eedef5dc8489a3340eebf5e72243093334af0dcde93d7c3c914e278a9a', ''),
     'pan_est': ('1ec8e0aac5494087a95fa6984c0a7d534001c7fa0f29dcb87d7d1a02206b3561', ''),
     'edge_snap480': ('5f7189fc500f2eee6ed4011c614d1903a56718ecab8bf57b14e5891b730a5a90', ''),
-    'warp_mlfi': ('7f277a4878d446b459736619b4eaeb2a9d313edc66e04ae16d7ed492bacdd628', '0:0 1:0 2:1 3:1'),
+    'warp_mlfi': ('2ed49f00d190b8f14d5349ab322f8148b42448a912951ab3ebd7cb8d59d3ef95', '0:0 1:0 2:1 3:1'),
 }
 
 
@@ -51,7 +51,10 @@ def variants(name, constants):
     elif name == 'warp_mlfi':
         for output, predict in (('warp_mlfi', 0), ('warp_predict', 1)):
             # No GameMV / RIFE or external occlusion buffer. Edge Snap consumes pan estimates.
-            yield f'{output}.spv', [], f'{constants} 4:{predict} 6:0 7:0 8:{predict} 9:{predict} 10:0 11:0 12:0 13:1'
+            spec = f'{constants} 4:{predict} 6:0 7:0 8:{predict} 9:{predict} 10:0 11:0 12:0 13:1'
+            yield f'{output}.spv', [], spec
+            if predict:
+                yield 'warp_gffe.spv', ['-DWARP_GFFE_HIST=1'], spec
     else:
         yield name + '.spv', [], constants
 
@@ -68,7 +71,10 @@ def check_fg_module(compiler, spv, name):
     if name == 'pan_est':
         valid = 3 in bindings and bindings <= {0, 1, 2, 3}
     elif name == 'warp_mlfi':
-        valid = bindings == {0, 1, 2, 3, 4, 6, 7}
+        expected = {0, 1, 2, 3, 4, 6, 7}
+        if spv.name == 'warp_gffe.spv':
+            expected.update((14, 15))  # Earlier color and flow. No depth in the window path.
+        valid = bindings == expected
     else:
         count = {'decode_mlfi_s1': 5, 'decode_mlfi_s3': 2, 'edge_snap480': 6}.get(name, 3)
         valid = bindings == set(range(count))
@@ -77,7 +83,7 @@ def check_fg_module(compiler, spv, name):
 
 
 def stage_framegen(source, graph, fg, compiler):
-    """Stage Vela v0.32.1 SDR 2x interpolation for MLFI FG2."""
+    """Stage Vela v0.35.0 SDR 2x interpolation for MLFI FG2."""
     target = fg / 'mlfi'
     target.mkdir(parents=True, exist_ok=True)
     for name, flags in [('activity.spv', []), ('activity_detail.spv', ['-DFG_DETAIL'])]:
@@ -89,7 +95,7 @@ def stage_framegen(source, graph, fg, compiler):
         for name, (digest, constants) in FG_SHADERS.items():
             src = source / 'npu-layer/npufg/shaders' / (name + '.comp')
             if hashlib.sha256(src.read_bytes()).hexdigest() != digest:
-                raise ValueError(f'Unexpected Vela v0.32.1 shader: {name}')
+                raise ValueError(f'Unexpected Vela v0.35.0 shader: {name}')
             if name == 'warp_mlfi':
                 local = Path(tmp) / src.name
                 local.write_text(src.read_text())

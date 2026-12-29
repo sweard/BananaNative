@@ -28,12 +28,17 @@ struct FgPass {
     VkPipeline pipeline{};
     uint32_t group_height=16;
 
+    // GFFE keeps Vela's bindings 14 and 15 after the eight Android warp
+    // descriptors. Slots 8..13 belong to desktop pan and BlindHUD resources.
+    static constexpr uint32_t binding(uint32_t i) { return i<8 ? i : i+6; }
+
     void init(VkDevice device,const std::filesystem::path &path,
               std::initializer_list<VkDescriptorType> types,uint32_t constants=0) {
-        VkDescriptorSetLayoutBinding bindings[8]{};
+        VkDescriptorSetLayoutBinding bindings[10]{};
+        if(types.size()>std::size(bindings)) throw std::runtime_error("too many FG bindings");
         uint32_t index=0;
         for(auto type:types) {
-            bindings[index]={index,type,1,VK_SHADER_STAGE_COMPUTE_BIT,nullptr};
+            bindings[index]={binding(index),type,1,VK_SHADER_STAGE_COMPUTE_BIT,nullptr};
             ++index;
         }
         VkDescriptorSetLayoutCreateInfo dsl{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,nullptr,
@@ -67,10 +72,11 @@ struct FgPass {
 
     void bind(VkCommandBuffer cb,std::initializer_list<FgResource> resources,
               const void *constants,uint32_t size) const {
-        VkWriteDescriptorSet writes[8]{};
+        VkWriteDescriptorSet writes[10]{};
+        if(resources.size()>std::size(writes)) throw std::runtime_error("too many FG resources");
         uint32_t index=0;
         for(const auto &r:resources) {
-            writes[index]={VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,nullptr,VK_NULL_HANDLE,index,0,1,
+            writes[index]={VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,nullptr,VK_NULL_HANDLE,binding(index),0,1,
                            r.type,&r.image,&r.buffer,nullptr};
             ++index;
         }
@@ -94,15 +100,16 @@ struct Framegen {
     std::vector<uint8_t> model;
     QnnSystemContext_Handle_t metadata{};
     Qnn_ContextHandle_t context{};
+    HtpGroup::Mode sharing{HtpGroup::Independent};
     Qnn_GraphHandle_t graph{};
     Qnn_Tensor_t input{}, outputs[3]{};
     Runtime::Shared packed, flow_words, weights_words, cut_value;
-    Image history[2]{}, window_crop{};
+    Image history[3]{}, window_crop{};
     VkSampler sampler{};
     VkCommandPool pool{};
     VkCommandBuffer cb{};
     VkFence fence{};
-    uint64_t previous_ticket{};
+    FgHistory sequence;
     static constexpr uint32_t input_width=192, input_height=112;
     static constexpr const char *graph_name="mlfi_fg2_192_s160_3lvl_u8";
     bool pending{};
@@ -120,11 +127,12 @@ struct Framegen {
         vkDestroyCommandPool(sr.dev,pool,nullptr);
         vkDestroyFence(sr.dev,fence,nullptr);
         passes.destroy(sr.dev);
-        for(auto im : {&history[0],&history[1],&window_crop}) fsr4core::destroy_image(sr.dev,*im);
+        for(auto &im:history) fsr4core::destroy_image(sr.dev,im);
+        fsr4core::destroy_image(sr.dev,window_crop);
         vkDestroySampler(sr.dev,sampler,nullptr);
         std::lock_guard lock(sr.htp.gate);
         if(registered_count) sr.q.memDeRegister(registered,registered_count);
-        if(context) sr.q.contextFree(context,nullptr);
+        if(context) sr.close_context(context);
         if(metadata) sr.system.systemContextFree(metadata);
         for(auto tensor : {&packed,&flow_words,&weights_words,&cut_value}) {
             vkDestroyBuffer(sr.dev,tensor->buffer,nullptr);
@@ -169,7 +177,8 @@ struct Framegen {
         registered[registered_count++]=handle;
     }
 
-    void open_graph(const std::filesystem::path &path,int threads) {
+    void open_graph(const std::filesystem::path &path,int plan) {
+        const int threads=vela_fg_threads(plan);
         model=fsr4core::read_bytes(path);
         std::lock_guard lock(sr.htp.gate);
         QCHECK(sr.system.systemContextCreate(&metadata));
@@ -184,8 +193,7 @@ struct Framegen {
             throw std::runtime_error("unexpected FSR4 FG graph");
         if(std::strcmp(g.graphInfoV3.graphName,graph_name)) throw std::runtime_error("unexpected MLFI FG2 graph name");
         auto restore=[&] {
-            QCHECK(sr.q.contextCreateFromBinary(sr.backend_handle,sr.device_handle,nullptr,
-                                               model.data(),model.size(),&context,nullptr));
+            sharing=sr.open_context(g.graphInfoV3,model,context,vela_concurrent(plan));
             QCHECK(sr.q.graphRetrieve(context,g.graphInfoV3.graphName,&graph));
         };
         restore();
@@ -195,7 +203,7 @@ struct Framegen {
             // Discard any partial configuration. The original binary requests four HVX threads.
             __android_log_print(ANDROID_LOG_WARN,"BananaNPU",
                 "FG HVX %d unavailable (%llu), restoring serial HVX 4",threads,static_cast<unsigned long long>(rc));
-            QCHECK(sr.q.contextFree(context,nullptr));
+            QCHECK(sr.close_context(context));
             context=nullptr;
             graph=nullptr;
             restore();
@@ -208,9 +216,9 @@ struct Framegen {
         register_tensor(outputs[2],cut_value,"mean_dy",{1,1,1,1});
     }
 
-    void init(int threads) {
+    void init(int plan) {
         const auto directory=sr.capture_root/"fg/mlfi";
-        open_graph(directory/(std::string(graph_name)+".bin"),threads);
+        open_graph(directory/(std::string(graph_name)+".bin"),plan);
         passes.init(sr,directory,input_width,input_height);
         VkSamplerCreateInfo sampler_info{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
         sampler_info.minFilter=sampler_info.magFilter=VK_FILTER_LINEAR;
@@ -303,26 +311,37 @@ struct Framegen {
                 HtpDispatch::Frame &status,HtpDispatch::Sample &timing,bool extrapolate) {
         const auto start=Clock::now();
         const uint32_t fg_width=frame.target.width, fg_height=frame.target.height;
-        if(history[0].width!=fg_width || history[0].height!=fg_height) {
+        constexpr auto usage=VK_IMAGE_USAGE_TRANSFER_DST_BIT|VK_IMAGE_USAGE_SAMPLED_BIT;
+        if(!history[1].image || history[0].width!=fg_width || history[0].height!=fg_height) {
             wait();
-            for(auto &im:history) {
-                if(im.image) fsr4core::destroy_image(sr.dev,im);
-                im=fsr4core::create_image(sr.pd,sr.dev,fg_width,fg_height,fg_format,
-                                          VK_IMAGE_USAGE_TRANSFER_DST_BIT|VK_IMAGE_USAGE_SAMPLED_BIT);
-            }
+            for(auto &im:history) fsr4core::destroy_image(sr.dev,im);
             passes.resize(sr,fg_width,fg_height);
-            previous_ticket=0;
+            for(unsigned i=0;i<2;++i)
+                history[i]=fsr4core::create_image(sr.pd,sr.dev,fg_width,fg_height,fg_format,usage);
+            sequence={};
             last_midpoint=VK_NULL_HANDLE;
         }
+        begin();  // Retire the previous synthesis before releasing its third image.
+        if(extrapolate && passes.gffe.pipeline && !history[2].image) {
+            try {
+                history[2]=fsr4core::create_image(sr.pd,sr.dev,fg_width,fg_height,fg_format,usage);
+                log("Vela FG2 Instant: GFFE three-frame history enabled");
+            } catch(const std::exception &error) {
+                log((std::string("GFFE history unavailable, using two-frame prediction: ")+error.what()).c_str());
+                passes.gffe.destroy(sr.dev);
+            }
+        } else if(!extrapolate && history[2].image) {
+            fsr4core::destroy_image(sr.dev,history[2]);
+        }
         Image midpoint{frame.midpoint,VK_NULL_HANDLE,frame.midpoint_view,fg_format,fg_width,fg_height};
-        const bool pair=frame.interpolate && previous_ticket && frame.ticket==previous_ticket+1;
+        const auto colors=sequence.advance(frame.ticket,frame.interpolate,history[2].image!=VK_NULL_HANDLE,passes.has_prior);
+        const bool pair=colors.pair;
         status.pair=pair;
-        const auto &current=history[frame.ticket%2];
-        const auto &previous=history[(frame.ticket+1)%2];
+        const auto &current=history[colors.current];
+        const auto &previous=history[colors.previous];
         const auto c=VK_IMAGE_ASPECT_COLOR_BIT;
         constexpr auto general=VK_IMAGE_LAYOUT_GENERAL;
         constexpr auto read=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        begin();
         sr.image_barrier(cb,frame.source,c,general,general);
         transition(current,VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
         copy_window(frame,copy_format,current);
@@ -334,7 +353,6 @@ struct Framegen {
             ownership(packed,VK_ACCESS_SHADER_WRITE_BIT,false);
         }
         send(submit);
-        previous_ticket=frame.ticket;
         wait();   // The host may release the source image as soon as record returns.
         out.pack_ms=Runtime::elapsed(start);
         if(!pair) { passes.motion.reset(); passes.has_prior=false; return; }
@@ -367,7 +385,8 @@ struct Framegen {
             ownership(flow_words,VK_ACCESS_SHADER_READ_BIT,false);
             ownership(weights_words,VK_ACCESS_SHADER_READ_BIT,false);
         }
-        passes.synthesize(sr,cb,previous,current,sampler,midpoint,cut,extrapolate);
+        passes.synthesize(sr,cb,previous,current,sampler,midpoint,cut,extrapolate,
+                          colors.compensate ? &history[colors.older] : nullptr);
         transition(midpoint,general,general);
         send(submit);
         last_midpoint=midpoint.image;
@@ -394,27 +413,33 @@ static int interpolate(bool extrapolate,int selected,const VelaFgInput *input,Vk
     try {
         // QNN cannot change HVX threads after first execution. Drain GPU users
         // of the old graph's buffers before freeing and restoring its context.
-        if(fg && vela_fg_threads(fg->requested)!=vela_fg_threads(plan)) {
+        if(fg && (vela_fg_threads(fg->requested)!=vela_fg_threads(plan) ||
+                  (active->share_contexts && HtpGroup::rebind(fg->sharing,vela_concurrent(fg->requested),
+                                                              vela_concurrent(plan))))) {
             fg->wait();
             delete fg;
             fg=nullptr;
         }
         if(!fg) {
             auto candidate=std::make_unique<Framegen>(*active);
-            candidate->init(vela_fg_threads(plan));
+            candidate->init(plan);
             fg=candidate.release();
         }
         if(fg->requested!=plan || input->ticket==1) {
             fg->requested=plan;
             active->htp.select(plan,fg->configured);
-            fg->previous_ticket=0;
+            fg->sequence={};
         }
         if(extrapolate && !fg->passes.init_predict(*active,active->capture_root/"fg/mlfi"))
             return VELA_FG_NO_PREDICTION;
         fg->record(*input,copy_format,submit,*output,status,timing,extrapolate);
         ok=true;
     } catch(const std::exception &error) {
-        if(fg) fg->passes.motion.reset();
+        if(fg) {
+            fg->sequence={};
+            fg->passes.has_prior=false;
+            fg->passes.motion.reset();
+        }
         log(error.what());
     }
     *stats=active->htp.finish(status,ok,output->busy,output->pack_ms,timing);

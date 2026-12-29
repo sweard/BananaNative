@@ -4,6 +4,7 @@
 #include "schedule.h"
 
 #define VELA_POWER_ENV "DM_VELA_POWER"
+#define VELA_MULTI_CONTEXTS_ENV "DM_VELA_MULTI_CONTEXTS"
 
 typedef VkCommandBuffer (*VelaFlush)(VkFence);
 typedef VkResult (*VelaFgSubmit)(VkCommandBuffer, VkFence);

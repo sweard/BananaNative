@@ -21,6 +21,7 @@
 #include <cstring>
 #include "htp_dispatch.hpp"
 #include "htp_config.hpp"
+#include "htp_context.hpp"
 #include "power_policy.hpp"
 #include "System/QnnSystemInterface.h"
 #include "HTP/QnnHtpDevice.h"
@@ -75,6 +76,8 @@ struct Runtime {
     void (*free_rpc)(void*){};
     int (*fd_of)(void*){};
     HtpDispatch htp;
+    HtpGroup group;
+    const bool share_contexts=fv::env_i(VELA_MULTI_CONTEXTS_ENV,1)!=0;
     HtpPower *power{};
     struct Job {
         QnnSystemContext_Handle_t metadata{};
@@ -174,27 +177,73 @@ struct Runtime {
         }
     }
 
+    // Both callers hold the exclusive dispatch gate until the graph and all
+    // tensor handles are ready. Sharing applies only to HTP working storage.
+    HtpGroup::Mode open_context(const QnnSystemContext_GraphInfoV3_t &g,
+                                const std::vector<uint8_t> &binary,Qnn_ContextHandle_t &handle,
+                                bool parallel_fg=false) {
+        const auto bytes=HtpGroup::spill(g);
+        const auto mode=group.open(share_contexts,parallel_fg,bytes,handle,
+            [&](const QnnContext_Config_t **options,Qnn_ContextHandle_t &ctx) {
+                auto result=q.contextCreateFromBinary(backend_handle,device_handle,options,
+                                                       binary.data(),binary.size(),&ctx,nullptr);
+                if(result==QNN_SUCCESS) return true;
+                const auto *cfg=options ? static_cast<const QnnHtpContext_CustomConfig_t *>(options[0]->customConfig) : nullptr;
+                __android_log_print(ANDROID_LOG_WARN,"BananaNPU",
+                    "%s HTP context option %d rejected (%llu)",g.graphName,cfg ? int(cfg->option) : 0,
+                    static_cast<unsigned long long>(result));
+                return false;
+            });
+        __android_log_print(ANDROID_LOG_INFO,"BananaNPU",
+            "%s HTP context=%s group=%s spill=%llu capacity=%llu",g.graphName,
+            mode==HtpGroup::Concurrent ? "concurrent" : mode==HtpGroup::Sequential ? "sequential" : "independent",
+            mode==HtpGroup::Independent ? "none" : handle==group.root ? "root" : "member",
+            static_cast<unsigned long long>(bytes),
+            static_cast<unsigned long long>(mode==HtpGroup::Independent ? 0 : group.capacity));
+        return mode;
+    }
+
+    Qnn_ErrorHandle_t close_context(Qnn_ContextHandle_t handle) {
+        group.released(handle);
+        return q.contextFree(handle,nullptr);
+    }
+
     Job &open_sr(bool ultra,unsigned kind) {
         auto &slot=models[ultra][kind];
         if(slot) return *slot;
-        auto candidate=std::make_unique<Job>();
-        auto &job=*candidate;
         const auto &spec=shapes[kind];
         std::string name=ultra ? "nf4up_k1h" : "nf4_k1h";
-        job.binary=fsr4core::read_bytes(capture_root/(name+spec.suffix));
+        auto binary=fsr4core::read_bytes(capture_root/(name+spec.suffix));
         std::lock_guard lock(htp.gate);
+        // A failed graph or tensor import must not leave a half-loaded root.
+        unsigned registered=0;
+        auto discard=[&](Job *j) {
+            for(unsigned i=0;i<registered;++i) q.memDeRegister(&j->tensors[i].v2.memHandle,1);
+            if(j->context) close_context(j->context);
+            if(j->metadata) system.systemContextFree(j->metadata);
+            vkDestroyFence(dev,j->fence,nullptr);
+            for(auto &s:j->io) {
+                vkDestroyBuffer(dev,s.buffer,nullptr);
+                vkFreeMemory(dev,s.memory,nullptr);
+                if(s.ptr) free_rpc(s.ptr);
+            }
+            delete j;
+        };
+        std::unique_ptr<Job,decltype(discard)> candidate(new Job{},discard);
+        auto &job=*candidate;
+        job.binary=std::move(binary);
         auto &metadata=job.metadata;
         auto &model=job.binary;
         QCHECK(system.systemContextCreate(&metadata));
         const QnnSystemContext_BinaryInfo_t *info{};
         Qnn_ContextBinarySize_t metadata_size{};
         QCHECK(system.systemContextGetBinaryInfo(metadata,model.data(),model.size(),&info,&metadata_size));
-        if(info->version!=QNN_SYSTEM_CONTEXT_BINARY_INFO_VERSION_3 || info->contextBinaryInfoV3.numGraphs!=1)
+        if(!info || info->version!=QNN_SYSTEM_CONTEXT_BINARY_INFO_VERSION_3 || info->contextBinaryInfoV3.numGraphs!=1)
             throw std::runtime_error("unexpected FSR4 context metadata");
         const auto &g=info->contextBinaryInfoV3.graphs[0];
         if(g.version!=QNN_SYSTEM_CONTEXT_GRAPH_INFO_VERSION_3 || g.graphInfoV3.numGraphInputs!=1 ||
-           g.graphInfoV3.numGraphOutputs!=1) throw std::runtime_error("unexpected FSR4 tensor schema");
-        QCHECK(q.contextCreateFromBinary(backend_handle,device_handle,nullptr,model.data(),model.size(),&job.context,nullptr));
+           g.graphInfoV3.numGraphOutputs!=1 || !g.graphInfoV3.graphName) throw std::runtime_error("unexpected FSR4 tensor schema");
+        open_context(g.graphInfoV3,model,job.context);
         QCHECK(q.graphRetrieve(job.context,g.graphInfoV3.graphName,&job.graph));
         {
             VkFenceCreateInfo f{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
@@ -227,10 +276,11 @@ struct Runtime {
                 QCHECK(q.memRegister(job.context,&desc,1,&handle));
                 tensor.v2.memType=QNN_TENSORMEMTYPE_MEMHANDLE;
                 tensor.v2.memHandle=handle;
+                ++registered;
             }
         }
         // QNN metadata owns the dimension and name strings used by tensors.
-        slot=std::move(candidate);
+        slot.reset(candidate.release());
         return *slot;
     }
 

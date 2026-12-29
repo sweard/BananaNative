@@ -139,7 +139,7 @@ The development app always includes all eligible experimental profiles and shows
 
 See the [Vela NPU TODO](VELA_TODO.md) for the offscreen baseline, device comparisons and remaining work.
 
-The Android bridge uses the Vulkan provider and SDR 2× frame generation shaders from [Vela v0.32.1](https://github.com/zrprod9-cmyk/vela/tree/v0.32.1) (`e724952`). Pass that checkout's `provider/` to `--vela-provider`. The staging script reads the FG2 shader sources from the sibling `npu-layer/npufg/shaders/` directory. Android uses the six FSR 4.1.1 graphs and the MLFI FG2 graph from [NPU Package 40](https://github.com/zrprod9-cmyk/vela/releases/tag/v0.25.1) for SM8850. The Android bridge handles history, queue submission and presentation. Extract `packs/fsr4.wpack` from `vela-npu-user-40.tar.zst`. Compile each of the six graph names listed in [the staging script](../scripts/build_vela_android.py) with the Package 40 Android graph compiler and the X9U's OEM QNN HTP backend:
+The Android bridge uses the Vulkan provider and SDR 2× frame generation shaders from [Vela v0.35.0](https://github.com/zrprod9-cmyk/vela/tree/v0.35.0) (`e3938d5`). Pass that checkout's `provider/` to `--vela-provider`. The staging script reads the FG2 shader sources from the sibling `npu-layer/npufg/shaders/` directory. Android uses the six FSR 4.1.1 graphs and the MLFI FG2 graph from [NPU Package 40](https://github.com/zrprod9-cmyk/vela/releases/tag/v0.25.1) for SM8850. The Android bridge handles history, queue submission and presentation. Extract `packs/fsr4.wpack` from `vela-npu-user-40.tar.zst`. Compile each of the six graph names listed in [the staging script](../scripts/build_vela_android.py) with the Package 40 Android graph compiler and the X9U's OEM QNN HTP backend:
 
 ```sh
 export ADSP_LIBRARY_PATH=/odm/lib/rfsa/adsp
@@ -177,6 +177,8 @@ The in-game status shows requested and active plans, SR/FG thread settings, mean
 
 FG2 compares RGB on a 480×270 grid during input packing. A still pair puts FG in `paused` state and increments `idle`. The game frame is presented directly. Packing and history updates continue, so the first changed pair can run inference with fresh flow and HUD history. SR scheduling is unchanged.
 
+The Android bridge uses QAIRT 2.47 headers. At context creation it requests concurrent HTP resource sharing for FSR 4 and FG2. On backends that reject it, the serial group can share spill-fill memory between SR contexts and serial FG2. Parallel FG2 stays independent in that case. The first graph sets the group capacity to the larger of 32 MiB and its reported requirement. Larger graphs and rejected registrations use standalone contexts. Check `BananaNPU` for the group role, mode and byte counts. Set `DM_VELA_MULTI_CONTEXTS=0` before launch to compare with independent contexts. Run the registration tests with `make -C dm/gfx/tests GAME=<id> QNN_SDK=<absolute QAIRT directory> check_t_vela_context`.
+
 ### FG2 low-motion diagnostics
 
 Set `DM_VELA_LOW_MOTION` before starting the game. Leave it unset or use `0` for the existing filtered grid. Mode `1` measures [native-resolution RGB changes](../docs/reference/frame-rate.md#fg2-low-motion-detection-android) alongside that grid and still uses the grid decision. Mode `2` pauses on identical RGB or a third consecutive pair with dispersed one-level noise. Both diagnostic modes cost additional GPU reads. If the optional pipeline cannot load, the original grid remains available.
@@ -199,6 +201,8 @@ The in-game panel applies changes live. A manual `DM_VELA_LATENCY` line in an en
 | 0 | Fast | Same order and midpoint guard. A delayed original can take the next available refresh after the midpoint. |
 | 1 | Instant | Queue the original before inference, then predict half a source frame ahead. |
 | 2 | Max Smooth | Keep midpoint order and allow the first slot up to one source period of existing lead. |
+
+Instant also uses `warp_gffe.spv` once there are three consecutive real frames and a valid previous flow. The window path supplies SDR color and the previous decoded flow, without game depth. The first pair uses two-frame prediction. Resizes, gaps, cuts, idle pairs and skipped inference invalidate history. The two-frame path remains available if the pipeline or third image cannot be created, or with `DM_VELA_GFFE=0` at launch. Other modes keep two color images.
 
 With display timing and grid pacing, `DM_VELA_PACING=1` tightens the first presentation target for Fast and Instant. The second image still follows the fractional refresh grid. The default is off.
 
