@@ -31,13 +31,22 @@ class Wiring(unittest.TestCase):
         for source, group in ((rows, 'KEYS'), (prefs, 'GAME_SETTINGS')):
             self.assertIn('FgChoice.LATENCY_KEY', source.split('String[] ' + group + ' = {', 1)[1].split('}', 1)[0])
         self.assertIn('latencyRows(c, plansBox, titleId, update)', rows)
-        self.assertIn('boolean vela = ch == FG2 || ch == FgChoice.FAST_HARDWARE', rows)
-        self.assertIn('plansBox.setVisibility(vela ? View.VISIBLE : View.GONE)', rows)
-        self.assertIn('dispatchBox.setVisibility(ch == FG2 ? View.VISIBLE : View.GONE)', rows)
+        self.assertIn('plansBox.setVisibility(npu ? View.VISIBLE : View.GONE)', rows)
         self.assertIn('if (mode == follow) e.remove(k)', rows)
         self.assertIn('"DM_VELA_LATENCY=" + FgChoice.latency(', vela)
         self.assertIn('env.add(latencyEnv(c, id))', vela)
         self.assertIn('w.write("env " + latencyEnv(c, id)', vela)
+
+    def test_fg2_target(self):
+        rows = (JAVA / 'Lsfg.java').read_text()
+        prefs = (JAVA / 'Prefs.java').read_text()
+        vela = (JAVA / 'VelaNpu.java').read_text()
+        for source, group in ((rows, 'KEYS'), (prefs, 'GAME_SETTINGS')):
+            self.assertIn('FgChoice.TARGET_KEY', source.split('String[] ' + group + ' = {', 1)[1].split('}', 1)[0])
+        self.assertIn('targetRows(c, plansBox, titleId, update)', rows)
+        self.assertIn('env.add(targetEnv(c, id))', vela)
+        self.assertIn('w.write("env " + targetEnv(c, id)', vela)
+        self.assertIn('"DM_VELA_FG_TARGET=" + FgChoice.target(', vela)
 
     def test_launcher_uses_fgchoice(self):
         l = (JAVA / 'Lsfg.java').read_text(encoding='utf-8')

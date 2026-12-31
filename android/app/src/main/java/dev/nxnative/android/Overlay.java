@@ -236,7 +236,9 @@ final class Overlay {
         SpannableStringBuilder s = new SpannableStringBuilder("●");
         s.setSpan(new ForegroundColorSpan(level >= 0 ? DOT[level] : Color.GRAY), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         boolean fresh = Native.fps(rate);
-        s.append(fresh ? String.format(Locale.ROOT, rate[3] == 1 ? " %.0f\u2192%.0f fps" : " %.0f fps", rate[0], rate[1]) : " -- fps");
+        // Fractional FG2 can skip the latest pair while the measured second still contains generated frames.
+        boolean generating = rate[3] == 1 || (rate[6] > 0 && rate[3] == 2 && rate[1] > rate[0]);
+        s.append(fresh ? String.format(Locale.ROOT, generating ? " %.0f\u2192%.0f fps" : " %.0f fps", rate[0], rate[1]) : " -- fps");
         float chip = socTemp;
         if (!Float.isNaN(chip)) s.append(String.format(Locale.ROOT, " \u00b7 %.0f°C", chip));
         else if (socRead) {
@@ -268,16 +270,17 @@ final class Overlay {
             s.setSpan(new RelativeSizeSpan(1.3f), s.length() - 1, s.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             if (fps) s.append(" ");
         }
-        String cap = fps && fresh && rate[3] == 2 ? displayCap(Native.frameGenStatus()) : null;   // on, but the panel's refresh leaves no generated frame
+        boolean fg2Paused = fps && fresh && rate[6] > 0 && rate[3] == 2 && rate[1] <= rate[0];
+        String cap = fps && fresh && rate[6] <= 0 && rate[3] == 2 ? displayCap(Native.frameGenStatus()) : null;
         if (fps) {
             if (!fresh) s.append("-- fps");
-            else if (cap != null) s.append(String.format(Locale.ROOT, "%.0f fps", rate[0]));   // not "30→30": nothing is generated
+            else if (cap != null || fg2Paused) s.append(String.format(Locale.ROOT, "%.0f fps", rate[0]));
             else if (rate[3] == 1 || rate[3] == 2) s.append(String.format(Locale.ROOT, "%.0f→%.0f fps", rate[0], rate[1]));
             else s.append(String.format(Locale.ROOT, "%.0f fps", rate[0]));
         }
         if (fps && fresh) line(s, String.format(Locale.ROOT, "%.1f ms", rate[2]));
-        if (fps && (rate[3] == 1 || rate[3] == 2)) line(s, rate[6] == FgChoice.FAST_HARDWARE
-                ? Tx.s(R.string.vela_fast_hardware) : rate[6] > 0 ? Tx.s(R.string.vela_fg2) + " 2×" : Lsfg.overlayWord(ctx, game));
+        if (fps && (rate[3] == 1 || rate[3] == 2)) line(s, rate[6] > 0 ? Tx.s(R.string.vela_fg2) : Lsfg.overlayWord(ctx, game));
+        if (fg2Paused) line(s, Tx.s(R.string.prepare_paused));
         if (cap != null) { line(s, "not generating"); line(s, cap); }   // two short lines: the block sits in the bar beside the picture
         if (fps && rate[3] < 0) line(s, rate[6] > 0 ? Tx.s(R.string.vela_no_fg) : "no LSFG");
         if (gpu && fresh && rate[5] >= 0) line(s, String.format(Locale.ROOT, "GPU %.1f ms", rate[5]));

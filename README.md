@@ -1,6 +1,6 @@
 # Banana Native NPU
 
-This fork adds FSR 4 upscaling and 2× frame generation on Snapdragon 8 Elite Gen 5 phones (SM8850, HTP v81). This build uses [Vela v0.35.0](https://github.com/zrprod9-cmyk/vela/tree/v0.35.0) with **MLFI FG2** on the NPU and **Fast Hardware** on GPUs with compatible QCOM block matching.
+This fork adds FSR 4 upscaling and 2× frame generation on Snapdragon 8 Elite Gen 5 phones (SM8850, HTP v81). This build uses [Vela v0.35.0](https://github.com/zrprod9-cmyk/vela/tree/v0.35.0) and **MLFI FG2** as its only NPU frame generation model.
 
 **[Download the Native FG + MLFI FG2 preview for 8e5 (e0cafdcd, 127.9 MiB)](https://github.com/sweard/BananaNative/releases/download/npu-8e5-e0cafdcd/banana-native-npu-e0cafdcd-8e5.apk)** · [Release notes and SHA-256](https://github.com/sweard/BananaNative/releases/tag/npu-8e5-e0cafdcd) · [Build instructions](android/README.md#local-vela-npu-build-for-sm8850)
 

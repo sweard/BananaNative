@@ -1707,6 +1707,7 @@
     <string name="vela_dispatch_b">B · Паралельно · 4 / 2</string>
     <string name="vela_dispatch_c">C · Послідовно · 4 / 2</string>
     <string name="vela_dispatch_adaptive">Адаптивний · 4 / 2</string>
+    <string name="vela_unlimited">Без обмежень</string>
     <string name="vela_latency">Затримка генерації кадрів</string>
     <string name="vela_latency_balanced">За замовчуванням (баланс)</string>
     <string name="vela_latency_fast">Fast (швидка реакція)</string>
@@ -1714,7 +1715,6 @@
     <string name="vela_latency_smooth">Max Smooth (найплавніший рух)</string>
     <string name="vela_latency_follow">Глобальне налаштування · %1$s</string>
     <string name="vela_no_fg">без FG на NPU</string>
-    <string name="vela_fast_hardware">Vela Fast Hardware 2×</string>
     <string name="vela_fg2">MLFI FG2</string>
     <string name="vela_fg">Vela NPU 2× (%1$s)</string>
     <string name="vela_fg_experimental">Vela NPU 2× (%1$s, експериментально)</string>

@@ -50,8 +50,7 @@ int vela_init(VkInstance, VkPhysicalDevice, VkDevice, uint32_t, PFN_vkGetInstanc
 int vela_upscale(const VelaScene *, VkCommandBuffer *, VelaFlush, VkImageView *, double *);
 int vela_upscale_timed(const VelaScene *, VkCommandBuffer *, VelaFlush, VkImageView *, double *, VelaSrTiming *);
 // A defined format reinterprets the crop's bytes in the window format before scaling.
-// IDs 2 through 5 are legacy MLFI aliases.
-enum { VELA_FG_OFF, VELA_FG_MLFI_FG2, VELA_FG_FAST_HARDWARE=6 };
+enum { VELA_FG_OFF, VELA_FG_MLFI_FG2 };
 // Separate symbol so a host never sends a midpoint after the real frame
 // when paired with a bridge that only supports interpolation.
 enum { VELA_FG_NO_PREDICTION = 3 };

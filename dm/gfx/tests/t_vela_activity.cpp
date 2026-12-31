@@ -62,17 +62,6 @@ static void low_motion() {
 }
 
 int main() {
-    // An odd half-size level samples ceil(w/2)*ceil(h/2) luma values.
-    constexpr unsigned n=481*271;
-    auto classify=[](FgBlockStats s) { return s.state(961,541); };
-    assert(classify({})==FgBlockStats::Still);
-    assert(classify({n*20,0,n*150,n/3})==FgBlockStats::Moving);
-    assert(classify({n*50,0,n*55,0})==FgBlockStats::Moving);
-    assert(classify({n*50,0,n*51,n/2})==FgBlockStats::Moving);
-    assert(classify({n*40,0,n*41,0})==FgBlockStats::Moving);
-    assert(classify({n*60,0,n*150,n/3})==FgBlockStats::Cut);
-    assert(classify({n*15,n*150,n*50,n/2})==FgBlockStats::Cut);
-    assert(classify({n*24,0,n*100,n*3/4})==FgBlockStats::Cut);
     low_motion();
     FgActivity activity{};
     assert(!activity.mlfi_cut());

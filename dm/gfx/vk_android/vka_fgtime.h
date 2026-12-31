@@ -8,6 +8,47 @@
 #define VKA_FGTIME_H
 #include <stdint.h>
 
+// FG2 can add at most one image per original. Measure only the game's
+// submissions, starting with originals alone so FIFO waits from generated
+// frames cannot make an already sufficient native rate look too low.
+enum { VKFT_MEASURE, VKFT_PAUSE, VKFT_HISTORY_ONLY, VKFT_GENERATE };
+typedef struct {
+    int target, limit, frames, state;
+    double start, last, fps, credit;
+} vkft_rate;
+
+static inline int vkft_fg2_step(vkft_rate *r, int target, int limit, double t, int reset) {
+    if (target != 60 && target != 90 && target != 120) target = 0;
+    double dt = t - r->last;
+    if (reset || target != r->target || limit != r->limit || dt <= 0 || dt > 0.25) {
+        *r = (vkft_rate){.target = target, .limit = limit, .start = t, .last = t};
+        if (target) return VKFT_MEASURE;
+    }
+    r->last = t;
+    if (!target) return r->state = VKFT_GENERATE;
+    r->frames++;
+    double elapsed = t - r->start;
+    if (elapsed >= 0.4) {
+        r->fps = r->frames / elapsed;
+        r->start = t;
+        r->frames = 0;
+        // Allow nominal 59.94 Hz and use hysteresis near the threshold.
+        r->state = r->fps >= target * (r->state == VKFT_PAUSE ? 0.96 : 0.99) ? VKFT_PAUSE : VKFT_GENERATE;
+    }
+    if (r->state != VKFT_GENERATE) return r->state;
+
+    // Deduct the original from the available slots. Carry fractional
+    // slots (e.g. one midpoint every other frame for 60 -> 90), but
+    // never accumulate a burst of catch-up work after a late frame.
+    r->credit += dt * target - 1;
+    if (r->credit > 1.5) r->credit = 1.5;
+    if (r->credit < -1) r->credit = -1;
+    if (r->credit < 0.5) return VKFT_HISTORY_ONLY;
+    r->credit -= 1;
+    return VKFT_GENERATE;
+}
+
+
 // Game tickets go back to NVN unchanged. A generated slot normally has ID zero.
 // For a trace only, place its ID in the half opposite nearby game tickets.
 static inline uint32_t vkft_id(uint64_t ticket, uint64_t game, uint64_t seq) {

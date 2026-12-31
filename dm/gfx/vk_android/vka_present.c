@@ -1447,7 +1447,7 @@ static void *present_main(void *arg) {
             vka_fps_note(present_one(&gi, ng == 1 && !early), 1);
         }
         it.first = !ng;
-        it.hold = ng ? hold : game_period;
+        it.hold = ng || hold > 0 ? hold : game_period;
         int shown = early ? it.early_shown : present_one(&it, 0);
 #ifdef NX_LINUX
         if (shown) { g_hold.game = 1; if (g_hold.up && nx_linux_hold_over()) hold_free(); }

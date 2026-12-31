@@ -275,7 +275,7 @@ static int init_once(void) {
     }
     VLOG("pipeline binary support: VK_KHR_pipeline_binary %d, pipelineBinaries %u", binaries, bf.pipelineBinaries);
 #endif
-    const char *dext[36]; uint32_t ndext = 0;
+    const char *dext[32]; uint32_t ndext = 0;
     { char q[700]; size_t qn = 0; q[0] = 0;   // the vendor's own extensions (tile properties, render pass transforms ...): what a tiler-specific path could use
       for (uint32_t i = 0; i < nde && qn < sizeof q; i++) if (strstr(de[i].extensionName, "_QCOM_")) qn += (size_t)snprintf(q + qn, sizeof q - qn, " %s", de[i].extensionName + 3);
       if (qn) VLOG("device extensions of the vendor:%s", q); }
@@ -292,7 +292,6 @@ static int init_once(void) {
     if (placed) dext[ndext++] = VK_EXT_MAP_MEMORY_PLACED_EXTENSION_NAME;
     int x_fd = has_ext(de, nde, VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME);
     int want_npu = getenv("DM_VELA_ROOT") != NULL;
-    int x_bm = want_npu && has_ext(de, nde, VK_QCOM_IMAGE_PROCESSING_EXTENSION_NAME);
     int x_dma = want_npu && x_fd && has_ext(de, nde, VK_EXT_EXTERNAL_MEMORY_DMA_BUF_EXTENSION_NAME) &&
                 has_ext(de, nde, VK_EXT_QUEUE_FAMILY_FOREIGN_EXTENSION_NAME);
     int x_desc = x_dma && has_ext(de, nde, VK_EXT_DESCRIPTOR_BUFFER_EXTENSION_NAME) &&
@@ -444,44 +443,9 @@ static int init_once(void) {
     float prio = 1.f;
     VkDeviceQueueCreateInfo qci = {VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, .queueFamilyIndex = V.qf, .queueCount = 1, .pQueuePriorities = &prio};
     VkDeviceCreateInfo dci = {VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, .pNext = &f2, .queueCreateInfoCount = 1, .pQueueCreateInfos = &qci, .enabledExtensionCount = ndext, .ppEnabledExtensionNames = dext};
-    // The launcher can switch engines live. Check the actual R8 image usage
-    // and 8x8 SAD region before enabling the optional block matcher.
-    VkPhysicalDeviceImageProcessingFeaturesQCOM bm = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_PROCESSING_FEATURES_QCOM};
-    if (x_bm && x_push) {
-        VkPhysicalDeviceFeatures2 probe = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &bm};
-        vk.vkGetPhysicalDeviceFeatures2(V.pd, &probe);
-        VkPhysicalDeviceImageProcessingPropertiesQCOM limits = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_PROCESSING_PROPERTIES_QCOM};
-        VkPhysicalDeviceProperties2 props = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &limits};
-        vk.vkGetPhysicalDeviceProperties2(V.pd, &props);
-        VkFormatProperties3 fmt = {VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_3};
-        VkFormatProperties2 query = {VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_2, .pNext = &fmt};
-        PFN_vkGetPhysicalDeviceFormatProperties2 formats =
-            (PFN_vkGetPhysicalDeviceFormatProperties2)vk.vkGetInstanceProcAddr(V.inst, "vkGetPhysicalDeviceFormatProperties2");
-        if (formats) formats(V.pd, VK_FORMAT_R8_UNORM, &query);
-        VkImageFormatProperties image;
-        const VkFormatFeatureFlags2 required = VK_FORMAT_FEATURE_2_BLOCK_MATCHING_BIT_QCOM |
-            VK_FORMAT_FEATURE_2_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
-        if (bm.textureBlockMatch && limits.maxBlockMatchRegion.width >= 8 && limits.maxBlockMatchRegion.height >= 8 &&
-            (fmt.optimalTilingFeatures & required) == required &&
-            vk.vkGetPhysicalDeviceImageFormatProperties(V.pd, VK_FORMAT_R8_UNORM, VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
-                VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLE_BLOCK_MATCH_BIT_QCOM, 0, &image) == VK_SUCCESS) {
-            bm.textureBoxFilter = bm.textureSampleWeighted = VK_FALSE;
-            bm.pNext = &f2;
-            dci.pNext = &bm;
-            dext[dci.enabledExtensionCount++] = VK_QCOM_IMAGE_PROCESSING_EXTENSION_NAME;
-        }
-    }
     void vka_kgsl_before(int has_ext), vka_kgsl_after(int has_hint); vka_kgsl_before(x_ph);   // the kernel contexts the device's queue gets (the KGSL floor below)
     const VkAllocationCallbacks *vka_hostmem_device_callbacks(int driver_id);   // vka_hostmem.c: the arena on Qualcomm's driver (DM_VK_HOSTMEM_ARENA)
-    const VkAllocationCallbacks *callbacks = vka_hostmem_device_callbacks((int)pdr0.driverID);
-    r = vk.vkCreateDevice(V.pd, &dci, callbacks, &V.dev);
-    if (r && dci.pNext == &bm) {
-        VLOG("Vela Fast Hardware device request rejected (%d), retrying without block matching", r);
-        dci.pNext = &f2;
-        dci.enabledExtensionCount = ndext;
-        r = vk.vkCreateDevice(V.pd, &dci, callbacks, &V.dev);
-    }
-    if (r) { VRED("vkCreateDevice %d", r); return 0; }
+    if ((r = vk.vkCreateDevice(V.pd, &dci, vka_hostmem_device_callbacks((int)pdr0.driverID), &V.dev))) { VRED("vkCreateDevice %d", r); return 0; }
 #define D(f) vk.f = (PFN_##f)vk.vkGetDeviceProcAddr(V.dev, #f);
     VKA_DEVICE_FNS(D)
 #undef D
@@ -581,11 +545,6 @@ static int init_once(void) {
     V.vela_fg40 = V.vela_fg && f12.shaderFloat16 && f2.features.shaderInt16 &&
                   f2.features.shaderStorageImageExtendedFormats && f2.features.shaderStorageImageWriteWithoutFormat &&
                   (p11.subgroupSupportedStages & VK_SHADER_STAGE_COMPUTE_BIT) && (p11.subgroupSupportedOperations & fg_ops) == fg_ops;
-    VkSubgroupFeatureFlags bm_ops = fg_ops | VK_SUBGROUP_FEATURE_ARITHMETIC_BIT;
-    V.vela_bm = dci.pNext == &bm && f12.shaderFloat16 && f2.features.shaderStorageImageExtendedFormats &&
-                f2.features.shaderStorageImageWriteWithoutFormat && V.max_push >= 10 &&
-                (p11.subgroupSupportedStages & VK_SHADER_STAGE_COMPUTE_BIT) && (p11.subgroupSupportedOperations & bm_ops) == bm_ops;
-    if (want_npu) VLOG("Vela Fast Hardware: QCOM image processing %d block match %d", x_bm, V.vela_bm);
     V.subgroup_stages = p11.subgroupSupportedStages; V.subgroup_ops = p11.subgroupSupportedOperations;
     V.tb_align_u = (uint32_t)p13.uniformTexelBufferOffsetAlignmentBytes; V.tb_single_u = p13.uniformTexelBufferOffsetSingleTexelAlignment != 0;
     V.tb_align_s = (uint32_t)p13.storageTexelBufferOffsetAlignmentBytes; V.tb_single_s = p13.storageTexelBufferOffsetSingleTexelAlignment != 0;

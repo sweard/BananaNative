@@ -197,8 +197,48 @@ static void response_modes(void) {
     }
 }
 
+static void fg2_targets(void) {
+    const int targets[] = {60, 90, 120};
+    for (int i = 0; i < 3; i++) {
+        vkft_rate r = {0};
+        int target = targets[i], step = -1;
+        double t = 1;
+        for (int n = 0; n < target; n++) {
+            step = vkft_fg2_step(&r, target, 0, t, !n);
+            CHECK(step == VKFT_MEASURE || step == VKFT_PAUSE, "%d: native-only start", target);
+            if (n + 1 < target) t += 1.001 / target;
+        }
+        CHECK(step == VKFT_PAUSE, "%d: pause at nominal rate", target);
+        for (int n = 0; n < target; n++)
+            step = vkft_fg2_step(&r, target, 0, t += 1.0 / (0.98 * target), 0);
+        CHECK(step == VKFT_PAUSE, "%d: avoid toggling near the threshold", target);
+        for (int n = 0; n < target; n++)
+            step = vkft_fg2_step(&r, target, 0, t += 2.0 / target, 0);
+        CHECK(step == VKFT_GENERATE, "%d: resume at half rate", target);
+        for (int n = 0; n < target; n++)
+            step = vkft_fg2_step(&r, target, 0, t += 1.0 / target, 0);
+        CHECK(step == VKFT_PAUSE, "%d: pause again on recovery", target);
+        CHECK(vkft_fg2_step(&r, target, 0, t += 1, 0) == VKFT_MEASURE, "long gap");
+        CHECK(vkft_fg2_step(&r, target, 30, t += 0.01, 0) == VKFT_MEASURE, "change game limit");
+        CHECK(vkft_fg2_step(&r, 0, 30, t += 0.01, 0) == VKFT_GENERATE, "unlimited");
+        CHECK(vkft_fg2_step(&r, 72, 30, t += 0.01, 0) == VKFT_GENERATE, "unknown target");
+    }
+    const int rates[][3] = {{30,60,30}, {30,120,30}, {40,60,20}, {45,90,45}, {60,90,30}, {60,120,60}, {90,60,0}};
+    for (unsigned i = 0; i < sizeof rates / sizeof *rates; i++) {
+        vkft_rate r = {0};
+        int fps = rates[i][0], target = rates[i][1], ng = 0;
+        for (int n = 0; n < 5 * fps; n++) {
+            int step = vkft_fg2_step(&r, target, 0, 1 + (double)n / fps, !n);
+            if (n >= fps) ng += step == VKFT_GENERATE;
+        }
+        CHECK(abs(ng - 4 * rates[i][2]) <= 1, "%d -> %d: %d generated in four seconds", fps, target, ng);
+        CHECK(vkft_fg2_step(&r, target == 60 ? 90 : 60, 0, 6, 0) == VKFT_MEASURE, "change live target");
+    }
+}
+
 int main(int argc, char **argv) {
     response_modes();
+    fg2_targets();
     midpoint_deadline();
     spike_feedback();
     midpoint_lead();

@@ -72,7 +72,7 @@ static const char *const g_live[] = {"DM_VK_PICTURE_ASPECT", "DM_VK_SWAP_RB", "D
                                      "DM_VK_CHUNK", "DM_VK_FSR4_SGSR", "DM_VK_GSR2_OUTPUT", "DM_VK_PASS_CLEARS", "DM_VK_DS_CLEAR_PASS", "DM_VK_PASS_KEEP", "DM_VK_DYN_FILTER", "DM_VK_PROF", "DM_VK_ROWS", "DM_VK_SYNCLOG", "DM_VK_UBWC", "DM_VK_IMG_UPGRADE", "DM_VK_DONE_LAST", "DM_VK_AFF_REPLAY", "DM_VK_AFF_ALL",
                                      "DM_VK_NANSCAN_DUMP", "DM_VK_TEX_STATS", "DM_VK_TEX_STATS_FULL", "DM_VK_TEX_STATS_LINES", "DM_VK_TEX_STATS_DRAWS", "DM_VK_TEX_STATS_TABLE", "DM_VK_RT_LOG", "DM_VK_RT_LOG_LINES", "DM_VK_VB_FILTER", "DM_VK_ENC_BATCH", "DM_VK_ENC_SPIN", "DM_VK_BAR_KEEP", "DM_VK_BAR_SCOPED", "DM_VK_UB_DEFER_OUTSIDE", "DM_VK_DRV_MEMO", "DM_VK_PUSH_DELTA", "DM_VK_UPLOAD_MT", "DM_VK_UPLOAD_MT_MIN",
                                      "DM_VK_DLSS_DIRECT", "DM_VK_DLSS_FIT", "DM_VK_FG_SPIKE",
-                                     "DM_VELA_DISPATCH", "DM_VELA_LATENCY", "DM_VELA_PACING", "DM_VELA_FG", "DM_FG_TIMINGS", "DM_LSFG", "DM_LSFG_MULT", "DM_LSFG_TARGET", "DM_LSFG_FLOW", "DM_VK_DISPATCH_ORDER",
+                                     "DM_VELA_DISPATCH", "DM_VELA_LATENCY", "DM_VELA_PACING", "DM_VELA_FG", "DM_VELA_FG_TARGET", "DM_FG_TIMINGS", "DM_LSFG", "DM_LSFG_MULT", "DM_LSFG_TARGET", "DM_LSFG_FLOW", "DM_VK_DISPATCH_ORDER",
                                      "DM_VK_NDSR", "DM_VK_NDSR_SHARP", "DM_VK_NDSR_INPUT", "DM_VK_PRESENT_NEAREST", "DM_VK_PRESENT_SCALE", NULL};   // (the Upscaler: the in-game panel sends the first, second and fourth; Screen scaling the last)
 static int in(const char *const *t, const char *k) { for (; *t; t++) if (!strcmp(*t, k)) return 1; return 0; }
 

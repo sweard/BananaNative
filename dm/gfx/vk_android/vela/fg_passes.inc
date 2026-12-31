@@ -5,7 +5,6 @@ struct VelaFgPasses {
     static constexpr auto general=VK_IMAGE_LAYOUT_GENERAL;
     static constexpr auto read=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     FgFlow flow;
-    FgBlockMatch fast;
     FgLowMotion motion;
     FgPass pack, luma_pack, analyze, flow_decode, edge_snap[2], pan[8], mask_decode, warp, predict, gffe;
     Image flows[2]{}, hud[2]{}, luma[2]{}, mask{}, flow_mid{}, meta_sad{};
@@ -54,25 +53,18 @@ struct VelaFgPasses {
             }
         }
         flow_decode.init(sr.dev,path/"decode_mlfi_s1.spv",{buffer,store,sample,sample,sample},28);
+        for(auto &im:flows)
+            im=fsr4core::create_image(sr.pd,sr.dev,flow.width,flow.height,VK_FORMAT_R16G16B16A16_SFLOAT,
+                                      VK_IMAGE_USAGE_STORAGE_BIT|VK_IMAGE_USAGE_SAMPLED_BIT);
     }
 
-    void init(Runtime &sr,const std::filesystem::path &path,int input_w,int input_h,bool hardware) {
+    void init(Runtime &sr,const std::filesystem::path &path,int input_w,int input_h) {
         width=input_w;
         height=input_h;
         constexpr auto sample=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         constexpr auto buffer=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
         constexpr auto store=VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
         pack.group_height=luma_pack.group_height=analyze.group_height=mask_decode.group_height=warp.group_height=8;
-        constexpr auto usage=VK_IMAGE_USAGE_STORAGE_BIT|VK_IMAGE_USAGE_SAMPLED_BIT;
-        for(auto &im:flows)
-            im=fsr4core::create_image(sr.pd,sr.dev,flow.width,flow.height,VK_FORMAT_R16G16B16A16_SFLOAT,usage);
-        warp.init(sr.dev,path/(hardware ? "warp_mlfi_bm.spv" : "warp_mlfi.spv"),
-                  {sample,sample,sample,sample,store,sample,sample,store},28);
-        if(hardware) {
-            fast.init(sr,path);
-            mask=fsr4core::create_image(sr.pd,sr.dev,flow.width,flow.height,VK_FORMAT_R8G8B8A8_UNORM,usage);
-            return;
-        }
         motion.mode=FgLowMotion::select(std::getenv("DM_VELA_LOW_MOTION"));
         if(motion.mode!=FgLowMotion::Off) {
             try {
@@ -90,6 +82,8 @@ struct VelaFgPasses {
         pack.init(sr.dev,path/"pack_mlfi_fused.spv",{sample,sample,buffer},16);
         mask_decode.init(sr.dev,path/"decode_mlfi_s3.spv",{buffer,store},12);
         init_flow(sr,path);
+        warp.init(sr.dev,path/"warp_mlfi.spv",{sample,sample,sample,sample,store,sample,sample,store},28);
+        constexpr auto usage=VK_IMAGE_USAGE_STORAGE_BIT|VK_IMAGE_USAGE_SAMPLED_BIT;
         mask=fsr4core::create_image(sr.pd,sr.dev,width,height,VK_FORMAT_R8G8B8A8_UNORM,usage);
         for(auto &im:luma) im=fsr4core::create_image(sr.pd,sr.dev,480,270,VK_FORMAT_R8G8B8A8_UNORM,usage);
         // The provider maps host-visible buffers during allocation.
@@ -106,8 +100,7 @@ struct VelaFgPasses {
         constexpr auto store=VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
         try {
             predict.group_height=8;
-            predict.init(sr.dev,path/(fast.sampler ? "warp_predict_bm.spv" : "warp_predict.spv"),
-                         {sample,sample,sample,sample,store,sample,sample,store},28);
+            predict.init(sr.dev,path/"warp_predict.spv",{sample,sample,sample,sample,store,sample,sample,store},28);
         } catch(const std::exception &error) {
             log((std::string("Vela FG: prediction unavailable: ")+error.what()).c_str());
             predict.destroy(sr.dev);
@@ -116,7 +109,7 @@ struct VelaFgPasses {
         if(fv::env_i("DM_VELA_GFFE",1)) {
             try {
                 gffe.group_height=8;
-                gffe.init(sr.dev,path/(fast.sampler ? "warp_gffe_bm.spv" : "warp_gffe.spv"),
+                gffe.init(sr.dev,path/"warp_gffe.spv",
                           {sample,sample,sample,sample,store,sample,sample,store,sample,sample},28);
             } catch(const std::exception &error) {
                 log((std::string("GFFE unavailable, using two-frame prediction: ")+error.what()).c_str());
@@ -135,7 +128,6 @@ struct VelaFgPasses {
     }
 
     void destroy(VkDevice device) {
-        fast.destroy(device);
         destroy_flow(device);
         for(auto pass : {&pack,&luma_pack,&analyze,&flow_decode,&mask_decode,&warp,&predict,&gffe}) pass->destroy(device);
         for(auto im : {&flows[0],&flows[1],&hud[0],&hud[1],&luma[0],&luma[1],&mask})
@@ -145,7 +137,6 @@ struct VelaFgPasses {
     }
 
     void resize(Runtime &sr,uint32_t w,uint32_t h) {
-        if(fast.sampler) fast.resize(sr,w,h);
         for(auto &im:hud) {
             if(im.image) fsr4core::destroy_image(sr.dev,im);
             im=fsr4core::create_image(sr.pd,sr.dev,(w+1)/2,(h+1)/2,VK_FORMAT_R8G8_UNORM,
@@ -276,17 +267,16 @@ struct VelaFgPasses {
         const auto a=FgResource::sample(prev,sampler), b=FgResource::sample(cur,sampler);
         const auto field=FgResource::sample(cut ? cur : flows[slot],sampler);
         const auto weights=FgResource::sample(cut ? cur : mask,sampler);
-        const auto occ=FgResource::sample(fast.sampler && !cut ? fast.occlusion : cur,sampler);
         const auto dst=FgResource::store(out), prior=FgResource::sample(hud[slot^1],sampler);
         const auto next=FgResource::store(hud[slot]);
         if(older) {
             // The previous decoded (and optionally Edge Snapped) field is
             // still sampled in slot^1. No copy or new flow dispatch is needed.
-            gffe.record(cb,out.width,out.height,{a,b,field,weights,dst,occ,prior,next,
+            gffe.record(cb,out.width,out.height,{a,b,field,weights,dst,b,prior,next,
                 FgResource::sample(*older,sampler),FgResource::sample(flows[slot^1],sampler)},&pc,sizeof(pc));
         } else {
             (extrapolate ? predict : warp).record(cb,out.width,out.height,
-                {a,b,field,weights,dst,occ,prior,next},&pc,sizeof(pc));
+                {a,b,field,weights,dst,b,prior,next},&pc,sizeof(pc));
         }
         sr.image_barrier(cb,hud[slot].image,color,general,read);
         slot^=1;

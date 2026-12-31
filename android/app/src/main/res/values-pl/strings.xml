@@ -1707,6 +1707,7 @@
     <string name="vela_dispatch_b">B · Równolegle · 4 / 2</string>
     <string name="vela_dispatch_c">C · Szeregowo · 4 / 2</string>
     <string name="vela_dispatch_adaptive">Adaptacyjne · 4 / 2</string>
+    <string name="vela_unlimited">Bez limitu</string>
     <string name="vela_latency">Opóźnienie generowania klatek</string>
     <string name="vela_latency_balanced">Domyślnie (tryb zrównoważony)</string>
     <string name="vela_latency_fast">Fast (szybka reakcja)</string>
@@ -1714,7 +1715,6 @@
     <string name="vela_latency_smooth">Max Smooth (największa płynność)</string>
     <string name="vela_latency_follow">Użyj ustawienia globalnego · %1$s</string>
     <string name="vela_no_fg">brak FG na NPU</string>
-    <string name="vela_fast_hardware">Vela Fast Hardware 2×</string>
     <string name="vela_fg2">MLFI FG2</string>
     <string name="vela_fg">Vela NPU 2× (%1$s)</string>
     <string name="vela_fg_experimental">Vela NPU 2× (%1$s, eksperymentalne)</string>

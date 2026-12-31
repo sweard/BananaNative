@@ -603,6 +603,7 @@ DM_USERS	developer	Game			text			both
 DM_VARIABLE_STEP	developer	Performance			text			both							
 DM_VELA_DISPATCH	internal	Graphics			text			both						selected in the supported game settings	
 DM_VELA_FG	internal	Graphics			text			both						selected in the supported game settings	
+DM_VELA_FG_TARGET	internal	Graphics			text			both						selected in the supported game settings	
 DM_VELA_FLOW	developer	Graphics			text			both							
 DM_VELA_GFFE	developer	Graphics			text			both							
 DM_VELA_LATENCY	advanced	Graphics	Frame generation latency		choice	Default (balanced)=-1;Fast=0;Instant=1;Max Smooth=2	Default (balanced)	both		Frame generation > Frame generation latency					live

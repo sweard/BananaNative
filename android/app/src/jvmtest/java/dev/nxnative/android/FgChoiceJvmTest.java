@@ -64,7 +64,7 @@ public final class FgChoiceJvmTest {
         v.m.put("vela_fg", true);
         check(FgChoice.vela(v, g), "legacy Vela default");
         v.m.put("vela_fg@" + g, false);
-        for (int id : new int[] {1, 2}) {
+        for (int id : new int[] {1, 2, 6}) {
             v.m.put("vela_fg_model", id);
             check(FgChoice.vela(v, null) && FgChoice.vela(v, o) && !FgChoice.vela(v, g), "Vela inheritance");
             v.m.put("vela_fg_model@" + g, id);
@@ -76,13 +76,22 @@ public final class FgChoiceJvmTest {
         check(!FgChoice.vela(v, o), "GPU overrides old Vela default");
         v.m.put("vela_fg_model@" + g, 99);
         check(!FgChoice.vela(v, g), "unknown Vela selection");
-        v.m.put("vela_fg_model", FgChoice.FAST_HARDWARE);
-        check(FgChoice.velaModel(v, o) == 6 && FgChoice.velaModel(v, g) == 0, "hardware inheritance and unknown override");
-        v.m.put("vela_fg_model@" + g, 2);
-        check(FgChoice.velaModel(v, g) == 1, "retired engine still uses FG2");
-        v.m.put("vela_fg_model@" + g, FgChoice.FAST_HARDWARE);
-        v.m.put("vela_fg_model", 1);
-        check(FgChoice.velaModel(v, g) == 6 && FgChoice.velaModel(v, o) == 1, "per-game hardware");
+
+        Mem rates = new Mem();
+        String rate = FgChoice.TARGET_KEY, ownRate = OwnSetting.key(rate, g);
+        rates.m.put("lsfg_target", 120);
+        check(FgChoice.target(rates, g) == 0, "independent of LSFG");
+        for (int fps : new int[]{0, 60, 90, 120}) {
+            rates.m.put(rate, fps);
+            check(FgChoice.target(rates, null) == fps && FgChoice.target(rates, g) == fps, "inherit FG2 target");
+            rates.m.put(ownRate, 0);
+            check(FgChoice.target(rates, g) == 0 && FgChoice.target(rates, o) == fps, "explicit unlimited");
+            rates.m.put(ownRate, 90);
+            check(FgChoice.target(rates, g) == 90 && FgChoice.target(rates, null) == fps, "local FG2 target");
+            rates.m.remove(ownRate);
+        }
+        rates.m.put(rate, 144);
+        check(FgChoice.target(rates, g) == 0, "unknown FG2 target");
 
         // The host uses -1 for the midpoint, not for inheritance.
         Mem latency = new Mem();

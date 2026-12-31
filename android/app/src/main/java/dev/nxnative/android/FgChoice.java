@@ -21,6 +21,13 @@ final class FgChoice {
     static final int OFF = -1, LSFG = 0, NATIVE = 1;   // the engines: nxhost_framegen_engine's true is Native FG
     static final String KEY = "lsfg_engine";
 
+    // Zero explicitly keeps the original 2x behavior, even with a global target.
+    static final String TARGET_KEY = "vela_fg_target";
+    static int target(OwnSetting.Store s, String titleId) {
+        int fps = OwnSetting.num(s, TARGET_KEY, titleId, 0);
+        return fps == 60 || fps == 90 || fps == 120 ? fps : 0;
+    }
+
     // Matches vkft_response in vka_fgtime.h. An explicit -1 pins the midpoint
     // for one game even when the global choice changes.
     static final String LATENCY_KEY = "vela_latency";
@@ -46,20 +53,16 @@ final class FgChoice {
     /** OFF, or the engine */
     static int choice(OwnSetting.Store s, String titleId) { return on(s, titleId) ? engine(s, titleId) : OFF; }
 
-    // Vela used a separate engine key (1 and 2) and per-engine presets. Both
-    // saved engines now use FG2. The shared on/off switch still takes precedence.
-    static final int FAST_HARDWARE = 6;  // DM_VELA_FG, after retired IDs 2..5
-    static int velaModel(OwnSetting.Store s, String titleId) {
+    // Preserve old Vela selections (including ID 6 from v13-v15) as FG2.
+    // The shared on/off switch still takes precedence.
+    static boolean vela(OwnSetting.Store s, String titleId) {
         int global = s.num("vela_fg_model", s.bool("vela_fg", false) ? 1 : 0);
-        int choice = global;
-        if (titleId != null) {
-            String old = OwnSetting.key("vela_fg", titleId);
-            int inherited = s.has(old) ? (s.bool(old, false) ? 1 : 0) : global;
-            choice = s.num(OwnSetting.key("vela_fg_model", titleId), inherited);
-        }
-        return choice == FAST_HARDWARE ? choice : choice == 1 || choice == 2 ? 1 : 0;
+        if (titleId == null) return global == 1 || global == 2 || global == 6;
+        String old = OwnSetting.key("vela_fg", titleId);
+        int inherited = s.has(old) ? (s.bool(old, false) ? 1 : 0) : global;
+        int choice = s.num(OwnSetting.key("vela_fg_model", titleId), inherited);
+        return choice == 1 || choice == 2 || choice == 6;
     }
-    static boolean vela(OwnSetting.Store s, String titleId) { return velaModel(s, titleId) != 0; }
 
     /** The writes for a pick (OFF or an engine) of a game (titleId null: the main screen's default) */
     static List<Op> pick(String titleId, int choice) {
