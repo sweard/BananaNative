@@ -1,0 +1,27 @@
+dm/tools/tests/test_android_soctemp.py
+  s_e6f3a9cfd31b88::t_c612f1781ca7aa 45-51
+dm/games/040074F013262001/README.md
+  s_e6f3a9cfd31b88::t_b747cf4dc2afd4 140-143
+docs/reference/frame-rate.md
+  s_e6f3a9cfd31b88::t_b747cf4dc2afd4 730-736
+android/app/src/main/java/dev/nxnative/android/SocTemp.java
+  s_e6f3a9cfd31b88::t_b747cf4dc2afd4 20-21,45
+docs/agents/symptoms.md
+  s_e6f3a9cfd31b88::t_7cc034af9450ed 862
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b267ae29759637d033c2b08f0653b9032588c142",
+  "prompts": {},
+  "sessions": {
+    "s_e6f3a9cfd31b88": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c9e3-c7e4-7b72-8a4f-3bf040a56439",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
