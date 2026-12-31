@@ -71,6 +71,7 @@ static _Atomic int g_gfz_wait;
 static _Atomic int g_gs;
 static int detclock_cfg(void);
 static uint64_t wall_guest_ns(void);
+uint64_t guest_ticks(void);
 #ifndef DM_CNT_FAST_TEST
 static inline uint64_t host_cntvct(void) {
 #if defined(__aarch64__)
@@ -190,7 +191,17 @@ static int detclock_cfg(void) {
     return c;
 }
 static uint64_t wall_guest_ns(void) { return atomic_load(&g_gfz) ? atomic_load(&g_gfrozen) : now_ns() - atomic_load(&g_glag); }
-uint64_t guest_ns(void) { return atomic_load(&g_gdet_on) ? atomic_load(&g_gdet) : wall_guest_ns(); }
+static uint64_t det_guest_ns(void) { return atomic_load(&g_gdet_on) ? atomic_load(&g_gdet) : wall_guest_ns(); }
+// The guest clock in ns: the system counter below, converted, so the two never part. The fast clock runs at the CPU counter's nominal rate from one calibration, now_ns() at the
+// rate NTP steers CLOCK_MONOTONIC to: read apart, GPU timestamps (guest_ns) left the game's ticks by 6.5 us a second on an Odin 3 (5 ms after 13 minutes), and Mario Kart World,
+// which takes a frame's GPU time from one to the other, went to present interval 2 more and more. Until the game's first tick read calibrates
+// the counter it is now_ns(), where the counter then starts: a host thread may ask before the modules are loaded (hle_hid.c shake_note), and dm_sdk_ounce would keep that answer
+uint64_t guest_ns(void) {
+    int ounce = atomic_load_explicit(&g_cnt_ounce, memory_order_acquire);
+    if (detclock_cfg() || ounce < 0) return det_guest_ns();
+    uint64_t t = guest_ticks();
+    return ounce ? t * 32 : (uint64_t)((__uint128_t)t * 625 / 12);
+}
 // The system counter on that clock: 19.2 MHz on the Switch, 31.25 MHz (32 ns a tick) on the Switch 2, whose SDK reads cntpct_el0 and converts with that rate
 // (nn::os::GetSystemTickFrequency answers 0x1dcd650, sdk 20.5.19 Ounce). Read at 19.2 MHz, every tick span a Switch 2 game measured came out 1.63 times too short, and the
 // same clock's GPU timestamps 1.63 times too late: Donkey Kong Bananza's frame-rate controller took its frame for seconds long and held it at 20 fps (present interval 3)
@@ -198,7 +209,7 @@ uint64_t guest_ticks(void) {
     uint64_t out;
     if (cnt_fast_try_read(&out)) return out;
     int ounce = dm_sdk_ounce();
-    if (detclock_cfg()) return ounce ? guest_ns() / 32 : guest_ns() * 12 / 625;
+    if (detclock_cfg()) return ounce ? det_guest_ns() / 32 : det_guest_ns() * 12 / 625;
     // Serialize slow-path reads with disable/enable transitions so the monotonic floor is always up to date.
     // Re-check the fast clock before checking cnt_fast_blocked(): a suspend/freeze may have raised g_cnt_inhibit
     // before acquiring g_cnt_mu to disable the still-active calibration.
@@ -208,7 +219,7 @@ uint64_t guest_ticks(void) {
         cnt_fast_enable_locked(ounce, 0);
         if (cnt_fast_try_read(&out)) { pthread_mutex_unlock(&g_cnt_mu); return out; }
     }
-    uint64_t t = ounce ? guest_ns() / 32 : guest_ns() * 12 / 625;
+    uint64_t t = ounce ? wall_guest_ns() / 32 : wall_guest_ns() * 12 / 625;
     if (t < g_cnt_last_ticks) t = g_cnt_last_ticks;
     g_cnt_last_ticks = t;
     pthread_mutex_unlock(&g_cnt_mu);

@@ -7,7 +7,11 @@
 enum { VKAP_MAX = 512 };
 enum { VKAP_BASELINE, VKAP_COMPUTE, VKAP_COMBINED };
 typedef struct { uint64_t binding, a, b, c; } vkap_key;
-typedef struct { VkPipelineLayout layout; uint32_t n; vkap_key w[VKAP_MAX]; } vkap_state;
+typedef struct { VkPipelineLayout layout; uint32_t n; vkap_key *w; } vkap_state;
+
+static inline int vkap_valid(const VkWriteDescriptorSet *w) {
+    return w->descriptorCount == 1 && (w->dstBinding | w->dstArrayElement) <= UINT16_MAX;
+}
 
 static inline vkap_key vkap_descriptor(const VkWriteDescriptorSet *w) {
     vkap_key k = {.binding = (uint64_t)w->dstBinding | (uint64_t)w->dstArrayElement << 16 | (uint64_t)w->descriptorType << 32};
@@ -19,13 +23,14 @@ static inline vkap_key vkap_descriptor(const VkWriteDescriptorSet *w) {
 }
 
 // Diagnostic reference for the two variants without in-place comparison.
-// Materialize all keys, check equality, scan for changes, then copy. Reuse
+// Materialize all keys, check equality, scan for changes, then swap. Reuse
 // the regular snapshot format so both paths share every invalidation site.
 static inline int vkap_snapshot(vkap_state *prev, VkPipelineLayout layout, const VkWriteDescriptorSet *writes,
                                 uint32_t n, int dedup, int delta, VkWriteDescriptorSet *changed) {
-    static vkap_key next[VKAP_MAX];   // single replay worker
+    // The single replay worker rotates one spare buffer between both bind points.
+    static vkap_key spare[VKAP_MAX], *next = spare;
     for (uint32_t i = 0; i < n; i++) {
-        if (writes[i].descriptorCount != 1) { prev->n = 0; return -1; }
+        if (!vkap_valid(&writes[i])) { prev->n = 0; return -1; }
         next[i] = vkap_descriptor(&writes[i]);
     }
     size_t bytes = n * sizeof *next;
@@ -36,7 +41,8 @@ static inline int vkap_snapshot(vkap_state *prev, VkPipelineLayout layout, const
         if (prev->w[i].binding != next[i].binding) { count = 0; break; }
         if (memcmp(&prev->w[i], &next[i], sizeof *next)) changed[count++] = writes[i];
     }
-    memcpy(prev->w, next, bytes);
+    vkap_key *old = prev->w;
+    prev->w = next; next = old;
     prev->layout = layout;
     prev->n = n;
     return count ? count : -1;
@@ -53,7 +59,7 @@ static inline int vkap_diff(vkap_state *prev, VkPipelineLayout layout, const VkW
     int count = 0;
     for (; i < n && (same || delta); i++) {
         const VkWriteDescriptorSet *w = &writes[i];
-        if (w->descriptorCount != 1) { prev->n = 0; return -1; }
+        if (!vkap_valid(w)) { prev->n = 0; return -1; }
         vkap_key k = vkap_descriptor(w);
         vkap_key *old = &prev->w[i];
         if (!memcmp(old, &k, sizeof k)) continue;
@@ -63,7 +69,7 @@ static inline int vkap_diff(vkap_state *prev, VkPipelineLayout layout, const VkW
         *old = k;
     }
     for (; i < n; i++) {
-        if (writes[i].descriptorCount != 1) { prev->n = 0; return -1; }
+        if (!vkap_valid(&writes[i])) { prev->n = 0; return -1; }
         prev->w[i] = vkap_descriptor(&writes[i]);
     }
     prev->layout = layout;

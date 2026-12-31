@@ -431,6 +431,19 @@ static uint64_t alias_run_end(uint64_t p, uint64_t end, int mapped) {
     }
     return end;
 }
+// Layout archives may live in physical alias pages. Validate and copy under
+// the same lock as UnmapPhysicalMemory. A null destination only queries.
+int dm_guest_alias_read(uint64_t addr, void *out, size_t len) {
+    uintptr_t base = (uintptr_t)g_alias;
+    if (!base || !len || addr < base || len > g_alias_cap || addr - base > g_alias_cap - len) return 1;
+    uint64_t first = (addr - base) >> 12, end = ((addr - base + len - 1) >> 12) + 1;
+    pthread_mutex_lock(&g_map_lock);
+    int bad = !guest_page_mapped(addr & ~(uintptr_t)0xfff) || alias_run_end(first, end, 1) != end;
+    if (!bad && out) memcpy(out, (const void *)(uintptr_t)addr, len);
+    pthread_mutex_unlock(&g_map_lock);
+    return bad;
+}
+
 static void alias_query(uint64_t addr, uint64_t *base, uint64_t *size, int *mapped) {
     uint64_t p = (addr - (uintptr_t)g_alias) >> 12, lo = p;
     *mapped = (atomic_load(&g_alias_bits[p >> 6]) >> (p & 63)) & 1;
@@ -1215,3 +1228,17 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
         regs[0] = 0; return 0;
     }
 }
+
+#if PLAT_ANDROID
+// A single-byte conditional store is the only batch operation offered to companion modules.
+int dm_duo_exchange(uint64_t a, uint8_t expected, uint8_t value) {
+    pthread_mutex_lock(&g_map_lock);
+    int ok = dm_guest_heap_readable(a, 1);
+    if (ok) {
+        dm_guest_write_prepare((void *)a, 1);
+        ok = __atomic_compare_exchange_n((uint8_t *)a, &expected, value, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
+    }
+    pthread_mutex_unlock(&g_map_lock);
+    return ok;
+}
+#endif

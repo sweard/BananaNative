@@ -714,6 +714,28 @@ final class ShaderLibs {
         return line;
     }
 
+    /**
+     * Whether a split's map (have) has every key of the profile's (want), wherever it found them: pack_android.py's rule, and the one for a program n &gt; 0. Its split reads
+     * two RomFS, and the second one's sources start with the name of the folder it lies in (shader_split.py): an .nx and a folder dump of one build differ there, and
+     * a dump with the original game beside the edition can have more keys. One row in memory at a time, and the profile's keys
+     */
+    static boolean holdsKeys(File want, File have) throws IOException {
+        Set<String> keys = new HashSet<>();
+        try (BufferedReader in = Files.newBufferedReader(want.toPath(), StandardCharsets.UTF_8)) {
+            for (String l; (l = nextMapRow(in)) != null; ) { String k = rowKey(l); if (k != null) keys.add(k); }
+        }
+        if (keys.isEmpty()) return false;
+        try (BufferedReader in = Files.newBufferedReader(have.toPath(), StandardCharsets.UTF_8)) {
+            for (String l; !keys.isEmpty() && (l = nextMapRow(in)) != null; ) { String k = rowKey(l); if (k != null) keys.remove(k); }
+        }
+        return keys.isEmpty();
+    }
+
+    private static String rowKey(String row) {
+        String[] c = row.split("\t", 6);
+        return c.length > 4 && c[0].endsWith(".bin") ? c[3] : null;
+    }
+
     /** The keys of a shader_map.tsv (column 4 of its package rows, as pack_android.py map_keys reads them) */
     static Set<String> mapKeys(File map) throws IOException {
         Set<String> keys = new HashSet<>();

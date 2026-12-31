@@ -30,6 +30,8 @@ zip_store	.pak:.ucas:.utoc:.mp4:.webm:.txt:.metallib
 depth_mode	zero
 
 # ---- Memory ----
+# Chapter 1 repeatedly retires pools on the render thread while the GPU is busy.
+pool_giveback	async
 # Unreal Engine 5.4: nninitStartup reserves one 62 GB region for the engine; the rewriter's engine-wide rules cut the FMallocBinned3 constructor call (the host runs Unreal's heap on a malloc zone, dm/tools/ue_malloc.py,
 # hle_uemalloc.c) and give the region what the alias region has room for, 4.06 GB (dm/tools/ue_region.py, hle_svc.c); the SDK's node area is cut to 62 MB (dm/tools/sdk_patches.py, the SDK-wide rule). Engage's 5 GB block:
 # 256 MB in front + 4.375 GB alias region + 256 MB stacks + 128 MB heap. Mapped up to +3.00 GB in the alias region in the first habitat. The NPDM declares 20 MB of system resource, so virtual address memory is on

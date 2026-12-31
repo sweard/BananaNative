@@ -7,6 +7,72 @@
 #define VKA_PLACE_H
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
+
+// The temporary copy and the replacement anonymous mapping both start at
+// zero. Remember only runs we wrote. If the list fills, include all gaps
+// between later writes in the final run (the temporary copy has zeros there).
+enum { VKP_RUNS = 64 };
+typedef struct { size_t lo, hi; } vkp_run;
+typedef struct { unsigned n; vkp_run run[VKP_RUNS]; } vkp_saved;
+static inline void vkp_save_run(vkp_saved *s, size_t lo, size_t hi) {
+    if (s->n && (s->run[s->n - 1].hi == lo || s->n == VKP_RUNS))
+        s->run[s->n - 1].hi = hi;
+    else s->run[s->n++] = (vkp_run){lo, hi};
+}
+// One readable, page-aligned protection run. Stop each copy at a hole or
+// the run boundary, even when the restore list has overflowed.
+static inline void vkp_save_pages(vkp_saved *s, uint8_t *dst, const uint8_t *src, size_t lo, size_t hi) {
+    static const uint8_t zero[4096];
+    size_t start = lo;
+    for (size_t a = lo; a < hi; a += sizeof zero) {
+        uint64_t first;
+        memcpy(&first, src + a, sizeof first);
+        if (first || memcmp(src + a, zero, sizeof zero)) continue;
+        if (start < a) {
+            memcpy(dst + start, src + start, a - start);
+            vkp_save_run(s, start, a);
+        }
+        start = a + sizeof zero;
+    }
+    if (start < hi) {
+        memcpy(dst + start, src + start, hi - start);
+        vkp_save_run(s, start, hi);
+    }
+}
+static inline size_t vkp_restore(const vkp_saved *s, uint8_t *dst, const uint8_t *src) {
+    size_t bytes = 0;
+    for (unsigned i = 0; i < s->n; i++) {
+        vkp_run r = s->run[i];
+        memcpy(dst + r.lo, src + r.lo, r.hi - r.lo);
+        bytes += r.hi - r.lo;
+    }
+    return bytes;
+}
+
+// One bit per 4 KiB in a 128 KiB block. Round partial system calls up
+// to the actual host page before projecting them into this mask.
+static inline uint32_t vkp_mask(uintptr_t start, uintptr_t limit, uintptr_t page) {
+    unsigned first = (unsigned)((start & (131072 - 1)) & ~(page - 1)) >> 12;
+    uintptr_t bytes = limit - (start & ~(uintptr_t)(131072 - 1));
+    unsigned end = bytes >= 131072 ? 32 : (unsigned)((bytes + page - 1) & ~(page - 1)) >> 12;
+    return (UINT32_MAX << first) & (UINT32_MAX >> (32 - end));
+}
+
+// A successful join predicts the footprint of a later pool reusing the
+// same guest allocation. Expand only the first placement, never move a
+// segment a command may already have recorded.
+typedef struct { uint64_t base, size, lo, hi; } vkp_history;
+static inline int vkp_expand(vkp_history h, uint64_t base, uint64_t size, uint64_t granule, uint64_t *lo, uint64_t *hi) {
+    if (h.base != base || h.size != size || h.lo < base || h.hi > base + size ||
+        h.lo > *lo || h.hi < *hi || h.hi - h.lo <= *hi - *lo) return 0;
+    // A previous join can include page padding or a partial granule.
+    // parts_mark may only publish complete granules (including the tail).
+    if (!granule || (h.lo - base) % granule || (h.hi != base + size && (h.hi - base) % granule)) return 0;
+    *lo = h.lo;
+    *hi = h.hi;
+    return 1;
+}
 
 // 1 = the pool [mem, mem + size) is placed by parts (part_min 0: never; a pool of less than two granules is placed whole, a part would be most of it)
 static inline int vkp_by_parts(uint64_t size, uint64_t part_min, uint64_t granule) {

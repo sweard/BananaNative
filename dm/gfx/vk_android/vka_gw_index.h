@@ -46,3 +46,20 @@ static inline int gw_next(const gw_index *ix, int i) {
     int next = vksx_next(ix->bits, ix->active, i);
     return next < 0 ? ix->active : next;
 }
+
+// A partial upload must not advance the last full upload's sequence. A
+// fence can complete after the prepare scan and before this query, and
+// the CPU's dirty rows need not cover any of that write. Pending opaque
+// stores can lower the cap. Known pending bytes require the full overlay.
+static inline int gw_direct(gw_index *ix, const gw_t *log, int count,
+                            uint64_t lo, uint64_t hi, uint64_t done,
+                            uint64_t previous, uint64_t *seen) {
+    for (int i = gw_first(ix, log, count, lo, hi); i < count; i = gw_next(ix, i)) {
+        const gw_t *w = &log[i];
+        if ((w->fence && w->fence <= done) || w->hi <= lo || w->lo >= hi) continue;
+        if (w->kind != GW_OPAQUE) return 0;
+        if (w->seq <= previous) previous = w->seq - 1;
+    }
+    *seen = previous;
+    return 1;
+}

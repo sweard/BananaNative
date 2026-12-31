@@ -833,7 +833,7 @@ HLE_FORCE("_ZN2nn8settings12LanguageCode4MakeENS0_8LanguageE", "language enum â†
 // system table (Xenoblade Chronicles 2 Japanese 2.0.2, SDK 3.5.0, reserves 15 slots and copied past them when the count was larger; upstream nxnative PR #3235)
 static int settings_language_count(void) {
     int major = dm_sdk_major();
-    return major > 0 && major < 4 ? 15 : (int)(sizeof k_lang_code / sizeof *k_lang_code);
+    return major >= 0 && major < 4 ? 15 : (int)(sizeof k_lang_code / sizeof *k_lang_code);
 }
 // Every language code the system offers, in nn::settings::Language order, as the settings service lists them; returns how many were written (Paper Mario: The Thousand-Year Door, SDK 15:
 // nnMain asks for 32 and takes the index of GetDesiredLanguage's code in the list as its language, main+0x327888; the SDK's own version aborted in sm::Initialize)

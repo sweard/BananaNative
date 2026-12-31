@@ -1426,7 +1426,7 @@ public final class MainActivity extends Activity {
             }
         }
         if (!listed && !addWithPack(dir, id, pack, null, !run)) return;
-        if (save != null && !isolated) Prefs.folder(this, "save_" + id, new File(save).getPath());
+        if (save != null && !isolated) Prefs.folder(this, "save_" + Pack.saveOwner(pack, id), new File(save).getPath());
         if (run) for (Game g : games) if (g.titleId.equals(id) && GameList.samePath(g.gameDir, dir.getPath())) {
             launch(g, isolated ? new File(save).getPath() : null);
             break;
@@ -2388,7 +2388,7 @@ public final class MainActivity extends Activity {
     }
 
     private List<String> checkInputs(Game g) {
-        return java.util.Arrays.asList(g.packDir, Prefs.folder(this, "pack_" + g.titleId), Prefs.folder(this, "save_" + g.titleId),
+        return java.util.Arrays.asList(g.packDir, Prefs.folder(this, "pack_" + g.titleId), Prefs.folder(this, "save_" + Folders.saveId(g)),
                 Prefs.savesRoot(this), Prefs.layerEnv(this, g.titleId), Boolean.toString(Prefs.autoShaderUpdate(this)),
                 Boolean.toString(Environment.isExternalStorageManager()), getResources().getConfiguration().getLocales().toLanguageTags());
     }
@@ -2517,7 +2517,7 @@ public final class MainActivity extends Activity {
         if (problem != null && problem.prepare && !problem.playable && !problem.legacy) {   // the big button prepares (Ondevice asks first and says what it will make)
             play.setText(problem.resume ? Tx.s(R.string.home_continue_preparing) : problem.shadersOnly ? Tx.s(R.string.common_prepare_shaders) : Tx.s(R.string.common_prepare));
             play.setIcon(R.drawable.ic_build);
-            play.setOnClickListener(v -> { if (!needAccess(new File(g.gameDir))) Ondevice.prepare(this, new File(g.gameDir), false); });
+            play.setOnClickListener(v -> { if (!needAccess(new File(g.gameDir))) Ondevice.prepare(this, g, false); });
             st.setOnClickListener(v -> play.performClick());   // the state chip does what the state needs
             st.setContentDescription(play.label.getText() + ": " + st.getText());
         }
@@ -2527,7 +2527,7 @@ public final class MainActivity extends Activity {
     private void showCodeUpdate(Game g, TextView st, TileInfo ti) {
         // The app's own pack whose code older tools made (an APK update changed the rewriter or the profile's patches): updated in the background, no question;
         // the card says so like a shader update. Play stays on: the new code is swapped in only when the rewrite is complete
-        if (Ondevice.autoCodeUpdate(this, new File(g.gameDir), new File(g.packDir))) {
+        if (Ondevice.autoCodeUpdate(this, new File(g.gameDir), new File(g.packDir), g.titleId)) {
             state(st, Tx.s(R.string.home_ready_updating_game_code), R.color.bn_leaf, ST_SOFT | ST_WORKING);
             updating.put(st, g); updateTick();
             ti.update = null;
@@ -2535,16 +2535,19 @@ public final class MainActivity extends Activity {
             boolean stopped = Ondevice.codeUpdateTried(new File(g.gameDir)) && !Ondevice.busy(this);   // started this run and the code is still not new (stopped, failed): nothing starts it again by itself
             state(st, Tx.s(stopped ? R.string.home_ready_game_code_update_stopped : R.string.home_ready_game_code_update_waits), stopped ? R.color.bn_accent : R.color.bn_leaf, ST_SOFT);
             // a tap runs Prepare again either way (it asks first): the chip may wait for a game or a job that is stuck, and a chip that does nothing when tapped is the report this answers
-            ti.update = () -> { if (!needAccess(new File(g.gameDir))) Ondevice.prepare(this, new File(g.gameDir), true); };
+            ti.update = () -> { if (!needAccess(new File(g.gameDir))) Ondevice.prepare(this, g, true); };
         }
         overlay(ti);
     }
 
     /** The optional shader update from the game's page: Home, then Prepare (Ondevice asks first and says what it will make) */
-    void updateShaders(Game g) { page(false); Ondevice.prepareShaders(this, new File(g.gameDir), true); }
+    void updateShaders(Game g) { page(false); Ondevice.prepareShaders(this, g, true); }
 
     /** The optional "Prepare shaders" of a game that starts with no library (GameSettings): Home, then Prepare shaders for the whole set (Ondevice asks first and says what it will make) */
-    void prepareShaders(Game g) { page(false); Ondevice.prepareShaders(this, new File(g.gameDir), false); }
+    void prepareShaders(Game g) { page(false); Ondevice.prepareShaders(this, g, false); }
+
+    /** Set up the Switch 2 Edition of a card whose switch is on (GameSettings): Home, then Prepare for program 1 of its files */
+    void prepareEdition(Game card) { page(false); if (!needAccess(new File(card.gameDir))) Ondevice.prepare(this, Edition.forSettings(this, card), false); }
 
     /** A game's page (a tap or long press on its tile; GameSettings): its settings, saves and storage under tabs, Play in its header */
     private void manage(Game g) { GameSettings.open(this, g); }
@@ -2596,7 +2599,7 @@ public final class MainActivity extends Activity {
         Ui.add(content, Ui.section(this, Tx.s(R.string.home_pack)), 16);
         LinearLayout pack = Ui.add(content, Ui.listCard(this), 6);
         if (Ondevice.isDump(new File(g.gameDir)) && noProfile == null)
-            pack.addView(new Ui.Setting(this, "🔁", Tx.s(R.string.common_prepare_again), v -> { page(false); Ondevice.prepare(this, new File(g.gameDir), true); }).value(Tx.s(R.string.home_remakes_what_does_not_fit)).chevron(this).view);
+            pack.addView(new Ui.Setting(this, "🔁", Tx.s(R.string.common_prepare_again), v -> { page(false); Ondevice.prepare(this, Edition.forSettings(this, g), true); }).value(Tx.s(R.string.home_remakes_what_does_not_fit)).chevron(this).view);
         if (noProfile != null && Ondevice.isDump(new File(g.gameDir)) && !"fake".equals(BuildConfig.NX_PACK_ENGINE))
             pack.addView(new Ui.Setting(this, "📄", Tx.s(R.string.prepare_survey), v -> Ondevice.survey(this, g))
                     .value(Tx.s(R.string.prepare_survey_detail)).chevron(this).view);
@@ -2848,6 +2851,10 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == DuoUi.PICK) {
+            if (result == RESULT_OK && data != null) DuoUi.result(this, settingsGame, this::gameSettingsAgain, data.getData());
+            return;
+        }
         if (request == SAVE_PIPELINES) {
             String id = pipelineGame;
             pipelineGame = null;
@@ -3224,12 +3231,13 @@ public final class MainActivity extends Activity {
         if (Edition.on(this, card.titleId) && Edition.offered(card)) {   // the card's edition switch: program 1 of its set, as a game of its own (Edition.forPlay reads its packs: off the main thread)
             new Thread(() -> {
                 Game e = Edition.forPlay(this, card);
-                String p1 = e == null ? Edition.program1(new File(card.gameDir)) : null;
+                Game missing = e == null ? Edition.forSettings(this, card) : null;
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     if (e != null) { launchGame(e, runSave); return; }
-                    Ui.explain(this, Tx.s(R.string.home_no_pack_for_the_switch), Tx.s(R.string.home_edition_needs_pack, Edition.name(card), p1), "Game: " + card.gameDir)
-                            .setPositiveButton(android.R.string.ok, null).show();
+                    Ui.explain(this, Tx.s(R.string.home_no_pack_for_the_switch), Tx.s(R.string.home_edition_needs_pack, Edition.name(card)), "Game: " + card.gameDir)
+                            .setPositiveButton(Tx.s(R.string.common_prepare), (d, w) -> Ondevice.prepareForPlay(this, missing, runSave, false))
+                            .setNegativeButton(Tx.s(R.string.common_cancel), null).show();
                 });
             }, "nx-edition-pack").start();
             return;
@@ -3259,7 +3267,7 @@ public final class MainActivity extends Activity {
         }
         String why = Profile.missing(g.titleId, g.name);
         if (why != null) { error(why); return; }
-        if (SaveUi.busy(g.titleId)) { error(Tx.s(R.string.err_save_busy, g.name)); return; }
+        if (SaveUi.busy(Folders.saveId(g))) { error(Tx.s(R.string.err_save_busy, g.name)); return; }
         if (PackUi.busy(g.titleId)) { error(Tx.s(R.string.err_pack_busy, g.name)); return; }
         if (BcatUi.busy(g.titleId)) { error(Tx.s(R.string.bcat_busy, g.name)); return; }
         File gd = new File(g.gameDir);

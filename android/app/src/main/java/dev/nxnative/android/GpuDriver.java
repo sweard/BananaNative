@@ -59,6 +59,7 @@ final class GpuDriver {
     /** The installed drivers, by folder name */
     static List<Info> installed(Context c) {
         List<Info> out = new ArrayList<>();
+        DriverZip.recover(root(c));
         File[] l = root(c).listFiles(d -> d.isDirectory() && !d.getName().startsWith("."));   // never .installing or .replaced-<name> (DriverZip)
         if (l == null) return out;
         Arrays.sort(l);
@@ -217,7 +218,11 @@ final class GpuDriver {
                 .setNeutralButton(sel != null ? Tx.s(R.string.game_remove_picked) : Tx.s(R.string.common_close), (d, w) -> {
                     if (sel == null) return;
                     Ui.confirmDanger(a, Tx.s(R.string.game_remove_driver_question, sel.label()), Tx.s(R.string.game_remove_driver_message, sel.dir.toString()), Tx.s(R.string.game_remove_driver), () -> {
-                        DriverZip.deleteTree(sel.dir); select(a, null);
+                        if (!DriverZip.remove(sel.dir)) {
+                            Toast.makeText(a, Tx.s(R.string.work_failed), Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        select(a, null);
                         Toast.makeText(a, Tx.s(R.string.game_driver_removed, sel.label()), Toast.LENGTH_LONG).show();
                     });
                 })

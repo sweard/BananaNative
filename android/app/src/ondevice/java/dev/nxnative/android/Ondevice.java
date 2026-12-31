@@ -52,10 +52,15 @@ final class Ondevice {
         panel = new Panel(a);
     }
 
-    /** Prepare the dump (MainActivity's Add game, a game card's Prepare again): checked off the main thread, then asked before anything is written */
-    static void prepare(MainActivity a, File dump, boolean again) { if (panel != null && panel.a == a) panel.picked(dump, false, null, again); }
+    /** Prepare a dump (MainActivity's Add game): checked off the main thread, then asked before anything is written. The program its card is for (Pack.playableIdOf) */
+    static void prepare(MainActivity a, File dump, boolean again) { prepare(a, dump, null, again); }
 
-    static void prepareShaders(MainActivity a, File dump, boolean again) { prepare(a, dump, again); }
+    /** Prepare the game of a card, or its Switch 2 Edition (Edition.forSettings): the program of the dump with this game's title ID, into a pack of its own */
+    static void prepare(MainActivity a, Game g, boolean again) { prepare(a, new File(g.gameDir), g.titleId, again); }
+
+    private static void prepare(MainActivity a, File dump, String titleId, boolean again) { if (panel != null && panel.a == a) panel.picked(dump, titleId, false, null, again, false, false, null); }
+
+    static void prepareShaders(MainActivity a, Game g, boolean again) { prepare(a, g, again); }
 
     private static final class PlayRequest {
         final Game game;
@@ -72,7 +77,7 @@ final class Ondevice {
     static void prepareForPlay(MainActivity a, Game game, String runSave, boolean confirmed) {
         a.page(false);
         if (panel != null && panel.a == a)
-            panel.picked(new File(game.gameDir), false, null, false, false, false, new PlayRequest(game, runSave, confirmed));
+            panel.picked(new File(game.gameDir), game.titleId, false, null, false, false, false, new PlayRequest(game, runSave, confirmed));
     }
 
     /** Shaders a delta update of this pack translates (the profile's manifest rows for the pack's older libraries, ShaderLibs.toTranslate), -1 when the manifest has none of them */
@@ -105,7 +110,7 @@ final class Ondevice {
         if (!Pack.deltaAutomatic(packDir, titleId) || !autoTried.add(dump.getPath())) return;
         // the update is optional when the layer builds what the older library lacks (Pack.shaderUpdateOptional): the game's page offers it, nothing starts by itself
         if (Pack.shaderUpdateOptional(packDir, titleId, Prefs.layerEnv(a, titleId))) return;
-        panel.picked(dump, true, packDir, false, true);
+        panel.picked(dump, titleId, true, packDir, false, true, false, null);
     }
 
     /** The checks wait in one process-wide line (SampleQueue), one at a time; a pack is keyed by its folder */
@@ -374,9 +379,9 @@ final class Ondevice {
      * (the card's check found no problem with it), its build one the profile knows (checked by picked: a build mismatch stops it), and no game or other job
      * running; once per dump per app process. The rewrite goes through the job's staging and swap, so a stopped update never leaves new code beside old tables
      */
-    static boolean autoCodeUpdate(MainActivity a, File dump, File packDir) {
+    static boolean autoCodeUpdate(MainActivity a, File dump, File packDir, String titleId) {
         if (panel == null || panel.a != a || panel.alive() || gameRunning(a) || !autoTried.add("code:" + dump.getPath())) return false;
-        panel.picked(dump, true, packDir, true, true);
+        panel.picked(dump, titleId, true, packDir, true, true, false, null);
         return true;
     }
 
@@ -553,10 +558,24 @@ final class Ondevice {
         sheetDialog.show();
     }
 
-    /** Whether the progress card shows this game (its dump and pack): its card in the list is then the progress card, one card per game */
+    /**
+     * Whether the progress card shows this game (its dump and pack): its card in the list is then the progress card, one card per game. A Switch 2 Edition's job shows on
+     * the game's card while the card's switch is on; with it off the card plays the game itself, and the job has a tile of its own
+     */
     static boolean shows(Game g) {
         Job j = panel != null && panel.view.getVisibility() == View.VISIBLE ? panel.job : null;
-        return j != null && GameList.samePath(g.gameDir, j.dump().getPath()) && GameList.samePath(g.packDir, j.pack().getPath());
+        if (j == null) return false;
+        return GameList.samePath(g.gameDir, j.dump().getPath()) && GameList.samePath(g.packDir, j.pack().getPath())
+                || Edition.cardOf(g, j.dump().getPath(), j.titleId()) && Edition.on(panel.a, g.titleId);
+    }
+
+    /**
+     * Whether the progress card's job reads this game's files, whichever of the dump's programs it prepares and whatever the card's edition switch says: the game must
+     * not be removed under it (GameDelete)
+     */
+    static boolean holds(Game g) {
+        Job j = panel != null && panel.view.getVisibility() == View.VISIBLE ? panel.job : null;
+        return j != null && GameList.samePath(g.gameDir, j.dump().getPath());
     }
 
     /** Android's answer to the notification question (MainActivity.onRequestPermissionsResult), yes or no: a Prepare whose start was lost as the question came up starts now */
@@ -1093,9 +1112,27 @@ final class Ondevice {
             show();
             if (request == null) startService(j); else submit(j, request);
         }
+        /** The job's game when the list has it with its pack, or has the card whose Switch 2 Edition it is (Edition.cardOf): then the edition, as Play starts it from that card */
         Game listedGame(Job j) {
             for (Game g : Game.load(a)) if (GameList.samePath(g.gameDir, j.dump().getPath()) && GameList.samePath(g.packDir, j.pack().getPath())) return g;
+            Game card = editionCard(j.dump(), j.titleId());
+            return card == null ? null : new Game(j.titleId(), Edition.name(card), card.gameDir, j.pack().getPath());
+        }
+
+        /** The listed card of this dump whose Switch 2 Edition titleId is (Edition.cardOf), null for a game with a card of its own */
+        Game editionCard(File dump, String titleId) {
+            for (Game g : Game.load(a)) if (Edition.cardOf(g, dump.getPath(), titleId)) return g;
             return null;
+        }
+
+        /**
+         * A finished game's place on Home: its card, new or with this pack (one card per game: it replaces the entries of the same file or the same title and build, GameList).
+         * A Switch 2 Edition whose game is listed plays from that card, which stays the game's: only where its pack is, when Edition.forPlay would not look there, is remembered
+         */
+        Game place(Game g) {
+            if (editionCard(new File(g.gameDir), g.titleId) == null) return Game.put(a, g);
+            if (!GameList.samePath(g.packDir, AppStorage.pack(a, g.titleId).getPath()) || Folders.pickedPack(a, g.titleId) != null) Folders.pickedPack(a, g.titleId, g.packDir);
+            return g;
         }
 
         /** Whether the list has this job's game with its pack */
@@ -1123,12 +1160,12 @@ final class Ondevice {
         void addGame(Job j) {
             a.invalidateGame(j.titleId());
             Prefs.open(a, "ondevice").edit().putString("added", addedKey(j)).apply();
-            if (listed(j)) { a.refresh(); return; }
+            if (listed(j) && editionCard(j.dump(), j.titleId()) == null) { a.refresh(); return; }
             Pack p;
             try { p = Pack.read(j.pack()); } catch (IOException e) { return; }
             if (p.simulated) return;
             Game g = new Game(j.titleId(), p.name.isEmpty() ? j.name() : p.name, j.dump().getPath(), j.pack().getPath());
-            Game.put(a, g);   // one card per game: replaces the entries of the same file or the same title and build (GameList)
+            place(g);
             String picked = Folders.pickedPack(a, g.titleId);
             if (picked != null && !picked.equals(g.packDir)) Folders.pickedPack(a, g.titleId, g.packDir);
             a.refresh();
@@ -1167,7 +1204,7 @@ final class Ondevice {
          * as it is; a pack that fits in part has only the rest redone; else the whole job. again: the user asked to prepare again (a game card's Manage): a pack
          * whose code another rewriter made has its code redone too
          */
-        void picked(File dump, boolean start, File packOverride) { picked(dump, start, packOverride, false); }
+        void picked(File dump, boolean start, File packOverride) { picked(dump, null, start, packOverride, false, false, false, null); }
 
         private boolean resumeQueued(File file, Found f) throws IOException {
             if (!PackQueue.contains(a, file)) return false;
@@ -1180,20 +1217,19 @@ final class Ondevice {
             }
         }
 
-        void picked(File dump, boolean start, File packOverride, boolean again) { picked(dump, start, packOverride, again, false); }
-
-        /** card: an automatic update of a game card's pack (autoUpdate): packOverride is that pack, checked as the pack to keep; nothing else is started or asked */
-        void picked(File dump, boolean start, File packOverride, boolean again, boolean card) { picked(dump, start, packOverride, again, card, false, null); }
-
-        /** anyBuild: Try anyway for a dump of a build this app does not list (asked first: untested); a job beside the dump that was tried anyway keeps it */
-        void picked(File dump, boolean start, File packOverride, boolean again, boolean card, boolean anyBuild, PlayRequest play) {
+        /**
+         * titleId: the program of the dump to prepare (DumpLayout.find: the game, or its Switch 2 Edition), null for the one the dump's card is for.
+         * card: an automatic update of a game card's pack (autoUpdate): packOverride is that pack, checked as the pack to keep; nothing else is started or asked.
+         * anyBuild: Try anyway for a dump of a build this app does not list (asked first: untested); a job beside the dump that was tried anyway keeps it
+         */
+        void picked(File dump, String titleId, boolean start, File packOverride, boolean again, boolean card, boolean anyBuild, PlayRequest play) {
             if (a.needAccess(dump)) return;
             Ui.Working w = card ? null : new Ui.Working(a, Tx.s(R.string.scan_one_title), dump.getName(), false);   // a card's own check is not one the player waits for
             new Thread(() -> {
                 Found f = new Found(card, play);
                 boolean any = anyBuild;
                 try {
-                    String id = Pack.titleIdOf(dump);   // a .nup, a folder's base, or an update-only dump's newest update
+                    String id = DumpLayout.wanted(dump, titleId);   // the program DumpCheck prepares: each has a work folder, and so a job, of its own
                     File jf = Job.fileOf(DumpCheck.workOf(dump, id));
                     if (jf.isFile()) {
                         Job saved = Job.read(jf);
@@ -1203,7 +1239,7 @@ final class Ondevice {
                 } catch (IOException e) {
                     // DumpCheck says what is wrong
                 }
-                f.r = DumpCheck.check(dump, f.existing == null, any);
+                f.r = DumpCheck.check(dump, f.existing == null, any, titleId);
                 if (f.r.ok() && (packOverride == null || card)) {
                     f.packDir = card ? packOverride : Folders.packFor(a, f.r.dump, f.r.titleId);
                     try {
@@ -1330,6 +1366,8 @@ final class Ondevice {
 
         /** The game a dump and pack belong to, for its cover and the player's own name for it: its card, else one made from the dump */
         private Game about(DumpCheck.Result r, File pack) {
+            Game edition = editionCard(r.dump, r.titleId);
+            if (edition != null) return new Game(r.titleId, Edition.name(edition), edition.gameDir, pack.getPath());
             for (Game g : Game.load(a)) if (GameList.samePath(g.gameDir, r.dump.getPath())) return g;
             Profile p = Profile.of(r.titleId);
             return new Game(r.titleId, p != null ? p.name : r.titleId, r.dump.getPath(), pack.getPath());
@@ -1383,7 +1421,8 @@ final class Ondevice {
 
         private void updateDialog(Game g, String title, LinearLayout box, String why, String yes, Runnable go) {
             AlertDialog[] d = new AlertDialog[1];
-            LinearLayout more = more(why, Ui.button(a, Tx.s(R.string.setup_use_another), Ui.Kind.SOFT, v -> { d[0].dismiss(); Folders.pickPack(a); }));
+            LinearLayout more = editionCard(new File(g.gameDir), g.titleId) != null ? more(why)   // another setup is picked for a card, and this card is the game's
+                    : more(why, Ui.button(a, Tx.s(R.string.setup_use_another), Ui.Kind.SOFT, v -> { d[0].dismiss(); Folders.pickPack(a); }));
             Ui.add(box, more, 12);
             d[0] = Ui.showWithMore(Ui.sheet(a, a.cover(g, 56), title, Tx.s(R.string.setup_keeps), box)
                     .setPositiveButton(yes, (x, w) -> go.run()).setNegativeButton(Tx.s(R.string.game_not_now), null), more);
@@ -1409,7 +1448,8 @@ final class Ondevice {
             Ui.add(box, background(), c != null ? 12 : 2);
             Ui.add(box, Ui.small(a, Tx.s(R.string.setup_space, String.format(Locale.getDefault(), "%.1f", r.free / 1073741824.0))), 2);
             AlertDialog[] d = new AlertDialog[1];
-            LinearLayout more = more(where,
+            LinearLayout more = editionCard(r.dump, r.titleId) != null ? more(where)   // the two ways below set up a card, and this card is the game's
+                    : more(where,
                     Ui.button(a, Tx.s(R.string.setup_use_another), Ui.Kind.SOFT, v -> { d[0].dismiss(); a.pickPackFor(r.dump, r.titleId); }),
                     Ui.button(a, Tx.s(R.string.setup_import), Ui.Kind.SOFT, v -> { d[0].dismiss(); PackUi.importPick(a, a.cardFor(r.dump, r.titleId)); }));
             Ui.add(box, more, 12);
@@ -1431,7 +1471,7 @@ final class Ondevice {
                 Pack p = Pack.read(packDir);
                 Game g = new Game(r.titleId, p.name.isEmpty() ? j.name() : p.name, r.dump.getPath(), packDir.getPath());
                 a.invalidateGame(g.titleId);
-                Game.put(a, g);   // one card per game (GameList)
+                place(g);
                 a.refresh();
                 show();
                 if (f.play != null && !p.simulated && g.titleId.equals(f.play.game.titleId)) {
@@ -1450,10 +1490,11 @@ final class Ondevice {
          */
         void untested(DumpCheck.Result r, boolean start, File packOverride, boolean again, PlayRequest play) {
             Profile p = Profile.of(r.titleId);
-            Ui.explain(a, p != null ? Tx.s(R.string.prepare_unsupported_version_of, p.name) : Tx.s(R.string.prepare_unsupported_version), r.error + "\n\n" + PrepareText.UNSUPPORTED_WARNING(), r.detail)
-                    .setPositiveButton(Tx.s(R.string.prepare_try_anyway_3), (d, w) -> picked(r.dump, start, packOverride, again, false, true, play))
-                    .setNeutralButton(Tx.s(R.string.prepare_use_a_pack), (d, w) -> a.pickPackFor(r.dump, r.titleId))
-                    .setNegativeButton(Tx.s(R.string.common_cancel), null).show();
+            AlertDialog.Builder b = Ui.explain(a, p != null ? Tx.s(R.string.prepare_unsupported_version_of, p.name) : Tx.s(R.string.prepare_unsupported_version), r.error + "\n\n" + PrepareText.UNSUPPORTED_WARNING(), r.detail)
+                    .setPositiveButton(Tx.s(R.string.prepare_try_anyway_3), (d, w) -> picked(r.dump, r.titleId, start, packOverride, again, false, true, play))
+                    .setNegativeButton(Tx.s(R.string.common_cancel), null);
+            if (editionCard(r.dump, r.titleId) == null) b.setNeutralButton(Tx.s(R.string.prepare_use_a_pack), (d, w) -> a.pickPackFor(r.dump, r.titleId));
+            b.show();
         }
 
         void confirm(String t, String msg, String yes, Runnable r) {
@@ -1556,7 +1597,7 @@ final class Ondevice {
                 return;
             }
             Game g = new Game(job.titleId(), p.name.isEmpty() ? job.name() : p.name, job.dump().getPath(), job.pack().getPath());
-            Game.put(a, g);   // one card per game: replaces the entries of the same file or the same title and build (GameList)
+            place(g);
             a.refresh();
             a.launch(g);
         }

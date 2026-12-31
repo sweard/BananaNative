@@ -742,12 +742,12 @@ public final class PackService extends Service {
     private String step(Job j, int i) throws IOException {
         String s = Job.STEPS[i];
         if (s.equals("identify")) {
-            DumpCheck.Result r = DumpCheck.check(j.dump(), false, j.tryAnyway());
+            DumpCheck.Result r = DumpCheck.check(j.dump(), false, j.tryAnyway(), j.titleId());
             if (!r.ok()) {
                 failure = new PrepareText.Failure(r.error, r.detail, r.otherBuild ? PrepareText.FIX_ANYWAY : PrepareText.FIX_RETRY);
                 return r.error;
             }
-            if (!r.titleId.equals(j.titleId()) || r.version != j.version()) return "the dump changed: it is now " + r.titleId + " " + r.version;
+            if (!r.titleId.equals(j.titleId()) || r.version != j.version() || r.program != j.program()) return "the dump changed: it is now " + r.titleId + " " + r.version;
             j.stepProgress(s, 1, 1, "identify");
             return null;
         }
@@ -755,7 +755,10 @@ public final class PackService extends Service {
         String v = String.valueOf(j.version());
         // The update's RomFS and main: folders of the dump, or (a .nup) <file>.nup:update/<version>/romfs and …/exefs/main (base/… for version 0), which the
         // tools take where they take the folders (android/NUP.md "Naming a package"); the dump itself goes to pack_android.py as it is, folder or .nup
-        String upRomfs = DumpCheck.versionPath(dump, j.version(), "romfs"), upMain = DumpCheck.versionPath(dump, j.version(), "exefs/main");
+        // Program n > 0 (a Switch 2 Edition's program 1): its own package, chosen by --program
+        String upRomfs = DumpCheck.programPath(dump, j.program(), j.version(), "romfs"), upMain = DumpCheck.programPath(dump, j.program(), j.version(), "exefs/main");
+        if (upRomfs == null || upMain == null) return "the dump changed: it has no program " + j.program();
+        String which = j.program() > 0 ? "--program" : "--version", whichN = j.program() > 0 ? String.valueOf(j.program()) : v;
         File split = new File(od, "split"), splitTmp = new File(od, "split.tmp"), splitScan = j.splitScan(this), xlate = j.results(this), lib = new File(od, "lib");
         String tool;
         String[] argv;
@@ -773,13 +776,17 @@ public final class PackService extends Service {
         switch (s) {
             case "rewrite":
                 tool = "scripts/pack_android.py";
-                argv = new String[] {dump.getPath(), "--version", v, "--out", pack.getPath(), "--code-only", "-j", "1", "--in-process"};
+                argv = new String[] {dump.getPath(), which, whichN, "--out", pack.getPath(), "--code-only", "-j", "1", "--in-process"};
                 break;
             case "split":
                 // only outputs a stopped run may have half written: the split writes them all at its end; what it kept is in Job.splitScan. The marker goes first
                 Outputs.begin(split);
                 Job.deleteTree(splitTmp);   // left by an older build, which wrote into split.tmp/ and renamed it
                 tool = "dm/gfx/tools/shader_split.py";
+                if (j.program() > 0) {   // two RomFS, each with program n's main
+                    upRomfs = DumpLayout.shaderRomfs(dump, j.program(), j.version());
+                    upMain = upMain + "\u001f" + upMain;
+                }
                 argv = new String[] {upRomfs, upMain, new File(split, "pkg").getPath(),
                         new File(split, "shader_map.tsv").getPath(), new File(split, "shader_facts.tsv").getPath(), new File(split, "shader_pairs.tsv").getPath(),
                         new File(split, "pso_pairs.tsv").getPath()};
@@ -848,7 +855,7 @@ public final class PackService extends Service {
                     return "interrupted";   // work() sets this step pending and goes on with the first step not done
                 }
                 tool = "scripts/pack_android.py";
-                argv = new String[] {dump.getPath(), "--version", v, "--out", pack.getPath(), "--shader-cache", j.shaderCache().getPath(), "--keep-code", "-j", "1", "--in-process",
+                argv = new String[] {dump.getPath(), which, whichN, "--out", pack.getPath(), "--shader-cache", j.shaderCache().getPath(), "--keep-code", "-j", "1", "--in-process",
                         "--made-by", "app " + BuildConfig.VERSION_NAME};   // the pack's own marker: the launcher updates its code by itself when only the tools change (Ondevice.ownPack)
                 // a code-only job (Job.codeOnly) makes a valid pack with no shader library: it takes a current one from the cache when there is one, else packs without
                 // (pack_android.py --optional-shaders); the game builds its shaders while it plays (android/SHADERS.md "Prepare without shaders")
@@ -1011,6 +1018,7 @@ public final class PackService extends Service {
                 if (ShaderLibs.scanPackage(want.getParentFile(), split, j.version())) return null;
                 if (!want.isFile() || j.tryAnyway()) return null;
                 if (ShaderLibs.sameMap(want, have)) return null;   // compare rows, ignoring the split tool's header comments
+                if (j.program() > 0 && ShaderLibs.holdsKeys(want, have)) return null;   // a Switch 2 Edition: the rows name the folders of the dump they were read from
                 if (ShaderLibs.absentOptional(want.getParentFile(), have, j.version()) != null) return null;
             }
         } catch (IOException | RuntimeException | UnsatisfiedLinkError e) {

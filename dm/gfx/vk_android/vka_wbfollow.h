@@ -3,6 +3,43 @@
 #ifndef VKA_WBFOLLOW_H
 #define VKA_WBFOLLOW_H
 #include <stdint.h>
+#include <stddef.h>
+
+// Probe large linear uploads in groups of complete block rows. A hole
+// needs a clean generation for every page it touches. Keep one Vulkan
+// copy command, with the remaining suffix contiguous if the list fills.
+enum { WBF_RUNS = 16 };
+typedef struct { uint32_t first, end; size_t off; } wbf_run;
+typedef int (*wbf_dirty_fn)(const void *, const void *, size_t, uint64_t);
+static inline unsigned wbf_runs(wbf_run *runs, uint32_t first, uint32_t end,
+                                const void *span, const uint8_t *mem, size_t stride,
+                                uint64_t old, wbf_dirty_fn dirty) {
+    uint32_t step = stride < 65536 ? (uint32_t)(65536 / stride) : 1;
+    if (!span || end - first <= 2 * step) {
+        runs[0] = (wbf_run){first, end, 0};
+        return 1;
+    }
+    unsigned n = 0;
+    for (uint32_t y = first; y < end;) {
+        uint32_t next = end - y > step ? y + step : end;
+        if (y == first || next == end ||
+            dirty(span, mem + stride * y, stride * (next - y), old)) {
+            if (n && runs[n - 1].end == y) runs[n - 1].end = next;
+            else runs[n++] = (wbf_run){y, next, 0};
+            if (n == WBF_RUNS) { runs[n - 1].end = end; break; }
+        }
+        y = next;
+    }
+    return n;
+}
+static inline size_t wbf_pack(wbf_run *runs, unsigned n, size_t pitch, size_t align) {
+    size_t bytes = 0;
+    for (unsigned i = 0; i < n; i++) {
+        runs[i].off = (bytes + align - 1) / align * align;
+        bytes = runs[i].off + (runs[i].end - runs[i].first) * pitch;
+    }
+    return bytes;
+}
 
 // gpu_owned: the GPU has written the image; linear_wb: a linear texture whose GPU writes are copied back into its storage (vka_tex.c img_wb_kind); wb_pending: a copy-back is
 // queued and not yet recorded; wb_fence: the fence of the submission that holds the last copy-back (0: none ran); done: the fence the GPU has passed

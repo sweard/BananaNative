@@ -228,6 +228,22 @@ real PC - please report how it goes.
 about 20-45 minutes (mostly translating shaders). Prepare is incremental: later runs reuse existing shaders and
 only rewrite code when its key changes (a few minutes). A computer is recommended for Mario Kart World (`0400C3F00006E000`).
 
+## Second-screen companions
+
+On a dual-screen handheld, you can follow live standings in Mario Kart World, find missing bananas and fossils in
+Donkey Kong Bananza or check your inventory in Pokémon Pokopia while you play. Depending on the game, a companion
+reads the running game, your latest save or both.
+
+Find packages and supported game versions in [BananaNative-Companions](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative-Companions).
+Compatibility with [Eden Duo Companions](https://github.com/igawa6/eden-duo-companions) is **best effort**.
+Some packages, widgets and actions may be unavailable, even after a successful import.
+
+Choose the game, open **Options → Game → More → Companions → Import ZIP** and select a `.dsmod.zip` that matches
+your edition and build. The companion opens on the other built-in display the next time you play.
+See [Companions](wiki/Settings-Game.md#companions) for setup and controls.
+
+**Only install native companions you trust.** They run with the app’s permissions and can change files and saves.
+
 ## Problems
 
 - Settings › **Readiness check** says what your phone is missing and fixes most items.

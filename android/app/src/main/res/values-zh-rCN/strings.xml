@@ -561,7 +561,7 @@
     <string name="home_no_pack_for_this_what">此 %1$s 尚未配置</string>
     <string name="home_pick_a_pack_folder_hint">%1$s\n\n如果你有专为此 %2$s 制作的配置文件夹（包含 pack.tsv），可以选择它。</string>
     <string name="home_remove_entry_message">通过“添加游戏”可将其找回。</string>
-    <string name="home_edition_needs_pack">%1$s 需要自己的配置（专属的代码和着色器），手机目前还无法生成。要玩 Switch 版，请在游戏页面关闭 Switch 2 Edition 开关。要玩此 Edition，请在电脑上使用 scripts/pack_android.py --program 1 生成其配置，并放入应用的 packs/%2$s。</string>
+    <string name="home_edition_needs_pack">%1$s 需要自己的配置（专属的代码和着色器）。现在就用同一份游戏文件进行配置，或在游戏页面关闭 Switch 2 Edition 开关来玩 Switch 版。</string>
     <string name="game_title_for">%1$s · %2$s</string>
     <string name="game_show_n">显示 %1$d</string>
     <plurals name="game_show_advanced_n_settings">
@@ -918,6 +918,7 @@
     <string name="err_the_game_reached_something_the">游戏运行到了应用目前无法处理的内容，因此被停止。</string>
     <string name="err_the_game_ran_into_an">游戏遇到错误并崩溃。</string>
     <string name="err_the_app_ran_into_an">应用遇到错误，不得不关闭游戏。</string>
+    <string name="err_pool_storage_full">内部存储空间已满。请释放空间以使用内存节省功能。</string>
     <string name="err_the_game_stopped_unexpectedly">游戏意外停止</string>
     <string name="ready_missing_degraded">缺失（降级）：</string>
     <string name="ready_status_on_android">在 Android 上的状态</string>
@@ -1042,7 +1043,9 @@
     <string name="game_auto">自动</string>
     <string name="game_memory_the_game_s_and">内存：游戏的和手机的</string>
     <string name="game_build_tag">版本标签</string>
+    <string name="game_battery_degrees">电池 %1$s°C</string>
     <string name="game_battery_temperature_and_level">电池温度和电量</string>
+    <string name="game_chip_temperature">芯片温度（CPU 和 GPU）</string>
     <string name="game_cpu_clock_caps">CPU 频率上限</string>
     <string name="game_gpu_time_a_frame">每帧 GPU 耗时</string>
     <string name="game_throttle_dot_green_yellow_red">降频指示点（绿 / 黄 / 红）</string>
@@ -1683,4 +1686,12 @@
     <string name="home_pipeline_empty">尚无记录。请开启管线学习并运行游戏后重试。</string>
     <string name="home_pipeline_error">无法导出管线。</string>
     <string name="home_pipeline_saved">已保存管线列表。</string>
+    <string name="duo_title">伴侣</string>
+    <string name="duo_note">使用第二块屏幕。请导入 Eden Duo .dsmod.zip (%1$s) 文件。原生模块拥有应用权限，能修改游戏内存。更改将在下次启动时生效。</string>
+    <string name="duo_native">%1$s 的伴侣（v%2$s）会以应用权限运行原生代码，可以读取或修改文件和存档。仅在信任来源时导入。</string>
+    <string name="duo_install">导入 ZIP</string>
+    <string name="duo_error">请检查游戏和伴侣版本。</string>
+    <string name="duo_build">不支持此游戏版本。</string>
+    <string name="duo_installed">伴侣已安装</string>
+    <string name="duo_failed">伴侣启动失败。请查看游戏日志。</string>
 </resources>

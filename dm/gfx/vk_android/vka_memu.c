@@ -325,7 +325,7 @@ int vka_memu_helpers(VkPipeline *setup, VkPipeline *dist, VkPipelineLayout *layo
         VkDescriptorSetLayoutBinding b[3]; for (uint32_t i = 0; i < 3; i++) b[i] = (VkDescriptorSetLayoutBinding){i, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL};
         // Match the draw layouts. On Qualcomm 512.676 pushed helper bindings
         // can read unrelated words for the record or task counts.
-        push = V.push_desc && V.max_push >= 3 && VKA_ENV("DM_VK_PUSH_DRAW", !V.qcom_old);
+        push = vka_push_draw_for(3);
         VkDescriptorSetLayoutCreateInfo li = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .flags = push ? VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR : 0, .bindingCount = 3, .pBindings = b};
         VkPushConstantRange pr = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 16};
         if (vk.vkCreateDescriptorSetLayout(V.dev, &li, NULL, &sl)) { VRED("mesh draws through compute: cannot create the helper descriptor layout; the mesh draws are skipped"); return 0; }

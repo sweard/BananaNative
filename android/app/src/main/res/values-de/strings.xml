@@ -562,7 +562,7 @@
     <string name="home_no_pack_for_this_what">Dieses %1$s ist nicht eingerichtet</string>
     <string name="home_pick_a_pack_folder_hint">%1$s\n\nWenn du einen Einrichtungsordner hast, der genau für dieses %2$s erstellt wurde (mit pack.tsv), kannst du ihn auswählen.</string>
     <string name="home_remove_entry_message">„Spiel hinzufügen“ holt es zurück.</string>
-    <string name="home_edition_needs_pack">%1$s braucht eine eigene Einrichtung (eigener Code und eigene Shader), und das Handy kann diese noch nicht erstellen. Um die Switch-Version zu spielen, schalte den Schalter „Switch 2 Edition“ auf der Seite des Spiels aus. Um die Edition zu spielen, erstelle ihre Einrichtung auf einem Computer mit scripts/pack_android.py --program 1 und lege sie in packs/%2$s der App.</string>
+    <string name="home_edition_needs_pack">%1$s braucht eine eigene Einrichtung (eigener Code und eigene Shader). Richte sie jetzt aus denselben Spieldateien ein, oder schalte den Schalter „Switch 2 Edition“ auf der Seite des Spiels aus, um die Switch-Version zu spielen.</string>
     <string name="game_title_for">%1$s · %2$s</string>
     <string name="game_show_n">%1$d anzeigen</string>
     <plurals name="game_show_advanced_n_settings">
@@ -922,6 +922,7 @@
     <string name="err_the_game_reached_something_the">Das Spiel hat etwas erreicht, das die App noch nicht verarbeiten kann, daher wurde es gestoppt.</string>
     <string name="err_the_game_ran_into_an">Im Spiel ist ein Fehler aufgetreten und es ist abgestürzt.</string>
     <string name="err_the_app_ran_into_an">In der App ist ein Fehler aufgetreten und sie musste das Spiel schließen.</string>
+    <string name="err_pool_storage_full">Der interne Speicher ist voll. Gib Platz für den RAM-Sparmodus frei.</string>
     <string name="err_the_game_stopped_unexpectedly">Das Spiel wurde unerwartet beendet</string>
     <string name="ready_missing_degraded">"fehlt (eingeschränkt): "</string>
     <string name="ready_status_on_android">Status auf Android</string>
@@ -1048,7 +1049,9 @@
     <string name="game_auto">Auto</string>
     <string name="game_memory_the_game_s_and">Speicher: der des Spiels und der des Handys</string>
     <string name="game_build_tag">Build-Tag</string>
+    <string name="game_battery_degrees">Akku %1$s°C</string>
     <string name="game_battery_temperature_and_level">Akkutemperatur und -stand</string>
+    <string name="game_chip_temperature">Chiptemperatur (CPU und GPU)</string>
     <string name="game_cpu_clock_caps">CPU-Takt-Limits</string>
     <string name="game_gpu_time_a_frame">GPU-Zeit pro Bild</string>
     <string name="game_throttle_dot_green_yellow_red">Drosselungspunkt (grün / gelb / rot)</string>
@@ -1694,4 +1697,12 @@
     <string name="vela_fg">Vela NPU 2× (%1$s)</string>
     <string name="vela_fg_experimental">Vela NPU 2× (%1$s, experimentell)</string>
     <string name="vela_sr">FSR 4 (NPU)</string>
+    <string name="duo_title">Begleiter</string>
+    <string name="duo_note">Auf dem zweiten Bildschirm anzeigen. Eden Duo-Datei .dsmod.zip (%1$s) importieren. Native Module haben die Rechte der App und können den Spielspeicher ändern. Änderungen gelten ab dem nächsten Start.</string>
+    <string name="duo_native">Dieser Begleiter für %1$s (v%2$s) führt nativen Code mit den Rechten der App aus. Er kann Dateien und Spielstände lesen und ändern. Nur aus vertrauenswürdigen Quellen importieren.</string>
+    <string name="duo_install">ZIP importieren</string>
+    <string name="duo_error">Datei nicht verwendbar. Spiel und Begleiterversion prüfen.</string>
+    <string name="duo_build">Dieser Spielbuild wird nicht unterstützt.</string>
+    <string name="duo_installed">Begleiter installiert</string>
+    <string name="duo_failed">Start fehlgeschlagen. Spielprotokoll prüfen.</string>
 </resources>

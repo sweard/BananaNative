@@ -794,6 +794,23 @@ class Launcher(unittest.TestCase):
             with self.subTest(profile=p.parent.name):
                 self.assertEqual(self.java('same', p, p), 'true')
 
+    def test_a_program_n_map_is_compared_by_key(self):
+        """A Switch 2 Edition's split names its own RomFS by the folder it lies in: '0' for an .nx's update of version 0 (Overcooked! 2's profile), '1' for updates/0/program/1/"""
+        d = self.tmp / 'holds'; d.mkdir(exist_ok=True)
+        want, have = d / 'profile_map.tsv', d / 'split_map.tsv'
+        head = '# kind: evidence\npackage\tindex\tstage\tdm_ctl_sha16\tsource\n'
+        row = lambda i, k, s: f'ps_data.bin\t{i}\tpixel\t00000000000000{k}\t{s}\n'
+        want.write_text(head + row(0, 'aa', '/0/Data/x#var0') + row(1, 'bb', 'main#BNSH@0x0'))
+        have.write_text(head + row(0, 'bb', 'main#BNSH@0x0') + row(1, 'aa', '/1/Data/x#var0') + row(2, 'cc', '/Data/y#var0'))
+        self.assertEqual(self.java('same', want, have), 'false', 'the row comparison refuses it')
+        self.assertEqual(self.java('holds', want, have), 'true', 'every key is there, under another folder name and in another order')
+        have.write_text(head + row(0, 'aa', '/1/Data/x#var0'))
+        self.assertEqual(self.java('holds', want, have), 'false', 'a key is missing')
+        want.write_text(head)
+        self.assertEqual(self.java('holds', want, have), 'false', 'a profile map without shaders proves nothing')
+        src = (REPO / 'android/app/src/ondevice/java/dev/nxnative/android/PackService.java').read_text(encoding='utf-8')
+        self.assertIn('j.program() > 0 && ShaderLibs.holdsKeys(want, have)', src)
+
     def test_other_versions_shaders(self):   # tables that are the union of two versions (shader_versions), a dump of one: the other version's tagged rows may be lacking
         d = self.tmp / 'union'; d.mkdir(exist_ok=True)
         head = '# kind: evidence\npackage\tindex\tstage\tdm_ctl_sha16\tsource\n'

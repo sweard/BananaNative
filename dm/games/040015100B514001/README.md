@@ -28,7 +28,13 @@ Current, Android 1.2.1, AYN Thor (1080p). The three 3840×2160 window textures a
 - The launcher: with program 0's profile in the APK too, the game's card has the edition switch (`Edition`). Without it (v0.3.24's game list has this profile only), Add game makes the dump's card program 1 itself, with no switch (`Pack.playableIdOf`), and a dump of the Switch game alone is told that it lacks program 1, which this app runs (`Profile.missing`). In 0.3.24 every Wonder dump was refused as `010015100B514000` (issue #294).
 - The dump folder in the console's layout holds program 1 at `updates/327680/program/1/` beside program 0. The survey and the split ran on a folder of program 1's ExeFS, program 0's newest RomFS and the add-on (`scripts/pack_dump.py` takes a program ID with its index in the low byte, and relates add-ons to the application).
 
+## Second screen
+
+Current. On 1.2.1, the Scram Skedaddlers course showed lives, coins and flower coins in the order of the Switch 1 course page. Checked panning and Jump on Turnip. The Courses shortcut still needs a world map test. See [portable panels](../../../android/README.md#portable-panels).
+
 ## Found on this game
+
+- [Switch 1 companion rejects the Switch 2 edition](../../../docs/reference/packing.md#switch-1-companion-rejects-the-switch-2-edition)
 
 - [Measured game speed](../../../docs/reference/frame-rate.md#a-game-whose-speed-follows-its-present-interval-runs-slow-when-frames-come-late) applies to the [Switch 2 controller](#game-speed).
 

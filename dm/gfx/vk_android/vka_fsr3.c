@@ -80,7 +80,7 @@ typedef struct {
 } f3_res;
 
 static struct {
-    int state;   // 0 not tried, 1 ready, -1 failed
+    int state, push;   // 0 not tried, 1 ready, -1 failed; push: set 0 pushes (vka_push_draw_for)
     VkSampler point, linear;
     VkDescriptorSetLayout dsl[P_N]; VkPipelineLayout lay[P_N]; VkPipeline pipe[P_N];
     VkBuffer ubo; VkDeviceMemory ubo_mem; uint8_t *ubo_map; uint32_t ring;
@@ -131,8 +131,7 @@ static int tex_make(f3_tex *t, VkFormat fmt, uint32_t w, uint32_t h, uint32_t le
 static const VkFormat g_storage_fmts[] = {VK_FORMAT_R8_UNORM, VK_FORMAT_R16_SFLOAT, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16_SFLOAT,
                                           VK_FORMAT_R32_SFLOAT, VK_FORMAT_R32_UINT, VK_FORMAT_R32G32B32A32_SFLOAT};
 static const char *f3_missing(void) {
-    if (!V.push_desc || !vk.vkCmdPushDescriptorSetKHR) return "push descriptors (VK_KHR_push_descriptor)";
-    if (V.max_push < 15) return "15 push descriptors per set";   // the largest pass: 13 bindings and the 2 samplers
+    // Descriptor sets are used when push descriptors are unavailable or off (DM_VK_PUSH_DRAW / V.qcom_old).
     VkPhysicalDeviceFeatures pf; vk.vkGetPhysicalDeviceFeatures(V.pd, &pf);
     if (!pf.shaderStorageImageExtendedFormats) return "shaderStorageImageExtendedFormats";
     if (!pf.shaderStorageImageWriteWithoutFormat) return "shaderStorageImageWriteWithoutFormat";
@@ -168,7 +167,7 @@ static VkResult mkpipe(int p) {
         b[n] = (VkDescriptorSetLayoutBinding){n, *k == 'T' ? VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE : *k == 'I' ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
                                               1, VK_SHADER_STAGE_COMPUTE_BIT, NULL};
     for (int s = 0; s < 2; s++, n++) b[n] = (VkDescriptorSetLayoutBinding){1000 + s, VK_DESCRIPTOR_TYPE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, &samplers[s]};
-    VkDescriptorSetLayoutCreateInfo dci = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR, .bindingCount = n, .pBindings = b};
+    VkDescriptorSetLayoutCreateInfo dci = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .flags = F.push ? VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR : 0, .bindingCount = n, .pBindings = b};
     VkResult r = vk.vkCreateDescriptorSetLayout(V.dev, &dci, NULL, &F.dsl[p]);
     VkPipelineLayoutCreateInfo li = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1, .pSetLayouts = &F.dsl[p]};
     if (!r) r = vk.vkCreatePipelineLayout(V.dev, &li, NULL, &F.lay[p]);
@@ -188,6 +187,7 @@ static int f3_ready(void) {
     F.state = -1;
     const char *miss = f3_missing();
     if (miss) { VRED("FSR 3.1: the device lacks %s; the scene is scaled with FSR 1", miss); return 0; }
+    F.push = vka_push_draw_for(15);   // largest pass: 13 bindings and 2 immutable samplers
     VkSamplerCreateInfo si = {VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, .magFilter = VK_FILTER_NEAREST, .minFilter = VK_FILTER_NEAREST, .mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST,
         .addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, .addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, .addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
         .maxAnisotropy = 1, .maxLod = VK_LOD_CLAMP_NONE};
@@ -245,7 +245,7 @@ static f3_res *res_make(uint32_t rw, uint32_t rh, uint32_t uw, uint32_t uh, VkFo
     return r;
 }
 
-static void pass(VkCommandBuffer cb, int p, const VkImageView *views, uint32_t gx, uint32_t gy, uint32_t ubo_off) {
+static int pass(VkCommandBuffer cb, int p, const VkImageView *views, uint32_t gx, uint32_t gy, uint32_t ubo_off) {
     VkWriteDescriptorSet w[16]; VkDescriptorImageInfo ii[16]; VkDescriptorBufferInfo bi[4]; uint32_t n = 0, nb = 0, ni = 0;
     for (const char *k = g_kinds[p]; *k; k++, n++) {
         w[n] = (VkWriteDescriptorSet){VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = n, .descriptorCount = 1};
@@ -260,12 +260,12 @@ static void pass(VkCommandBuffer cb, int p, const VkImageView *views, uint32_t g
         }
     }
     vk.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, F.pipe[p]);
-    vk.vkCmdPushDescriptorSetKHR(cb, VK_PIPELINE_BIND_POINT_COMPUTE, F.lay[p], 0, n, w);
+    if (!vka_sub_bind_set0(cb, VK_PIPELINE_BIND_POINT_COMPUTE, F.lay[p], F.dsl[p], F.push, n, w)) return 0;
     vk.vkCmdDispatch(cb, gx, gy, 1);
-    vka_compute_push_invalidate();
     VkMemoryBarrier mb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT, .dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT};
     vk.vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
     if (vka_gp_active) vka_gp_mark(cb, "fsr3-pass", 1000 + p);   // DM_VK_GPUPROF: each pass a step (site fsr3-pass:1000 + pass)
+    return 1;
 }
 static uint32_t dc(uint32_t v, uint32_t t) { return (v + t - 1) / t; }
 static uint32_t fbits(float f) { uint32_t u; memcpy(&u, &f, 4); return u; }
@@ -373,9 +373,7 @@ int vka_dlss_fsr3(VkCommandBuffer cb, vka_img *src, VkFormat sfmt, vka_img *dst,
 
     struct timespec now; clock_gettime(CLOCK_MONOTONIC, &now);
     float dt_ms = F.last.tv_sec ? (float)((now.tv_sec - F.last.tv_sec) * 1e3 + (now.tv_nsec - F.last.tv_nsec) / 1e6) : 1000.f / 30;
-    F.last = now;
     const int first = F.first, reset = first || o->reset || dt_ms > 250.f || VKA_ENV("DM_VK_FSR3_RESET", 0);
-    F.first = 0;
 
     // Constants as fsr3upscalerDispatch computes them. The jitter is the game's (input pixels), the motion vector scale the game's (DLSS's: to input pixels);
     // DM_VK_FSR3_JX / _JY / _MX / _MY multiply them (sign checks)
@@ -393,16 +391,15 @@ int vka_dlss_fsr3(VkCommandBuffer cb, vka_img *src, VkFormat sfmt, vka_img *dst,
     memcpy(k.previous_jitter, first ? k.jitter : F.prev_jitter, 8);
     k.motion_vector_scale[0] = o->mv[0] * VKA_ENVF("DM_VK_FSR3_MX", 1) / rw; k.motion_vector_scale[1] = o->mv[1] * VKA_ENVF("DM_VK_FSR3_MY", 1) / rh;
     k.downscale_factor[0] = (float)rw / uw; k.downscale_factor[1] = (float)rh / uh;
-    float ratio = (float)uw / rw, phases = (float)(int)(8.f * ratio * ratio);
-    if (reset || F.phase_count == 0) F.phase_count = phases;
-    else if (phases > F.phase_count) F.phase_count += 1;
-    else if (phases < F.phase_count) F.phase_count -= 1;
-    k.jitter_phase_count = F.phase_count;
+    float ratio = (float)uw / rw, phases = (float)(int)(8.f * ratio * ratio), next_phase = F.phase_count;
+    if (reset || next_phase == 0) next_phase = phases;
+    else if (phases > next_phase) next_phase += 1;
+    else if (phases < next_phase) next_phase -= 1;
+    k.jitter_phase_count = next_phase;
     k.delta_time = dt_ms / 1000.f > 1 ? 1 : dt_ms < 0 ? 0 : dt_ms / 1000.f;
     k.delta_pre_exposure = 1; k.view_space_to_meters = 1;
-    F.frame_index = reset ? 0 : F.frame_index + 1; k.frame_index = F.frame_index;
+    float next_frame = reset ? 0.f : F.frame_index + 1.f; k.frame_index = next_frame;
     k.velocity_factor = 1; k.reactiveness_scale = 1; k.shading_change_scale = 1; k.accumulation_added_per_frame = 1.f / 3; k.min_disocclusion_accumulation = -1.f / 3;
-    memcpy(F.prev_rs, k.render_size, 8); memcpy(F.prev_us, k.upscale_size, 8); memcpy(F.prev_jitter, k.jitter, 8);
     static int logged;
     if (logged < 3) { logged++; VLOG("FSR 3.1 evaluation: %ux%u -> %ux%u, jitter %.3f %.3f, motion scale %.1f %.1f, reset %u, depth format %d, motion format %d",
                                      rw, rh, uw, uh, o->jitter[0], o->jitter[1], o->mv[0], o->mv[1], o->reset, depth->f.vk, motion->f.vk); }
@@ -434,7 +431,7 @@ int vka_dlss_fsr3(VkCommandBuffer cb, vka_img *src, VkFormat sfmt, vka_img *dst,
     }
     if (zplan == UPD_FLIP) {   // the passes are built for reversed Z: they read 1 - z (P_ZFLIP) in place of the game's forward-Z depth
         if (F.zf_fresh) { vka_img_barrier(cb, F.zf->img, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL); F.zf_fresh = 0; }
-        VkImageView v[] = {vdep, F.zf->view}; pass(cb, P_ZFLIP, v, dc(rw, 8), dc(rh, 8), off); vdep = F.zf->view;
+        VkImageView v[] = {vdep, F.zf->view}; if (!pass(cb, P_ZFLIP, v, dc(rw, 8), dc(rh, 8), off)) return 0; vdep = F.zf->view;
     }
     clear(cb, R->prev_depth.img, 0, 0); clear(cb, R->spd_atomic.img, 0, 0); clear(cb, R->spd.img, 0, 0);
     if (reset) { clear(cb, R->acc[p].img, 0, 0); clear(cb, R->info.img, -1, 1); }
@@ -443,28 +440,30 @@ int vka_dlss_fsr3(VkCommandBuffer cb, vka_img *src, VkFormat sfmt, vka_img *dst,
     VkImageView exposure = R->info.view, cur_luma = R->luma[p].view;
 #define MIP(l) R->spd.lv[(l) < R->spd.levels ? (l) : R->spd.levels - 1]
     { VkImageView v[] = {vmv, vdep, vcol, R->dmv.view, R->ddepth.view, R->prev_depth.view, R->farthest.view, cur_luma};
-      pass(cb, P_PREP, v, dc(rw, 8), dc(rh, 8), off); }
+      if (!pass(cb, P_PREP, v, dc(rw, 8), dc(rh, 8), off)) return 0; }
     { VkImageView v[] = {cur_luma, R->farthest.view, R->spd_atomic.view, R->info.view, MIP(0), MIP(1), MIP(2), MIP(3), MIP(4), MIP(5), R->farthest_mip1.view};
-      pass(cb, P_LUMA, v, sgx, sgy, off); }
+      if (!pass(cb, P_LUMA, v, sgx, sgy, off)) return 0; }
     { VkImageView v[] = {cur_luma, R->luma[q].view, R->dmv.view, exposure, R->spd_atomic.view, MIP(0), MIP(1), MIP(2), MIP(3), MIP(4), MIP(5)};
-      pass(cb, P_SCP, v, sgx, sgy, off); }
-    { VkImageView v[] = {R->spd.view, R->shading.view}; pass(cb, P_SC, v, dc(rw / 2, 8), dc(rh / 2, 8), off); }
+      if (!pass(cb, P_SCP, v, sgx, sgy, off)) return 0; }
+    { VkImageView v[] = {R->spd.view, R->shading.view}; if (!pass(cb, P_SC, v, dc(rw / 2, 8), dc(rh / 2, 8), off)) return 0; }
     { VkImageView v[] = {R->prev_depth.view, R->dmv.view, R->ddepth.view, R->def_react.view, R->def_react.view, R->acc[p].view, R->shading.view, cur_luma, exposure,
                          R->dreact.view, R->locks.view, R->acc[q].view};
-      pass(cb, P_REACT, v, dc(rw, 8), dc(rh, 8), off); }
+      if (!pass(cb, P_REACT, v, dc(rw, 8), dc(rh, 8), off)) return 0; }
     { VkImageView v[] = {exposure, R->dreact.view, R->dmv.view, R->info.view, R->luma_hist[p].view, R->farthest_mip1.view, cur_luma, R->luma_hist[q].view, R->farthest.view};
-      pass(cb, P_INSTAB, v, dc(rw, 8), dc(rh, 8), off); }
+      if (!pass(cb, P_INSTAB, v, dc(rw, 8), dc(rh, 8), off)) return 0; }
     { VkImageView v[] = {exposure, R->dreact.view, R->dmv.view, R->up[p].view, R->lut.view, R->farthest_mip1.view, cur_luma, R->farthest.view, vcol, R->up[q].view,
                          vout, R->locks.view};
-      pass(cb, sharpen ? P_ACCS : P_ACC, v, dc(uw, 8), dc(uh, 8), off); }
-    if (sharpen) { VkImageView v[] = {exposure, R->up[q].view, vout}; pass(cb, P_RCAS, v, dc(uw, 16), dc(uh, 16), off); }
+      if (!pass(cb, sharpen ? P_ACCS : P_ACC, v, dc(uw, 8), dc(uh, 8), off)) return 0; }
+    if (sharpen) { VkImageView v[] = {exposure, R->up[q].view, vout}; if (!pass(cb, P_RCAS, v, dc(uw, 16), dc(uh, 16), off)) return 0; }
 #undef MIP
     // Copy FSR 3.1's upscaled RGB into dst while preserving the input colour's alpha (sampled bilinearly with the frame's jitter, as GSR2/FSR 1 RCAS does)
     vka_barrier(cb);
     if (!vka_dlss_scale_alpha(cb, direct ? vout : R->out.view, 0, 0, (int)uw, (int)uh, uw, uh,
                               vcol, k.jitter[0], k.jitter[1], (int)rw, (int)rh, rw, rh,
-                              dst, 0, d->xoffset, d->yoffset, (int)ow, (int)oh, enc)) { F.parity = q; return 0; }
+                              dst, 0, d->xoffset, d->yoffset, (int)ow, (int)oh, enc)) return 0;
     vka_barrier(cb);
+    F.last = now; F.first = 0; F.phase_count = next_phase; F.frame_index = next_frame;
+    memcpy(F.prev_rs, k.render_size, 8); memcpy(F.prev_us, k.upscale_size, 8); memcpy(F.prev_jitter, k.jitter, 8);
     F.parity = q;
     static int noted; if (!noted++) VLOG("DLSS replaced by FSR 3.1: %ux%u -> %ux%u%s, sharpening %s", rw, rh, uw, uh, enc ? " (then sRGB-encoded into the output)" : scaled ? " (then a linear blit to the output)" : "", sharpen ? "on" : "off");
     return 1;

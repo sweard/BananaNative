@@ -42,6 +42,8 @@ There is no game-specific patch and no rewriter cut. Everything else it needed i
 
 ## Frame rate
 
+- **Current, Android.** On the Thor with Turnip R3, docked mode and `DM_PAD_STYLE=dual` reached the airplane intro with a 30 fps host limit. The 1440p60 VP9 movie ran at 60 fps. On the first run, two frames spent 3.47 s and 1.93 s building Vulkan pipelines and 10.00 s of pictures took 13.16 s. On repeat, 10.00 s took 9.92 s. A later transition still spent 17.30 s building 135 pipelines in one frame. Compilation stalls remain open.
+
 - **Current, Android (2026-12-23).** `fps_decouple step`. In v65536 the controller at `main+0x33b820` passes its integer rate to the window setter at `main+0x33bb30`, which checks for an exact divisor of 60. The framework then reads its chosen rate at +0x2c0 and stores 60.0 divided by that rate at `main+0x33b6ac`. The timing gate runs at this later store.
 - **Verified at startup on AYN Thor.** With a 40 fps cap the gate reported 10.02 s of updates in 10.02 s on Turnip v27.0.0-R4 (handheld) and 10.03 s in 10.03 s on Qualcomm (docked). Loading stalls still lost time. Both runs repeatedly requested controller support at the strap screen. Match timing remains open.
 
@@ -77,6 +79,8 @@ The work folder `04008E001F098000-work` beside the dump has `run/boot.sh <log> <
 On the Thor, the v65536 full scan found 11,057 keys and 4,277 pairs. The profile includes another 49 pairs. The targeted scan read [513 files](shader_files.tsv) out of 48,577 and matched the four [full scan tables](shader_full.tsv) exactly.
 
 ## Found on this game
+
+- [Movie playback with a host frame limit](../../../docs/reference/frame-rate.md#a-host-frame-limit-slows-movie-playback), checked in the [airplane intro](#frame-rate).
 
 - [Floating-point simulation steps on Android](../../../docs/reference/frame-rate.md#floating-point-simulation-steps-on-android)
 - **Resolved on Android.** The VoiceText copy to `vtapi:/VoiceText` aborted at `main+0x414dbc` with result `0x202`. [File calls on a mount in the SDK's own table](../../../docs/reference/services.md#file-calls-on-a-mount-in-the-sdks-own-table) now reach the RAM disk.

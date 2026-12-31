@@ -8,6 +8,10 @@ Brought up on the Mac from 4.0.0: boot, the title with its demo race, the Mii pi
 
 **Android prewarm (v1507328, 2026-12-24, open).** Turnip captures supplied 5 additional [draw recipes](vk_prewarm.tsv), bringing the total to 64. Each measured build and wait took at least 16 ms. Startup and gameplay impact remain unmeasured.
 
+## Second screen
+
+Current. [Companion](../../../android/README.md#eden-duo-companions) 1.0.3 on 4.0.1 showed the course card, twelve rankings and live map in a Mario Kart Stadium race on the AYN Thor with the system and Turnip drivers. Map and horn page switching and the theme gesture worked. The 4.0.0 build matches the package but has not been run here.
+
 ## What it needs
 
 | Setting | Where | Why |
@@ -83,6 +87,8 @@ The launcher follow-up used PCHTXT to exchange the same course names and reorder
 
 ## Found on this game
 
+- Resolved. [Companion text sits below the centre of its row](../../../docs/reference/packing.md#companion-text-sits-below-the-centre-of-its-row).
+- Resolved. [Companion layouts overlap on the second screen](../../../docs/reference/packing.md#companion-layouts-overlap-on-the-second-screen).
 - [The pipeline preparation waited for the game's first pipeline](../../../docs/reference/rendering.md#the-pipeline-preparation-waited-for-the-games-first-pipeline-android). Resolved.
 - [Executable mods start with an empty shader library](../../../docs/reference/packing.md#executable-mods-start-with-an-empty-shader-library).
 - [A mod targets another game build](../../../docs/reference/packing.md#a-mod-targets-another-game-build).

@@ -174,6 +174,14 @@ static void test_supersede(void) {
 }
 
 int main(void) {
+    vktl_reuse ghost = {7, 42, 0};
+    CHECK(!vktl_return(&ghost, 8, 43) && !vktl_return(&ghost, 7, 73), "collision and expiry");
+    CHECK(vktl_return(&ghost, 7, 45) && !vktl_return(&ghost, 7, 46), "single return");
+    CHECK(vktl_priority(ghost, 7, 60, 45, 0) == 60 && vktl_priority(ghost, 7, 60, 45, 1) == 45 &&
+          vktl_priority(ghost, 7, 105, 45, 0) == 45, "priority, emergency and expiry");
+    vktl_in budget_test = {.mem_total = 8192ull << 20, .mem_avail = 3072ull << 20};
+    vktl_simulate(&budget_test, 6144);
+    CHECK(budget_test.mem_avail == (1024ull << 20), "test budget preserves used bytes");
     test_clear_layouts();
     test_supersede();
     vktl_cfg fix = vktl_cfg_default();                    // DM_VK_IMG_RESERVE_MB=0, DM_VK_IMG_PSI=1: the shipped policy

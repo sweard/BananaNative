@@ -134,6 +134,14 @@ public final class ShaderLibsJvmTest {
                 }
                 break;
             }
+            case "holds": {
+                try {
+                    System.out.println("holds " + ShaderLibs.holdsKeys(new File(a[1]), new File(a[2])));
+                } catch (java.io.IOException e) {
+                    throw new RuntimeException(e);
+                }
+                break;
+            }
             case "scan": {
                 try {
                     System.out.println("scan " + ShaderLibs.scanPackage(new File(a[1]), new File(a[2]), Long.parseLong(a[3])));

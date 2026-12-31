@@ -55,6 +55,19 @@ Every game has a **Cheats** row: import a cheat file for it. A game with cheats 
 - **What to expect:** some events start, not all (the game checks more than we answer). It shows only on the game's page, not in the in-game panel. Applies at the next start.
 - **Default:** off.
 
+### Companions
+
+On a dual-screen handheld, select the game, then open **Options → Game → More → Companions → Import ZIP**. Choose a compatible `.dsmod.zip` for the installed game build. You can use [Eden Duo releases](https://github.com/igawa6/eden-duo-companions) or custom companions. If the package includes native code, confirm the import only if you trust the source. It can read or change your files and saves. The companion starts on the second built-in display the next time you play. Return to this menu to turn it off or remove it. A ZIP can hold a companion for both the Switch 2 Edition and the original game. If you play both, import it once with the **Switch 2 Edition** switch on and once with it off.
+
+For Switch 2, import a ZIP built for that edition. Portable panels magnify parts of the live game picture. Tap a tile or the top-right button to switch views. Drag in Focus to pan. Buttons send controller input, so they also affect the main screen. If a menu hides the HUD, use Full View until play resumes.
+
+- **Pokémon Pokopia 3.0.0** shows a terrain map, inventory, habitat hints and residents. Tap a home or resident to locate it, or tap the map to pin a point. The map follows your outdoor position. **Last save** means the journal is showing saved data.
+- **Mario Kart World 1.9.0** with the native race board 1.1.0 supports 24-kart single-player races. Tap **Standings** for the full field or **Race map** to return. The mint Y marks your kart and the blue 1 marks the leader. The map can use a trace of the leader’s path when the circuit is unknown. Kart numbers identify racers for the duration of a race.
+- [Mario Kart 8 Deluxe companion 1.0.3](https://github.com/igawa6/eden-duo-companions/releases/tag/mario-kart-8-deluxe-1.0.3) supports game builds 4.0.0 and 4.0.1. Tap the map to switch to the horn. Hold the map to change the theme.
+- [Link’s Awakening companion 1.0.1](https://github.com/igawa6/eden-duo-companions/releases/tag/links-awakening-1.0.1) is experimental. The map and inventory reader still need device testing. Equipping gear and changing map pins are unavailable.
+
+These are examples. Packages requiring a runtime newer than 13 or an unverifiable build are rejected. Some widgets and actions are unsupported. A few native packages, such as Metroid Dread 1.0.1, can be imported but do not start because they need a map feature this app does not have. The game still runs without a second display.
+
 ### Mods (experimental)
 - **What it does:** imports a mod (a .zip of replacement files) and lays it over the game's data at the start. See [Mods](Mods).
 - **Default:** none installed.

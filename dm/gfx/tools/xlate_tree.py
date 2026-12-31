@@ -11,7 +11,7 @@
 # ("src0") are in its bytes. An APK built from a stage made before a translator change failed every phone's shaders step at that check (2026-11-10).
 # Usage: xlate_tree.py   print the digest (16 hex digits)
 #        xlate_tree.py --check-lib <libdmsh_xlate.so>   exit 1 with [RED] lines when the library was not built from this tree (or the lock is not this tree's)
-#        xlate_tree.py --check-archive <tools.zip>   verify the translator inputs and lock packaged for Android
+#        xlate_tree.py --check-archive <tools.zip> [build-chain]   verify the translator inputs and lock packaged for Android
 import hashlib, os, re, sys
 from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
@@ -71,15 +71,16 @@ def check_lib(path):
     return bad
 
 
-def check_archive(path):
+def check_archive(path, build_chain=None):
     """Use the same source discovery as Prepare on the files shipped in the APK."""
     import dmsh_chain
 
     repo = Path(REPO)
-    lock = 'dm/gfx/tools/dmsh_chain.lock'
-    tools = {'dm/gfx/tools/' + name for name in ('dmsh_chain.py', 'xlate_tree.py', 'vk_android_build.py')}
+    header = 'dm/gfx/nvn/dmsh_chain.h'
+    tools = {'dm/gfx/tools/xlate_tree.py', 'dm/gfx/tools/vk_android_build.py', header}
+    tools.update(Path(os.path.normpath('dm/gfx/' + f)).as_posix() for f in dmsh_chain.FILES)
     source = lambda root: {p.relative_to(root).as_posix() for p in dmsh_chain.xlate_source_files(root / 'dm/gfx')}
-    expected = set(files()) | source(repo) | tools | {lock}
+    expected = set(files()) | source(repo) | tools
     prefixes = ('dm/third_party/ryujinx/', 'dm/gfx/tools/dmsh_xlate_android/')
     with ZipFile(path) as archive, TemporaryDirectory(prefix='nxpack-tools-') as tmp:
         root = Path(tmp)
@@ -92,11 +93,19 @@ def check_archive(path):
                 return [f'invalid or duplicate entry: {name}']
             seen.add(name)
             archive.extract(member, root)
-        packaged = set(files(str(root))) | source(root) | (seen & (tools | {lock}))
+        packaged = set(files(str(root))) | source(root) | (seen & tools)
         bad = [f'missing translator input: {name}' for name in sorted(expected - seen)]
         bad += [f'unexpected translator input: {name}' for name in sorted(packaged - expected)]
         bad += [f'translator input differs from checkout: {name}' for name in sorted(expected & seen)
                 if open_bytes(root / name) != open_bytes(repo / name)]
+        # The Vulkan digest uses the computed base version. It can match even
+        # when the base header is stale and every on-device layer build fails.
+        if not bad:
+            version = dmsh_chain.version()
+            if f'#define DMSH_CHAIN "{version}"' not in (root / header).read_text().splitlines():
+                bad.append(f'{header} is stale (expected {version}). Run dmsh_chain.py --header then vk_android_build.py --header.')
+            elif build_chain is not None and build_chain != version:
+                bad.append(f'BuildConfig expects base chain {build_chain}, packaged tools use {version}. Restart the APK build.')
         return bad
 
 
@@ -107,10 +116,10 @@ if __name__ == '__main__':
         bad = check_lib(a[1])
         if bad: sys.exit('\n'.join(f'[RED] stale translator library: {b}' for b in bad) + f'\n[RED] {FIX}')
         print(f'{a[1]}: tree {sha()}')
-    elif len(a) == 2 and a[0] == '--check-archive':
-        try: bad = check_archive(a[1])
+    elif len(a) in (2, 3) and a[0] == '--check-archive':
+        try: bad = check_archive(*a[1:])
         except (OSError, BadZipFile) as e: sys.exit(f'[RED] {a[1]}: {e}')
         if bad: sys.exit('\n'.join(f'[RED] {a[1]}: {b}' for b in bad))
         print(f'{a[1]}: translator inputs and lock match the checkout')
-    elif a: sys.exit('usage: xlate_tree.py [--check-lib <libdmsh_xlate.so> | --check-archive <tools.zip>]')
+    elif a: sys.exit('usage: xlate_tree.py [--check-lib <libdmsh_xlate.so> | --check-archive <tools.zip> [build-chain]]')
     else: print(sha())

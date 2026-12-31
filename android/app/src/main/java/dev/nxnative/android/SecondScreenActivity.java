@@ -24,12 +24,15 @@ import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.Surface;
+import android.view.SurfaceView;
+import android.view.SurfaceHolder;
 import android.window.OnBackInvokedDispatcher;
 
 import java.lang.ref.WeakReference;
 
 /**
- * The other screen of a two-screen phone (AYN Thor: "Screen-2", display 4) while a game runs: a black activity in :secondary.
+ * The other screen of a two-screen phone (AYN Thor: "Screen-2", display 4) while a game runs: a black activity or an enabled companion in :secondary.
  * Without it the other screen shows a launcher's secondary home in a process of its own (Argosy at oom_score_adj 50, launcher3 at 100). Android's low-memory
  * killer, in a critical-pressure sweep, kills down to adj 50, takes that home, Android restarts it, the restarted home becomes the top resumed activity, and the
  * game falls from adj 0 to 102 and is the next kill (Mario Kart World on a 12 GB Thor, BN 0.3.26: every kill of 15 Nov but one ended so; with a persistent app on
@@ -39,13 +42,15 @@ import java.lang.ref.WeakReference;
  * Opt-in: DM_SECOND_SCREEN=1 (env.txt or the game's lines; Settings > While playing > Second screen) opens it, only on a built-in screen next to the game's
  * built-in screen (Display.getType() TYPE_INTERNAL for both: the Thor's two panels), never on a monitor on HDMI or USB-C; DM_SECOND_SCREEN=2 takes any other display.
  * DM_SECOND_SCREEN=3 waits for memory pressure before taking a built-in panel.
- * Unset or 0 leaves the other screen to the system: the handoff between this screen and the other display's home at Home is checked on the AYN Thor only.
+ * Without a companion, unset or 0 leaves the other screen to the system: the handoff between this screen and the other display's home at Home is checked on the AYN Thor only.
  */
 public final class SecondScreenActivity extends Activity {
     private static Session session;   // :game, main thread
+    private static DuoRuntime parked;   // :game, main thread: the companion while the game has no second screen
     private static SecondScreenActivity shown;   // :secondary, main thread
     private Messenger owner;
-    private static final int FOCUS = 1, KEY = 2, MOTION = 3, CLOSED = 4;
+    private static final int FOCUS = 1, KEY = 2, MOTION = 3, CLOSED = 4, PANEL = 5, TOUCH = 6;
+    static final int HAPTIC = 7;
 
     // When the game stops or its process dies, the last binding goes away. A pending launch must not cover Home.
     public static final class Hold extends Service {
@@ -67,6 +72,10 @@ public final class SecondScreenActivity extends Activity {
         final Context app;
         final int display;
         WeakReference<GameActivity> game;
+        final String title;
+        final boolean companion;
+        DuoRuntime runtime;
+        Messenger panel;
         private boolean launchPending;
         final Messenger input = new Messenger(new Handler(Looper.getMainLooper(), this::receive));
 
@@ -74,6 +83,9 @@ public final class SecondScreenActivity extends Activity {
             app = g.getApplicationContext();
             game = new WeakReference<>(g);
             this.display = display;
+            title = g.getIntent().getStringExtra("title_id");
+            companion = title != null && DuoUi.enabled(g, title);
+            if (!companion) end();
         }
 
         private GameActivity current() {
@@ -83,12 +95,34 @@ public final class SecondScreenActivity extends Activity {
 
         private boolean receive(Message message) {
             GameActivity g = current();
-            if (g == null) {
+            // Surface lifetime follows the binding, even while the game activity is being recreated.
+            if (session != this || (g == null && message.what != PANEL && message.what != CLOSED)) {
+                if (message.obj instanceof Surface) ((Surface) message.obj).release();
                 if (message.obj instanceof MotionEvent) ((MotionEvent) message.obj).recycle();
                 return true;
             }
             switch (message.what) {
                 case CLOSED: close(); break;
+                case PANEL:
+                    if (!companion || message.replyTo == null) {
+                        if (message.obj instanceof Surface) ((Surface) message.obj).release();
+                        break;
+                    }
+                    // A previous view may detach after its replacement has started drawing.
+                    if (message.obj == null && !message.replyTo.equals(panel)) break;
+                    panel = message.obj == null ? null : message.replyTo;
+                    if (runtime == null && panel != null) {
+                        if (parked != null && parked.suits(title)) runtime = parked;
+                        else { end(); runtime = new DuoRuntime(app, title); }
+                        parked = null;
+                    }
+                    if (runtime != null) runtime.show((Surface) message.obj, message.arg1, message.arg2, panel);
+                    break;
+                case TOUCH:
+                    MotionEvent touch = (MotionEvent) message.obj;
+                    if (runtime != null && panel != null && panel.equals(message.replyTo)) runtime.touch(touch);
+                    touch.recycle();
+                    break;
                 case FOCUS: g.takeFocus(); break;
                 case KEY: g.dispatchKeyEvent((KeyEvent) message.obj); break;
                 case MOTION:
@@ -109,7 +143,7 @@ public final class SecondScreenActivity extends Activity {
             GameActivity g = current();
             if (!launchPending || g == null) return;
             launchPending = false;
-            Intent i = intent(g).putExtra("owner", input);
+            Intent i = intent(g).putExtra("owner", input).putExtra("duo", companion);
             try {
                 g.startActivity(i, ActivityOptions.makeBasic().setLaunchDisplayId(display).toBundle());
             } catch (RuntimeException e) {
@@ -118,7 +152,10 @@ public final class SecondScreenActivity extends Activity {
             }
         }
 
-        @Override public void onServiceDisconnected(ComponentName name) { }   // Android reconnects a live binding
+        @Override public void onServiceDisconnected(ComponentName name) {
+            panel = null;
+            if (runtime != null) runtime.park();
+        }   // Android reconnects a live binding
     }
 
     private static boolean leftNoted;   // the line about a display left to the system: once a run
@@ -239,13 +276,27 @@ public final class SecondScreenActivity extends Activity {
             Native.note("[RED] second screen: display " + d.getDisplayId() + " (" + d.getName() + ") refused the game's screen: " + e);
             return;
         }
-        Native.note("second screen: opening the game's black screen on display " + d.getDisplayId() + " (" + d.getName() + ", DM_SECOND_SCREEN=" + mode + ")");
+        Native.note("second screen: opening " + (session.companion ? "companion" : "black screen") + " on display " + d.getDisplayId() + " (" + d.getName() + ", DM_SECOND_SCREEN=" + mode + ")");
     }
 
+    static void removed(int id) {
+        if (session != null && session.display == id) close();
+    }
+
+    /** Give the other screen back. The companion waits for the game's return. */
     static void close() {
         Session previous = session;
         session = null;
-        if (previous != null) previous.app.unbindService(previous);
+        if (previous != null) {
+            if (previous.runtime != null) (parked = previous.runtime).park();
+            previous.app.unbindService(previous);
+        }
+    }
+
+    /** The game is over, or its companion was switched off or replaced. */
+    static void end() {
+        if (parked != null) parked.close();
+        parked = null;
     }
 
     @SuppressWarnings("deprecation")
@@ -258,6 +309,35 @@ public final class SecondScreenActivity extends Activity {
         super.onNewIntent(intent);
         setIntent(intent);
         connect(intent);
+        if (!isFinishing()) content();
+    }
+
+    private Messenger feedback;
+
+    private Messenger newFeedback() {
+        return new Messenger(new Handler(Looper.getMainLooper(), m -> {
+            if (m.what == HAPTIC) getWindow().getDecorView().performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM);
+            return true;
+        }));
+    }
+
+    private void content() {
+        feedback = null;
+        if (!getIntent().getBooleanExtra("duo", false)) {
+            View v = new View(this);
+            v.setBackgroundColor(Color.BLACK);
+            setContentView(v);
+            return;
+        }
+        Messenger token = feedback = newFeedback();
+        SurfaceView panel = new SurfaceView(this);
+        panel.getHolder().addCallback(new SurfaceHolder.Callback() {
+            public void surfaceCreated(SurfaceHolder h) { }
+            public void surfaceChanged(SurfaceHolder h, int format, int w, int height) { if (token == feedback) send(PANEL, h.getSurface(), w, height); }
+            public void surfaceDestroyed(SurfaceHolder h) { if (token == feedback) send(PANEL, null); }
+        });
+        panel.setOnTouchListener((v, event) -> token == feedback && send(TOUCH, event));
+        setContentView(panel);
     }
 
     @Override protected void onCreate(Bundle saved) {
@@ -265,9 +345,7 @@ public final class SecondScreenActivity extends Activity {
         connect(getIntent());
         if (isFinishing()) return;
         shown = this;
-        View v = new View(this);
-        v.setBackgroundColor(Color.BLACK);
-        setContentView(v);
+        content();
         getWindow().setDecorFitsSystemWindows(false);
         android.view.WindowInsetsController c = getWindow().getInsetsController();
         if (c != null) {
@@ -288,9 +366,12 @@ public final class SecondScreenActivity extends Activity {
         if (top) send(FOCUS, null);
     }
 
-    private boolean send(int what, Object event) {
+    private boolean send(int what, Object event) { return send(what, event, 0, 0); }
+
+    private boolean send(int what, Object event, int a, int b) {
         if (owner == null || (what != CLOSED && isFinishing())) return false;
-        Message message = Message.obtain(null, what, event);
+        Message message = Message.obtain(null, what, a, b, event);
+        if (what == PANEL || what == TOUCH) message.replyTo = feedback;
         try {
             owner.send(message);
             return true;

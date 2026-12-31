@@ -2780,3 +2780,301 @@ fail:
 #undef INS
 #undef FAIL
 }
+
+// Follow the low word of an eight-byte uniform handle to a sampled pool index
+// (vk_android_spv.py:ubo_handle_tables). The shader may also read that table
+// directly or combine the handle with a separate sampler. A fixed field in the
+// same buffer means it could be a material block, so leave it to GPU feedback.
+uint64_t vka_spv_handle_tables(const uint32_t *w, size_t nw, uint32_t pool_set, uint32_t pool_binding) {
+    enum { Constant = 43, Shr = 194, Shl = 196, Or = 197, And = 199 };
+    if (nw < 5 || !w[3] || w[3] > 1u << 22) return 0;
+    uint32_t bound = w[3];
+    typedef struct {
+        uint32_t set, binding, value, word, row, col, source, index;
+        int fixed, table;
+    } info;
+    info *ids = calloc(bound, sizeof *ids);
+    if (!ids) return 0;
+    uint64_t tables = 0;
+    for (size_t i = 5, n; i < nw; i += n) {
+        const uint32_t *p = w + i;
+        n = *p >> 16;
+        if (!n || n > nw - i) goto done;
+        unsigned op = *p & 65535;
+        if (op == OpDecorate && n == 4 && p[1] < bound) {
+            if (p[2] == DecDescriptorSet) ids[p[1]].set = p[3] + 1;
+            if (p[2] == DecBinding) ids[p[1]].binding = p[3] + 1;
+        }
+        if (n < 4 || p[2] >= bound) continue;
+        info *dst = &ids[p[2]];
+        if (op == Constant && n == 4) { dst->value = p[3]; dst->fixed = 1; continue; }
+        if (p[3] >= bound) continue;
+        info *a = &ids[p[3]];
+        if (op == OpLoad || op == OpBitcast) dst->source = a->source;
+        if (n < 5 || p[4] >= bound) continue;
+        info *b = &ids[p[4]];
+        if (op == Shl && b->value == 1) dst->word = p[2];
+        if (op == Shr && b->value == 2) dst->row = a->word;
+        if (op == And && b->value == 3) dst->col = a->word;
+        if (op == Or) dst->source = a->source;
+        if (op == And && b->value == 0xfffff) dst->index = a->source;
+        if (op != OpAccessChain && op != OpInBoundsAccessChain) continue;
+        if (a->set == 1) {
+            if (n != 7 || p[5] >= bound || p[6] >= bound || ids[p[5]].fixed || ids[p[6]].fixed) a->fixed = 1;
+            else if (ids[p[5]].row && ids[p[5]].row == ids[p[6]].col) dst->source = p[3];
+        }
+        if (a->set == pool_set + 1 && a->binding == pool_binding + 1 && b->index) ids[b->index].table = 1;
+    }
+    for (uint32_t i = 1; i < bound; i++) {
+        const info *b = &ids[i];
+        if (b->table && !b->fixed && b->binding && b->binding <= 64) tables |= UINT64_C(1) << (b->binding - 1);
+    }
+done:
+    free(ids);
+    return tables;
+}
+
+uint32_t vka_spv_vec4_outputs(const uint32_t *w, size_t nw) {
+    spvmod_t m;
+    uint32_t mask = 0;
+    if (smod_open(&m, w, nw)) {
+        uint8_t sig[32];
+        smod_io(&m, SCOutput, sig);
+        for (unsigned j = 0; j < 16; j++) if (sig[j] == 0x14) mask |= 1u << j;
+    }
+    smod_close(&m);
+    return mask;
+}
+
+// Indexed attributes are emitted as one vec4[16] at Location 0. Library
+// reflection lists only its base, and integer fetch retyping needs a separate
+// Input variable for each location. Keep indexing in a private copy populated
+// at entry, so the existing per-location bitcasts precede any dynamic read.
+uint32_t *vka_spv_input_bank(const uint32_t *w, size_t nw, size_t *out_nw, uint32_t *mask, uint32_t active) {
+    enum { OpTypeArray = 28, Count = 16, OpLine = 8, OpNoLine = 317 };
+    if (nw < 5 || w[0] != 0x07230203 || w[1] >= 0x10400 || w[3] > 0x3fffff - (2 * Count + 6)) return NULL;
+    uint32_t f = 0, v = 0, a = 0, ptr = 0, id = 0, entry = 0, len_id = 0, pv = 0;
+    size_t fn = 0, ep = 0;
+    for (size_t i = 5; i < nw; i += w[i] >> 16) {
+        const uint32_t *p = w + i;
+        unsigned n = *p >> 16, op = *p & 65535;
+        if (!n || n > nw - i) return NULL;
+        if (op == OpEntryPoint && n >= 5) {
+            if (entry || (p[1] != 0 && p[1] != 4)) return NULL;
+            ep = i; entry = p[2];
+        }
+        if (op == OpTypeFloat && n == 3 && p[2] == 32) f = p[1];
+        if (op == OpTypeVector && n == 4 && p[2] == f && p[3] == 4) v = p[1];
+        if (!ptr && op == OpTypeArray && n == 4 && p[2] == v) { a = p[1]; len_id = p[3]; }
+        if (op == OpTypePointer && n == 4 && p[2] == SCInput) {
+            if (p[3] == v) pv = p[1];
+            if (p[3] == a) ptr = p[1];
+        }
+        if (op == OpVariable && n == 4 && p[1] == ptr && p[3] == SCInput) id = p[2];
+        if (op == OpFunction) { fn = i; break; }
+    }
+    if (!id || !fn || !entry || !f || !v || !a) return NULL;
+    size_t loc = 0, arg = ep + 3;
+    int count = 0;
+    for (size_t i = 5; i < fn; i += w[i] >> 16) {
+        const uint32_t *p = w + i;
+        if (*p == (4u << 16 | OpConstant) && p[2] == len_id && p[3] == Count) count = 1;
+        if ((*p & 65535) == OpDecorate && (*p >> 16) >= 3 && p[1] == id) {
+            if (*p != (4u << 16 | OpDecorate) || p[2] != DecLocation || p[3]) return NULL;
+            loc = i;
+        }
+    }
+    if (!count || !loc) return NULL;
+    size_t end = ep + (w[ep] >> 16);
+    while (arg < end && !memchr(w + arg++, 0, sizeof *w)) {}
+    while (arg < end && w[arg] != id) arg++;
+    if (arg == end) return NULL;
+    *mask = 0xffff;
+    active &= *mask;
+    if (!active) return NULL;
+    vec_t out = {0};
+    uint32_t next = w[3], vars = next, loads = vars + Count;
+    next += 2 * Count;
+    uint32_t pa = next++, pf = next++, priv_v = next++, assembled = next++, zero = next++;
+    // A chain can select a vector and a second chain then a component.
+    // Both results must point into the private array.
+    uint8_t *depth = calloc(w[3], 1);
+    if (!depth || id >= w[3]) { free(depth); return NULL; }
+    depth[id] = 1;
+    int init = 0, main_fn = 0;
+#define BANK_COPY(p,n) do { if (!put_n(&out, (p), (n))) goto fail; } while (0)
+#define BANK_EMIT(...) do { uint32_t x[] = {__VA_ARGS__}; BANK_COPY(x, sizeof x / sizeof *x); } while (0)
+    BANK_COPY(w, 5);
+    for (size_t i = 5; i < nw; i += w[i] >> 16) {
+        const uint32_t *p = w + i;
+        unsigned n = *p >> 16, op = *p & 65535;
+        if (!n || n > nw - i) goto fail;
+        if (init == 1 && op != OpVariable && op != OpLine && op != OpNoLine) {
+            for (unsigned j = 0; j < Count; j++) if (active >> j & 1) BANK_EMIT(4u << 16 | OpLoad, v, loads+j, vars+j);
+            BANK_EMIT((3u+Count) << 16 | OpCompositeConstruct, a, assembled);
+            for (unsigned j = 0; j < Count; j++) BANK_EMIT(active >> j & 1 ? loads+j : zero);
+            BANK_EMIT(3u << 16 | OpStore, id, assembled);
+            init = 2;
+        }
+        if (op == OpFunction && n == 5) main_fn = p[2] == entry;
+        if (op == OpLabel && main_fn && !init) init = 1;
+        if (i == ep) {
+            BANK_EMIT(*p + ((__builtin_popcount(active & 0xffff)-1u) << 16));
+            BANK_COPY(p+1, arg-i-1);
+            for (unsigned j = 0; j < Count; j++) if (active >> j & 1) BANK_EMIT(vars+j);
+            BANK_COPY(w+arg+1, end-arg-1);
+        } else if (i == loc) {
+            for (unsigned j = 0; j < Count; j++) if (active >> j & 1) BANK_EMIT(4u << 16 | OpDecorate, vars+j, DecLocation, j);
+        } else if (op == OpVariable && n == 4 && p[2] == id) {
+            continue;
+        } else if (i == fn) {
+            if (active != 0xffff) BANK_EMIT(3u << 16 | OpConstantNullL, v, zero);   // OpConstantNull for absent varyings
+            if (!pv) { pv = next++; BANK_EMIT(4u << 16 | OpTypePointer, pv, SCInput, v); }
+            BANK_EMIT(4u << 16 | OpTypePointer, pa, SCPrivate, a, 4u << 16 | OpTypePointer, pf, SCPrivate, f,
+                      4u << 16 | OpTypePointer, priv_v, SCPrivate, v, 4u << 16 | OpVariable, pa, id, SCPrivate);
+            for (unsigned j = 0; j < Count; j++) if (active >> j & 1) BANK_EMIT(4u << 16 | OpVariable, pv, vars+j, SCInput);
+            BANK_COPY(p, n);
+        } else if ((op == OpAccessChain || op == OpInBoundsAccessChain || op == OpCopyObject)
+                   && n >= 4 && p[3] < w[3] && depth[p[3]]) {
+            unsigned level = depth[p[3]] + n - 4;
+            if (level > 3 || p[2] >= w[3]) goto fail;
+            depth[p[2]] = (uint8_t)level;
+            BANK_EMIT(*p, level == 1 ? pa : level == 2 ? priv_v : pf);
+            BANK_COPY(p+2, n-2);
+        } else BANK_COPY(p, n);
+    }
+#undef BANK_COPY
+#undef BANK_EMIT
+    if (init != 2) goto fail;
+    free(depth);
+    out.w[3] = next; *out_nw = out.n;
+    return out.w;
+fail:
+    free(depth);
+    free(out.w); return NULL;
+}
+
+// vka_spv_cbuf_load: a vertex shader's reads of uniform blocks at constant rows, made reads the driver cannot do ahead of the shader.
+//
+// Adreno renders in tiles: a binning pass runs a position-only program of each vertex shader to find the tiles a primitive touches, then the rendering pass runs the whole one.
+// Qualcomm's driver preloads the uniform rows whose index it knows into constant registers, and before 512.800 (seen on 512.676, Adreno 740) some of them are wrong in the
+// binning program: a scalar that every vertex reads alike is 0 for part of a draw's vertices. A position made from it (Unreal finds the object's matrix with a stride it reads
+// from the Scene block) then leaves the view or collapses, the tiles skip the draw, and the frame loses it, whole or in part, often differently each frame. The same draw is
+// right in a pass of its own (not binned) and with a pixel shader that reads no varying (no binning program of its own).
+//
+// The row index gets gl_BaseInstance >> 31 added: 0 for every draw, but not known to the compiler, so the row is loaded in the shader. The compiler does know that it is the same
+// for the whole draw, so what is computed from constants alone stays out of the vertices' work (gl_VertexIndex >> 31, the fallback for a module without the DrawParameters
+// capability, is as right and costs more). A vec4 row is loaded once in a block and its components taken from that: one load for each component costs time too.
+// Only blocks (not storage buffers), only arrays in them, only constant indices; the rest is left alone
+enum { BIVertexIndex = 42, BIBaseInstance = 4425, CapDrawParameters = 4427, OpCapabilityL = 17, OpCompositeExtractL = 81, OpShiftRightArithmetic = 195, OpLineL = 8, OpNoLineL = 317 };
+typedef struct { spvmod_t m; uint8_t *storage; size_t *at; } cbufmod_t;   // storage: a struct decorated BufferBlock; at: a struct type's instruction
+static uint32_t cbuf_row(const cbufmod_t *c, const uint32_t *p) {   // an access chain to a constant element of an array in a uniform block: the element's type, else 0
+    const spvmod_t *m = &c->m; uint32_t op = p[0] & 0xffff, len = p[0] >> 16;
+    if ((op != OpAccessChain && op != OpInBoundsAccessChain) || len < 6 || p[3] >= m->bound || p[4] >= m->bound || p[5] >= m->bound) return 0;
+    uint32_t v = p[3], pt = m->a1[v];
+    if (m->op[v] != OpVariable || m->a2[v] != SCUniform || pt >= m->bound || m->op[pt] != OpTypePointer) return 0;
+    uint32_t s = m->a2[pt];
+    if (s >= m->bound || m->op[s] != OpTypeStruct || c->storage[s] || m->op[p[4]] != OpConstant || m->op[p[5]] != OpConstant) return 0;
+    uint32_t k = m->a2[p[4]], n = (m->w[c->at[s]] >> 16) - 2, it = m->a1[p[5]];
+    if (k >= n || it >= m->bound || m->op[it] != OpTypeInt || m->a1[it] != 32) return 0;
+    uint32_t t = m->w[c->at[s] + 2 + k];
+    return t < m->bound && m->op[t] == OpTypeArrayL ? m->a1[t] : 0;
+}
+// The chains whose loads can come out of a row loaded whole: to a vec4 of floats, or to one component of it, and only loaded. vec[chain] = its instruction, else 0; returns the vec4 type
+static uint32_t cbuf_vectors(const cbufmod_t *c, size_t first_fn, uint32_t *vec) {
+    const spvmod_t *m = &c->m; const uint32_t *w = m->w; uint32_t t4 = 0;
+    for (size_t i = first_fn; i < m->n; i += w[i] >> 16) {
+        const uint32_t *p = w + i; uint32_t len = p[0] >> 16, t = cbuf_row(c, p);
+        if (!t || len > 7 || p[2] >= m->bound || smod_sig(m, t) != (1u << 4 | 4)) continue;
+        if (len == 6 || (p[6] < m->bound && m->op[p[6]] == OpConstant && m->a2[p[6]] < 4)) { vec[p[2]] = (uint32_t)i; t4 = t; }
+    }
+    for (size_t i = 5; i < m->n; i += w[i] >> 16) {   // named, decorated or used by something else (or a literal that looks like it): left out
+        const uint32_t *p = w + i; uint32_t op = p[0] & 0xffff, len = p[0] >> 16;
+        if ((op >= OpTypeVoid && op < OpTypeForwardPointer) || op == OpLoad || op == OpConstant) continue;
+        for (uint32_t j = i >= first_fn && !no_result(op) ? 3 : 1; j < len; j++) if (p[j] < m->bound) vec[p[j]] = 0;
+    }
+    return t4;
+}
+uint32_t *vka_spv_cbuf_load(const uint32_t *w, size_t nw, size_t *out_nw, int *reads, char *err, size_t errn) {
+#undef FAIL
+#define FAIL(...) do { snprintf(err, errn, __VA_ARGS__); goto fail; } while (0)
+#define ADD(...) do { const uint32_t x_[] = {__VA_ARGS__}; if (!put_n(&o, x_, sizeof x_ / 4)) FAIL("out of memory"); } while (0)
+    cbufmod_t c = {0}; vec_t o = {0}, have = {0}; uint32_t *vec = NULL;   // have: the rows loaded in this block (variable, member, row, value)
+    *reads = 0; *out_nw = 0; if (errn) err[0] = 0;
+    if (!smod_open(&c.m, w, nw)) FAIL("not SPIR-V");
+    const spvmod_t *m = &c.m;
+    if (!(c.storage = calloc(m->bound, 1)) || !(c.at = calloc(m->bound, sizeof *c.at)) || !(vec = calloc(m->bound, 4))) FAIL("out of memory");
+    int model = -1, entries = 0, todo = 0, params = 0; uint32_t vid = 0, bid = 0, ti = 0; size_t first_type = 0, first_fn = 0;
+    for (size_t i = 5, len; i < nw; i += len) {
+        uint32_t op = w[i] & 0xffff; len = w[i] >> 16;
+        if (!len || i + len > nw) FAIL("bad instruction at word %zu", i);
+        if (op == OpEntryPoint && len >= 3) { entries++; model = (int)w[i + 1]; }
+        else if (op == OpCapabilityL && w[i + 1] == CapDrawParameters) params = 1;
+        else if (op == OpDecorate && len >= 3 && w[i + 1] < m->bound) {
+            if (w[i + 2] == DecBufferBlock) c.storage[w[i + 1]] = 1;
+            else if (len >= 4 && w[i + 2] == DecBuiltIn && w[i + 3] == BIVertexIndex) vid = w[i + 1];
+            else if (len >= 4 && w[i + 2] == DecBuiltIn && w[i + 3] == BIBaseInstance) bid = w[i + 1];
+        } else if (op == OpTypeStruct && w[i + 1] < m->bound) c.at[w[i + 1]] = i;
+        if (op >= OpTypeVoid && op < OpTypeForwardPointer && !first_type) first_type = i;
+        if (op == OpFunction && !first_fn) first_fn = i;
+        if (first_fn && cbuf_row(&c, w + i)) { todo++; if (!ti) ti = m->a1[w[i + 5]]; }
+    }
+    if (model != 0 || entries != 1 || !todo) goto fail;   // not one vertex entry point, or nothing to do: no reason in err
+    uint32_t nid = m->bound, bi = params ? BIBaseInstance : BIVertexIndex, src = params ? bid : vid, declare = !src, tv = ti, ptr = 0, ptr4 = 0, c31;
+    if (declare) { src = nid++; for (uint32_t t = 0; t < m->bound && !ptr; t++) if (m->op[t] == OpTypePointer && m->a1[t] == SCInput && m->a2[t] == ti) ptr = t; }
+    else {
+        uint32_t pt = m->op[src] == OpVariable && m->a2[src] == SCInput ? m->a1[src] : 0;
+        tv = pt < m->bound && m->op[pt] == OpTypePointer ? m->a2[pt] : 0;
+        if (tv >= m->bound || m->op[tv] != OpTypeInt || m->a1[tv] != 32) FAIL("built-in %u is not a 32-bit integer input", bi);
+    }
+    c31 = nid++;
+    uint32_t t4 = cbuf_vectors(&c, first_fn, vec);
+    for (uint32_t t = 0; t < m->bound && t4 && !ptr4; t++) if (m->op[t] == OpTypePointer && m->a1[t] == SCUniform && m->a2[t] == t4) ptr4 = t;
+    uint32_t zero = 0; int entry_block = 0;   // the function's zero; 1 = in its first block, before the first instruction that is not a variable
+    if (!put_n(&o, w, 5)) FAIL("out of memory");
+    for (size_t i = 5, len; i < nw; i += len) {
+        const uint32_t *p = w + i; uint32_t op = p[0] & 0xffff; len = p[0] >> 16;
+        if (declare && i == first_type) ADD(4u << 16 | OpDecorate, src, DecBuiltIn, bi);
+        if (i == first_fn) {
+            if (declare) { if (!ptr) { ptr = nid++; ADD(4u << 16 | OpTypePointer, ptr, SCInput, ti); } ADD(4u << 16 | OpVariable, ptr, src, SCInput); }
+            ADD(4u << 16 | OpConstant, tv, c31, 31);
+            if (t4 && !ptr4) { ptr4 = nid++; ADD(4u << 16 | OpTypePointer, ptr4, SCUniform, t4); }
+        }
+        if (op == OpEntryPoint && declare) {   // the interface gets the built-in
+            size_t at = o.n; if (!put_n(&o, p, len) || !put(&o, src)) FAIL("out of memory");
+            o.w[at] = (uint32_t)(len + 1) << 16 | OpEntryPoint; continue;
+        }
+        if (op == OpFunction) {
+            zero = 0; entry_block = 0;
+            for (size_t j = i; j < nw && (w[j] & 0xffff) != OpFunctionEnd; j += w[j] >> 16) if (cbuf_row(&c, w + j)) { zero = nid++; break; }
+        } else if (op == OpLabel) { have.n = 0; if (zero && !entry_block) { entry_block = 1; if (!put_n(&o, p, len)) FAIL("out of memory"); continue; } }
+        if (entry_block == 1 && op != OpVariable && op != OpLineL && op != OpNoLineL) {
+            uint32_t v = nid++; entry_block = 2;
+            ADD(4u << 16 | OpLoad, tv, v, src, 5u << 16 | OpShiftRightArithmetic, tv, zero, v, c31);
+        }
+        if (i > first_fn && op == OpLoad && p[3] < m->bound && vec[p[3]]) {   // out of the row, loaded here when the block has not yet
+            const uint32_t *q = w + vec[p[3]]; size_t j = 0;
+            while (j < have.n && (have.w[j] != q[3] || have.w[j + 1] != q[4] || have.w[j + 2] != q[5])) j += 4;
+            if (j == have.n) {
+                uint32_t row = nid++, at = nid++, val = nid++;
+                ADD(5u << 16 | OpIAdd, m->a1[q[5]], row, q[5], zero, 6u << 16 | OpAccessChain, ptr4, at, q[3], q[4], row, 4u << 16 | OpLoad, t4, val, at);
+                if (!put_n(&have, (uint32_t[]){q[3], q[4], q[5], val}, 4)) FAIL("out of memory");
+            }
+            if (q[0] >> 16 == 6) ADD(4u << 16 | OpCopyObject, t4, p[2], have.w[j + 3]); else ADD(5u << 16 | OpCompositeExtractL, p[1], p[2], have.w[j + 3], m->a2[q[6]]);
+            continue;
+        }
+        if (i > first_fn && cbuf_row(&c, p)) {
+            ++*reads; if (vec[p[2]]) continue;   // its loads take the row's value
+            uint32_t row = nid++; ADD(5u << 16 | OpIAdd, m->a1[p[5]], row, p[5], zero);
+            size_t at = o.n; if (!put_n(&o, p, len)) FAIL("out of memory");
+            o.w[at + 5] = row; continue;
+        }
+        if (!put_n(&o, p, len)) FAIL("out of memory");
+    }
+    o.w[3] = nid; *out_nw = o.n;
+    smod_close(&c.m); free(c.storage); free(c.at); free(vec); free(have.w); return o.w;
+fail:
+    smod_close(&c.m); free(c.storage); free(c.at); free(vec); free(have.w); free(o.w); return NULL;
+#undef ADD
+#undef FAIL
+}

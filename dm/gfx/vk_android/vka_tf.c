@@ -238,15 +238,15 @@ static void gs_log(const vka_shader *gs, const vka_shader *vs, int cap, int why_
     if (cap) snprintf(G.line, sizeof G.line, "%s", line); else VRED("%s", line);   // (a capture's line: when it is made, vka_tf_end)
 }
 // The copy pass (xfb/xfb_copy.comp): made at the first geometry capture; a failure is kept (geometry captures are then refused)
-static struct { int state; VkDescriptorSetLayout dsl; VkPipelineLayout lay; VkPipeline p; char why[96]; } C;
+static struct { int state, push; VkDescriptorSetLayout dsl; VkPipelineLayout lay; VkPipeline p; char why[96]; } C;
 static int copy_ready(void) {
     if (C.state) return C.state > 0;
     C.state = -1;
     if (!XFB_COPY_SPV) { snprintf(C.why, sizeof C.why, "not in this build"); return 0; }
-    if (!V.push_desc) { snprintf(C.why, sizeof C.why, "no push descriptors"); return 0; }
+    C.push = vka_push_draw_for(3);
     VkDescriptorSetLayoutBinding b[3];
     for (uint32_t i = 0; i < 3; i++) b[i] = (VkDescriptorSetLayoutBinding){i, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL};
-    VkDescriptorSetLayoutCreateInfo dl = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR, .bindingCount = 3, .pBindings = b};
+    VkDescriptorSetLayoutCreateInfo dl = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .flags = C.push ? VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR : 0, .bindingCount = 3, .pBindings = b};
     VkPushConstantRange pc = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 20};
     VkResult r = vk.vkCreateDescriptorSetLayout(V.dev, &dl, NULL, &C.dsl);
     VkPipelineLayoutCreateInfo li = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1, .pSetLayouts = &C.dsl, .pushConstantRangeCount = 1, .pPushConstantRanges = &pc};
@@ -539,7 +539,7 @@ static int gs_state_end(gs_slot *s, int k, VkCommandBuffer cb) {
                 for (uint32_t j = 0; j < 3; j++) wr[j] = (VkWriteDescriptorSet){VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = j, .descriptorCount = 1,
                                                                                 .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &bi[j]};
                 copy_pc pc = {(uint32_t)k * 4 + (uint32_t)b, (uint32_t)s->size[b], (uint32_t)(done + first), (uint32_t)bytes, (uint32_t)w};
-                vk.vkCmdPushDescriptorSetKHR(cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.lay, 0, 3, wr);
+                if (!vka_sub_bind_set0(cb, VK_PIPELINE_BIND_POINT_COMPUTE, C.lay, C.dsl, C.push, 3, wr)) { vka_compute_push_invalidate(); vka_barrier(cb); return 0; }
                 vk.vkCmdPushConstants(cb, C.lay, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, &pc);
                 vk.vkCmdDispatch(cb, (uint32_t)(((bytes + 3) / 4 + 63) / 64), 1, 1);
                 g_gs_copy++;

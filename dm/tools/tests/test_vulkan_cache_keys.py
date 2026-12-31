@@ -23,17 +23,18 @@ class VulkanCacheKeys(unittest.TestCase):
 #include <vulkan/vulkan_core.h>
 #include "nvn_obj.h"
 #include "vka_push.h"
-#define VKA_ENV(key, fallback) 1
+static int delta_on = 1, dedup_on = 1;
+#define VKA_ENV(key, fallback) (!strcmp(key, "DM_VK_PUSH_DELTA") ? delta_on : dedup_on)
 static int g_replay_variant;
 """
         code += draw[draw.index("typedef struct { VkWriteDescriptorSet w["):draw.index("static writes_t g_w;") + len("static writes_t g_w;")] + "\n"
-        code += draw[draw.index("static vkap_state g_pd["):draw.index("// The replay statistics' line: driver segments")]
+        code += draw[draw.index("static vkap_key g_push_keys["):draw.index("// The replay statistics' line: driver segments")]
         code += draw[draw.index("static VkWriteDescriptorSet g_dw["):draw.index("static int push_same(")]
         code += function(draw, "push_same") + function(draw, "rt_equal") + function(tex, "sampler_equal")
         code += """
 static void check_push(int variant) {
     g_replay_variant = variant;
-    memset(g_pd, 0, sizeof g_pd);
+    g_pd[0].n = g_pd[1].n = 0;
     memset(&g_w, 0, sizeof g_w);
     VkPipelineBindPoint bp = VK_PIPELINE_BIND_POINT_GRAPHICS;
     VkPipelineLayout layout = (VkPipelineLayout)(uintptr_t)1;
@@ -49,6 +50,32 @@ static void check_push(int variant) {
     assert(push_same(bp, layout) == 2 && g_dwn == 1 && g_dw[0].dstBinding == g_w.n - 1);
     assert(push_same(VK_PIPELINE_BIND_POINT_COMPUTE, layout) == 0);
     assert(push_same(bp, layout) == 1);
+    // A changed binding at the end invalidates an earlier partial update.
+    g_w.bi[0].range = 256;
+    g_w.w[g_w.n - 1].dstArrayElement = 1;
+    assert(push_same(bp, layout) == 0 && !g_dwn);
+    assert(push_same(bp, layout) == 1);
+    g_w.w[1].descriptorCount = 2;
+    assert(push_same(bp, layout) == 0 && !g_pd[0].n);
+    g_w.w[1].descriptorCount = 1;
+    assert(push_same(bp, layout) == 0);
+    layout = (VkPipelineLayout)(uintptr_t)2;
+    assert(push_same(bp, layout) == 0);
+    g_w.w[0].pBufferInfo = NULL;
+    g_w.w[0].pImageInfo = &g_w.ii[0];
+    g_w.w[0].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+    assert(push_same(bp, layout) == 0);
+    g_w.ii[0].imageView = (VkImageView)(uintptr_t)9;
+    assert(push_same(bp, layout) == 2 && g_dwn == 1);
+    delta_on = 0;
+    g_w.ii[0].imageView = (VkImageView)(uintptr_t)10;
+    assert(push_same(bp, layout) == 0 && !g_dwn);
+    assert(push_same(bp, layout) == 1);
+    dedup_on = 0;
+    assert(push_same(bp, layout) == 0);
+    delta_on = dedup_on = 1;
+    g_w.w[0].dstBinding = 65536;
+    assert(push_same(bp, layout) == 0 && !g_pd[0].n);
 }
 int main(void) {
     check_push(VKAP_BASELINE);

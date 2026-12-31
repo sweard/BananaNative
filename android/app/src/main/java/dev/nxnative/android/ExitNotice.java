@@ -85,12 +85,14 @@ final class ExitNotice {
         boolean gpu = log.contains("GPU hang") || log.contains("VK_ERROR_DEVICE_LOST") || log.contains("device lost");
         boolean crashLine = log.contains("CRASH sig="), fatal = log.contains("FATAL ");
         boolean oomLine = log.toLowerCase(Locale.ROOT).contains("out of memory");
+        String storage = java.util.regex.Pattern.compile("file-backed pools:[^\r\n]*No space left on device").matcher(log).find()
+                ? " " + Words.s("err_pool_storage_full", "Internal storage is full. Free space so RAM saver can use it.") : "";
         // What the player did or an update: no notice
         if (reason == USER_REQUESTED || reason == USER_STOPPED || reason == PACKAGE_UPDATED || reason == PACKAGE_STATE_CHANGE) return null;
         if (gpu) return GPU();
         if ("java".equals(st) || reason == CRASH) return JAVA();
         if ("native".equals(st) || reason == CRASH_NATIVE || crashLine) {
-            if (oomLine) return MEMORY();
+            if (oomLine) return MEMORY() + storage;
             return fatal ? FATAL() : NATIVE();   // die(): a FATAL() line, then abort
         }
         if ("host_exit".equals(st)) {
@@ -98,7 +100,7 @@ final class ExitNotice {
             return rc == null || rc.equals("0") ? null : HOST_ERROR();
         }
         // state=running: the process ended without the app seeing it
-        if (memoryKill(reason, desc)) return background ? MEMORY_BG() : MEMORY();
+        if (memoryKill(reason, desc)) return (background ? MEMORY_BG() : MEMORY()) + storage;
         switch (reason) {
             case ANR: return ANR_TEXT();
             case EXCESSIVE_RESOURCE_USAGE: return RESOURCES();

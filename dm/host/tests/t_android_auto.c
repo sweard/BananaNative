@@ -13,11 +13,26 @@ static const char *val(const vka_auto_rule *r, int n, const char *key) {
 }
 
 int main(void) {
+    CHECK(!vkpg_import_limit(0, 4096) && !vkpg_import_limit(4096, 4096), "unknown or low available memory defers migration");
+    CHECK(vkpg_import_limit(4352, 4096) == (64ull << 20), "budget covers four concurrent copies above reserve");
     vka_auto_rule r[16]; int n;
     const char *v;
 
+    n = vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_TURNIP, .disk = 1}, r, 16);
+    CHECK((v = val(r, n, "DM_VK_PIPELINE_DISK")) && !strcmp(v, "1"), "Turnip: mapped disk cache selected");
+    n = vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_QCOM, .disk = 1}, r, 16);
+    CHECK(val(r, n, "DM_VK_PIPELINE_DISK"), "Qualcomm: use individual files");
+    for (int mode = 1; mode <= 3; mode++) {
+        CHECK(vka_disk_mode(VKA_DRV_QCOM, 1, 0, 0, mode) == mode, "Qualcomm needs no Mesa mapping");
+        CHECK(vka_disk_mode(VKA_DRV_TURNIP, 1, 0, 1, mode) == mode, "Turnip with writable Mesa index");
+        CHECK(!vka_disk_mode(VKA_DRV_TURNIP, 1, 0, 0, mode), "Turnip without mapping");
+        CHECK(!vka_disk_mode(VKA_DRV_QCOM, 0, 0, 1, mode), "no cache control");
+        CHECK(!vka_disk_mode(VKA_DRV_QCOM, 1, 1, 0, mode), "statistics requested");
+        CHECK(!vka_disk_mode(0, 1, 0, 1, mode), "unsupported driver");
+    }
     // Turnip: the Turnip rules only
     n = vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_TURNIP, .mesh_ext = 1, .vin_dyn_ext = 1, .prof_one_lane = 1, .prof_prepass_cut = 1, .prof_oq_split = 1}, r, 16);
+    CHECK(!val(r, n, "DM_VK_PIPELINE_DISK"), "Turnip: no disk override without a mapping");
     CHECK((v = val(r, n, "DM_VK_PSO_SLOTS")) && !strcmp(v, "1"), "Turnip: one compile slot");
     CHECK((v = val(r, n, "DM_VK_PRESENT_GATE_WAIT")) && !strcmp(v, "30"), "Turnip: 30 ms present gate wait");
     CHECK((v = val(r, n, "DM_VK_ZSHARE_MAX_MB")) && !strcmp(v, "0"), "Turnip: no color zero-share limit");
@@ -40,7 +55,7 @@ int main(void) {
     CHECK((v = val(r, n, "DM_VK_ONE_LANE")) && !strcmp(v, "1"), "Qualcomm: profile's one-lane shaders");
     CHECK((v = val(r, n, "DM_VK_OQ_SPLIT_PASS")) && !strcmp(v, "1"), "Qualcomm: profile's occlusion split pass");
     CHECK(!val(r, n, "DM_VK_MESH_PREPASS_SKIP"), "Qualcomm through compute: the prepass cut does not apply");
-    CHECK(!val(r, n, "DM_VK_PREWARM") && !val(r, n, "DM_VK_VIN_DYN") && !val(r, n, "DM_VK_PSO_SLOTS"), "Qualcomm 512.800+: no old-driver or Turnip rule");
+    CHECK(!val(r, n, "DM_VK_PREWARM") && !val(r, n, "DM_VK_VIN_DYN") && !val(r, n, "DM_VK_VS_CBUF_LOAD") && !val(r, n, "DM_VK_PSO_SLOTS"), "Qualcomm 512.800+: no old-driver or Turnip rule");
     // ... with its mesh shaders (DM_VK_MESH=1): the prepass cut is on
     n = vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_QCOM, .mesh_ext = 1, .prof_prepass_cut = 3}, r, 16);
     CHECK((v = val(r, n, "DM_VK_MESH_PREPASS_SKIP")) && !strcmp(v, "1"), "Qualcomm with mesh shaders: prepass cut");
@@ -54,9 +69,10 @@ int main(void) {
     n = vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_QCOM, .qcom_old = 1, .vin_dyn_ext = 1, .memu = 1}, r, 16);
     CHECK((v = val(r, n, "DM_VK_PREWARM_MAX")) && !strcmp(v, "8192"), "old Qualcomm: fixed ceiling");
     CHECK((v = val(r, n, "DM_VK_PREWARM")) && !strcmp(v, "0"), "old Qualcomm: cold starts do not prewarm");
-    CHECK((v = val(r, n, "DM_VK_SHUFFLE_LDS")) && !strcmp(v, "2"), "old Qualcomm: multi-subgroup shuffles through workgroup memory");
+    CHECK((v = val(r, n, "DM_VK_SHUFFLE_LDS")) && !strcmp(v, "2"), "old Qualcomm: full subgroup shuffles through workgroup memory");
     CHECK((v = val(r, n, "DM_VK_VIN_DYN")) && !strcmp(v, "0"), "old Qualcomm: vertex input dynamic state off");
     CHECK((v = val(r, n, "DM_VK_DYN_FILTER")) && !strcmp(v, "0"), "old Qualcomm: dynamic state filter off");
+    CHECK((v = val(r, n, "DM_VK_VS_CBUF_LOAD")) && !strcmp(v, "1"), "old Qualcomm: vertex shaders load their constant uniform rows");
     n = vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_QCOM, .qcom_old = 1, .memu = 1}, r, 16);
     CHECK(!val(r, n, "DM_VK_VIN_DYN"), "old Qualcomm without the extension: nothing to turn off");
 

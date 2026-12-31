@@ -107,7 +107,7 @@ Folded on a phone; tap **Show**. These are for testers; the defaults are the tes
 
 ## Performance overlay
 
-- **What it does:** a text block over the game: top left the build tag, top right the frame rate and frame time, a **throttle dot** (green, yellow or red), GPU time per frame, CPU clock caps, battery temperature and level, and memory. A master switch and one switch per item (Frame rate and frame time, Throttle dot, GPU time a frame, CPU clock caps, Battery temperature and level, Build tag, Memory).
+- **What it does:** a text block over the game: top left the build tag, top right the frame rate and frame time, a **throttle dot** (green, yellow or red), GPU time per frame, CPU clock caps, chip temperature, battery temperature and level, and memory. A master switch and one switch per item (Frame rate and frame time, Throttle dot, GPU time a frame, CPU clock caps, Chip temperature, Battery temperature and level, Build tag, Memory).
 - **When to toggle:** leave it on while you tune; turn it off for recordings or if it distracts. The text is drawn by the game's own present step rather than by Android views, to keep its cost low (what it costs is not measured here).
 - **Default:** on, every item on.
 - **Shader counter:** moved out of the overlay's items. **Settings > Picture > Shader counter** (and the same row in the in-game menu) has three choices: **Off**, **Number only** (the default: just the count, small and see-through at the very top of the screen) and **Full text** (**Building shaders (N)**; see [Live shader building](Live-Shader-Building)). A build that waits for a cooler phone or more battery is said in every choice, so a blank picture always has a reason. Hiding the label never stops the build.

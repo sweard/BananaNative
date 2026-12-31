@@ -13,11 +13,11 @@ REPO = Path(__file__).resolve().parents[3]
 SRC = REPO / 'android/app/src/main/java/dev/nxnative/android'
 TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/NxJvmTest.java'
 
-# the profile's build row is the fixture's update main (build ID bytes 2*31+i: 3e3f4041...), and one romfs_check row on a RomFS text file
+# the profiles' build rows are the fixtures' update mains (build ID bytes 2*31+i: 3e3f4041..., and the Edition's program 1, 62*31+i: 82838485...), and one romfs_check row on a RomFS text file
 STUB = '''package dev.nxnative.android;
 public final class BuildConfig {
     public static final String NX_PROFILES = "040074A01BF12000\\tDonkey Kong Bananza\\t22852\\tabcdef012345\\t458752 main=3e3f4041\\t\\t\\t\\t\\t\\tPack/Actor/b.txt|1|hello romfs"
-        + "\\n040015100B514001\\tWonder Edition\\t1\\tabcdef012345\\t327680 main=7c7d7e7f";
+        + "\\n040015100B514001\\tWonder Edition\\t1\\tabcdef012345\\t327680 main=82838485";
     public static final String NX_DMSH_VK_CHAIN = "6607c8d19abc";
     public static final String NX_DMSH_VK_ABI = "01b52a48538b";
     public static final String NX_DMSH_VK_ABI_COMPAT = "";

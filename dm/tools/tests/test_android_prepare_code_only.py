@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / 'scripts'))
@@ -33,6 +34,15 @@ class OptionalShaders(unittest.TestCase):
             d = Path(d)
             a = self.args(d); a.optional_shaders = False
             with self.assertRaises(pack_android.Error): pack_android.pack_shaders(a, g, d, d / 'out', d)
+
+    def test_an_edition_stops_there_too(self):   # the phone names the shader cache with --program n; it split and built the whole library inside the pack step
+        g = game.load('04004D300C5AE001')
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            a = self.args(d, program=1); a.optional_shaders = False
+            with mock.patch.object(pack_android, 'split_shaders') as split, self.assertRaisesRegex(pack_android.Error, 'run the shaders step first'):
+                pack_android.pack_shaders(a, g, d, d / 'out', d)
+            split.assert_not_called()
 
     def test_option_exists(self):
         text = (REPO / 'scripts/pack_android.py').read_text(encoding='utf-8')

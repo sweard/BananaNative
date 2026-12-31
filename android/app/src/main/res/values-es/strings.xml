@@ -563,7 +563,7 @@
     <string name="home_no_pack_for_this_what">Este %1$s no está configurado</string>
     <string name="home_pick_a_pack_folder_hint">%1$s\n\nSi tienes una carpeta de configuración hecha exactamente para este %2$s (con pack.tsv), puedes elegirla.</string>
     <string name="home_remove_entry_message">Añadir juego lo recupera.</string>
-    <string name="home_edition_needs_pack">%1$s necesita su propia configuración (su propio código y shaders), y el teléfono aún no puede crearla. Para jugar a la versión de Switch, desactiva el interruptor Switch 2 Edition en la página del juego. Para jugar a la Edition, crea su configuración en un ordenador con scripts/pack_android.py --program 1 y colócala en packs/%2$s de la app.</string>
+    <string name="home_edition_needs_pack">%1$s necesita su propia configuración (su propio código y shaders). Configúrala ahora con los mismos archivos del juego, o desactiva el interruptor Switch 2 Edition en la página del juego para jugar a la versión de Switch.</string>
     <string name="game_title_for">%1$s · %2$s</string>
     <string name="game_show_n">Mostrar %1$d</string>
     <plurals name="game_show_advanced_n_settings">
@@ -926,6 +926,7 @@
     <string name="err_the_game_reached_something_the">El juego llegó a algo que la app aún no puede manejar, así que se detuvo.</string>
     <string name="err_the_game_ran_into_an">El juego encontró un error y se bloqueó.</string>
     <string name="err_the_app_ran_into_an">La app encontró un error y tuvo que cerrar el juego.</string>
+    <string name="err_pool_storage_full">El almacenamiento interno está lleno. Libera espacio para el ahorro de RAM.</string>
     <string name="err_the_game_stopped_unexpectedly">El juego se detuvo inesperadamente</string>
     <string name="ready_missing_degraded">"falta (degradado): "</string>
     <string name="ready_status_on_android">Estado en Android</string>
@@ -1054,7 +1055,9 @@
     <string name="game_auto">Auto</string>
     <string name="game_memory_the_game_s_and">Memoria: la del juego y la del móvil</string>
     <string name="game_build_tag">Etiqueta de versión</string>
+    <string name="game_battery_degrees">batería %1$s°C</string>
     <string name="game_battery_temperature_and_level">Temperatura y nivel de la batería</string>
+    <string name="game_chip_temperature">Temperatura del chip (CPU y GPU)</string>
     <string name="game_cpu_clock_caps">Límites de reloj de la CPU</string>
     <string name="game_gpu_time_a_frame">Tiempo de GPU por fotograma</string>
     <string name="game_throttle_dot_green_yellow_red">Punto de limitación (verde / amarillo / rojo)</string>
@@ -1705,4 +1708,12 @@
     <string name="vela_fg">Vela NPU 2× (%1$s)</string>
     <string name="vela_fg_experimental">Vela NPU 2× (%1$s, experimental)</string>
     <string name="vela_sr">FSR 4 (NPU)</string>
+    <string name="duo_title">Complementos de segunda pantalla</string>
+    <string name="duo_note">Usa la segunda pantalla. Importa el archivo Eden Duo .dsmod.zip (%1$s). Los módulos nativos tienen los permisos de la aplicación y pueden modificar la memoria del juego. Los cambios se aplican al reiniciar el juego.</string>
+    <string name="duo_native">Este complemento de %1$s (v%2$s) ejecuta código nativo con los permisos de la aplicación. Puede leer o modificar archivos y partidas. Impórtalo solo si confías en la fuente.</string>
+    <string name="duo_install">Importar ZIP</string>
+    <string name="duo_error">Comprueba el juego y la versión del complemento.</string>
+    <string name="duo_build">Esta versión del juego no es compatible.</string>
+    <string name="duo_installed">Complemento instalado</string>
+    <string name="duo_failed">No se pudo iniciar el complemento. Consulta el registro del juego.</string>
 </resources>

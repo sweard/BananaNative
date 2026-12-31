@@ -4,7 +4,32 @@ package dev.nxnative.android;
 public final class AudioFocusJvmTest {
     private static void check(boolean c, String what) { if (!c) throw new AssertionError(what); }
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
+        java.util.concurrent.ExecutorService worker = java.util.concurrent.Executors.newSingleThreadExecutor();
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        StringBuilder events = new StringBuilder();
+        try {
+            HostLifecycle queue = new HostLifecycle(worker, event -> {
+                try { release.await(); }
+                catch (InterruptedException e) { throw new AssertionError(e); }
+                events.append(event);
+            });
+            queue.post(4);
+            queue.post(0);
+            queue.post(1);
+            queue.audio(false, interrupted -> events.append(interrupted ? '-' : '+'));
+            queue.post(2);
+            queue.post(3);
+            check(queue.paused(), "recreated screen sees queued pause");
+            queue.post(5);
+            check(!queue.paused() && events.length() == 0, "UI continued while host blocked");
+            release.countDown();
+            worker.submit(() -> {}).get(5, java.util.concurrent.TimeUnit.SECONDS);
+            check(events.toString().equals("401+235"), "focus and lifecycle order");
+        } finally {
+            release.countDown();
+            worker.shutdownNow();
+        }
         AudioFocus f = new AudioFocus();
         f.requested(true);
         check(!f.askAgain(), "granted at start: nothing to ask");

@@ -90,6 +90,7 @@ static int sparse_of(const nvn_texdesc *d) { return (d->flags & 0x20) && !(d->fl
 static int sparse_tile_h(unsigned bpb) { return bpb == 1 ? 5 : bpb == 2 || bpb == 4 ? 4 : bpb == 8 || bpb == 16 ? 3 : -1; }
 // The block height that shapes a sparse texture's 64 KB tiles: the standard one for its block size, or its own when it has a packaged layout or another block size
 static unsigned tile_shape_h(const nvn_texdesc *d, unsigned dpl, fmt_t t, unsigned tileH) {
+    if (dpl == 3 && !d->pkg_layout && (t.bpb == 8 || t.bpb == 16) && d->depth >= 16) return 1;
     return dpl == 2 && !d->pkg_layout && sparse_tile_h(t.bpb) >= 0 ? (unsigned)sparse_tile_h(t.bpb) : tileH;
 }
 // Offset of level `level` from the start of its layer, and the GOB columns it is laid out with (*gobs, may be NULL)
@@ -161,7 +162,15 @@ void nvn_tex_layout(const nvn_texdesc *d, nvn_texlayout *o) {
     } else if (dpl == 2 && sparse_of(d) && sparse_tile_h(t.bpb) >= 0 && blk(w * sx, t.bw) * t.bpb >= (128u >> sparse_tile_h(t.bpb)) * 64
                && blk(h * sy, t.bh) >= 8u << sparse_tile_h(t.bpb)) tileH = (unsigned)sparse_tile_h(t.bpb);
     else if (dpl == 2) { uint32_t ah = blk(h * sy, t.bh); tileH = pick_tile(ah * 3 / 16); }
-    else if (dpl == 3) tileD = pick_tile(z + z / 2);
+    else if (dpl == 3) {
+        tileD = pick_tile(z + z / 2);
+        // A 64 KiB sparse volume tile spans 32x16x16 blocks at 8 bytes per
+        // block, 16x16x16 at 16 bytes. Its 16 block rows are two GOBs high.
+        // A volume smaller than one tile keeps the ordinary mip-tail layout.
+        if (sparse_of(d) && tile_shape_h(d, dpl, t, 0) == 1 &&
+            blk(w, t.bw) >= 256 / t.bpb && blk(h, t.bh) >= 16)
+            tileH = 1;
+    }
     uint64_t ls = layer_bytes(d, dpl, layered, w, h, z, tileH, tileD, t);
     // MINIMAL_LAYOUT (0x200): the driver keeps the automatic block height and depth only when the whole layer (every level, the layer alignment) is no larger than with 1-GOB blocks,
     // else it takes 1-GOB blocks (digitalhivehub's driver sweep, nxnative PR #11: no difference left outside SPARSE). A packaged layout and a sparse texture's tiles keep their own.

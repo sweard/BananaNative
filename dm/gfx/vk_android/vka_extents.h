@@ -6,6 +6,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+// The optional gap search can use at most a quarter of a 64 MiB block.
+static inline int vke_gap_candidate(uint64_t bytes, int limit_mb) {
+    if (limit_mb <= 0) return 0;
+    return bytes <= ((uint64_t)(limit_mb > 16 ? 16 : limit_mb) << 20);
+}
+
 typedef struct { uint32_t a, n; } vke_ext;                    // units [a, a + n)
 typedef struct { vke_ext *f; uint32_t nf, cap, units, used; } vke_list;   // free extents by start; used: allocated units
 
@@ -20,6 +26,20 @@ static inline int vke_room(vke_list *l) {   // room for one more extent
     if (l->nf < l->cap) return 1;
     vke_ext *g = realloc(l->f, 2 * (size_t)l->cap * sizeof *g); if (!g) return 0;
     l->f = g; l->cap *= 2; return 1;
+}
+// Read-only fit check for choosing between blocks before splitting an extent.
+static inline int vke_fits(const vke_list *l, uint32_t n, uint32_t align) {
+    if (!n || !align || n > l->units - l->used) return 0;
+    for (uint32_t i = 0; i < l->nf; i++) {
+        vke_ext e = l->f[i];
+        uint64_t start = ((uint64_t)e.a + align - 1) & ~(uint64_t)(align - 1);
+        if (start + n <= (uint64_t)e.a + e.n) return 1;
+    }
+    return 0;
+}
+typedef struct { uint32_t format, w, h; } vke_shape;
+static inline int vke_matches(vke_shape s, uint32_t format, uint32_t w, uint32_t h) {
+    return s.format && s.format == format && s.w == w && s.h == h;
 }
 // n units at a multiple of align (a power of two): the first unit, or -1
 static inline int64_t vke_alloc(vke_list *l, uint32_t n, uint32_t align) {

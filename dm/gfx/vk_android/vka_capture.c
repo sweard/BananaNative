@@ -196,7 +196,8 @@ void vcap_iface(const prog_t *p, uint64_t out[6]) {
         const vka_shader *sh = ps.sh[st]; if (!sh || !sh->e) continue;
         plat_sha256_t c; uint8_t md[32]; plat_sha256_init(&c);
         uint64_t hd[3] = {sh->key, sh->e->bind_count, sh->e->vin_types}; plat_sha256_update(&c, hd, sizeof hd);
-        plat_sha256_update(&c, &sh->e->vin_mask, sizeof sh->e->vin_mask);
+        uint32_t inputs = vka_vertex_inputs(sh);
+        plat_sha256_update(&c, &inputs, sizeof inputs);
         if (sh->b && sh->e->bind_count) plat_sha256_update(&c, sh->b, (size_t)sh->e->bind_count * sizeof *sh->b);
         plat_sha256_final(md, &c); memcpy(&out[st], md, 8); out[st] |= 1;
     }

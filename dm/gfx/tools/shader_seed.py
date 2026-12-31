@@ -67,7 +67,7 @@ def rel_of(source, rels):
 
 def list_files(romfs_l):
     """[(path, relative path)] of the RomFS list (shader_split.py main: the later versions' paths carry their folder's name), and the zstd dictionaries"""
-    romfs_v = [S.nup.default_romfs(r) for r in romfs_l.split(',')]
+    romfs_v = [S.nup.default_romfs(r) for r in S.path_list(romfs_l)]
     files = []
     for i, romfs in enumerate(romfs_v):
         tag = os.path.basename(os.path.dirname(os.path.abspath(romfs))) if i else ''
@@ -77,7 +77,7 @@ def list_files(romfs_l):
 
 def addon_files(rom):
     """Map mounted add-ons to the split's /aoc/romfs/ prefix. record() verifies each candidate by key."""
-    spec = S.nup.split(S.nup.default_romfs(rom.split(',')[0]))
+    spec = S.nup.split(S.nup.default_romfs(S.path_list(rom)[0]))
     if not spec: return [], {}
     archive = S.nup.open_nup(spec[0])
     files, dictionaries = [], {}
@@ -90,7 +90,7 @@ def addon_files(rom):
 
 def scan_files(files, zdicts, want, romfs_l, main_l, jobs):
     """Yields (relative path, {key: entry}) of the wanted RomFS files as each is scanned (scan_file's results; a file that holds nothing, or that no reader can read, gives {})"""
-    mains = [m for m in (main_l or '').split(',') if m]
+    mains = [m for m in S.path_list(main_l) if m] if main_l else []
     common, nros = None, []
     if mains:
         try:
@@ -105,7 +105,7 @@ def scan_files(files, zdicts, want, romfs_l, main_l, jobs):
             try: common = unityfs.common_strings(image)
             finally: del image
         except (ValueError, ImportError, OSError): common = None
-        try: nros = S.runtime_nros(S.nup.default_romfs(romfs_l.split(',')[0]), mains[0])
+        try: nros = S.runtime_nros(S.nup.default_romfs(S.path_list(romfs_l)[0]), mains[0])
         except Exception: nros = []
     big, todo = S.scan_jobs(files, want, mains, nros)
     batches = [[j] for j in big + todo]

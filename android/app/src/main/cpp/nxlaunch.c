@@ -66,6 +66,7 @@ void nxhost_motion_sens(float factor);
 void nxhost_audio_volume(float gain);
 #pragma weak nxhost_fps
 #pragma weak nxhost_has_picture
+#pragma weak nxhost_memory_warning
 #pragma weak nxhost_display_rate
 #pragma weak nxhost_display_revote
 #pragma weak nxhost_overlay_set
@@ -672,6 +673,12 @@ JNIEXPORT jboolean JNICALL Java_dev_nxnative_android_Native_setRumbleListener(JN
 // Whether a player has a vibrator: the host sends that player's vibration only while it has one
 JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_rumbleRoute(JNIEnv *env, jclass cls, jint player, jboolean on) {
     (void)env; (void)cls; if (nxhost_rumble_route) nxhost_rumble_route(player, on);
+}
+
+JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_textureWarning(JNIEnv *env, jclass cls, jboolean critical) {
+    (void)env;
+    (void)cls;
+    if (nxhost_memory_warning) nxhost_memory_warning(critical);
 }
 
 // ---- Thread placement (Native.pinThreads, every few seconds while the game runs): the replay thread (vk-replay, the most work a frame: 9-18 ms in DKB) gets the

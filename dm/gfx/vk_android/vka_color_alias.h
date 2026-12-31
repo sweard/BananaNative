@@ -8,3 +8,13 @@ static inline int vka_rp_color_owner(uint8_t views, uint8_t writes) {
     if (!views || (active & (active - 1))) return -1;   // multiple writers need their own outputs
     return __builtin_ctz(active ? active : views);
 }
+
+// Unwritten locations strictly between the first and last colour writes.
+static inline uint8_t vka_rp_color_gaps(uint8_t writes) {
+    unsigned below = 0, gaps = 0;
+    for (unsigned bit = 1; bit <= writes; bit <<= 1) {
+        if (writes & bit) below = 1;
+        else if (below) gaps |= bit;
+    }
+    return (uint8_t)gaps;
+}

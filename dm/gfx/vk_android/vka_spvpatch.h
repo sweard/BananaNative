@@ -41,6 +41,9 @@ uint32_t *vka_spv_instance(const uint32_t *w, size_t nw, uint32_t binding, uint3
 uint32_t *vka_spv_gs_link(const uint32_t *gw, size_t gn, const uint32_t *vw, size_t vn, const uint32_t *fw, size_t fn, uint32_t *copied, uint32_t *nulled, size_t *out_nw, char *err, size_t errn);
 // A geometry shader that may emit nothing for a primitive made to emit one degenerate primitive instead (Adreno's binning pass; vka_spvpatch.c). NULL with err empty: nothing to do
 uint32_t *vka_spv_gs_fill(const uint32_t *w, size_t nw, size_t *out_nw, char *err, size_t errn);
+// A vertex shader whose constant rows of uniform blocks are read in the shader instead of preloaded by the driver (vka_spvpatch.c). A malloc'd copy (*out_nw words, *reads the
+// reads changed); NULL with err empty: nothing to do, NULL with the reason in err when it cannot be made
+uint32_t *vka_spv_cbuf_load(const uint32_t *w, size_t nw, size_t *out_nw, int *reads, char *err, size_t errn);
 // True when the sole compute entry point immediately returns.
 int vka_spv_compute_empty(const uint32_t *w, size_t nw);
 // A pixel shader's colour outputs: the components each location's stores can write (bit c of comp[loc]), for the colour write mask: 0, or -1 when the module is not read
@@ -105,3 +108,11 @@ uint32_t *vka_spv_reduction_barriers(const uint32_t *w, size_t nw, size_t *out_n
 // The module's set 0 texel buffers read, written and measured past the elements their views start early by, a count per binding in the uniform block uvec4[16] at set 0
 // `binding` (the word of buffer binding b at b % 64): the accesses rewritten (*out malloc'd, *out_nw words), 0 with *out NULL when there is none, -1 with the reason in err
 int vka_spv_tbuf_skip(const uint32_t *w, size_t nw, uint32_t binding, uint32_t **out, size_t *out_nw, char *err, size_t errn);
+
+// Dedicated draw-set uniform bindings indexed as sampled texture handle tables by ubo_handle_tables.
+uint64_t vka_spv_handle_tables(const uint32_t *w, size_t nw, uint32_t pool_set, uint32_t pool_binding);
+// Float vec4 outputs usable by an indexed fragment input bank.
+uint32_t vka_spv_vec4_outputs(const uint32_t *w, size_t nw);
+// Set *mask on finding a vec4[16] input bank. With active == 0 only detect it.
+// Otherwise return allocated words exposing the active locations, or NULL if unchanged.
+uint32_t *vka_spv_input_bank(const uint32_t *w, size_t nw, size_t *out_nw, uint32_t *mask, uint32_t active);

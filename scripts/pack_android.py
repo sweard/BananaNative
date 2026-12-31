@@ -954,7 +954,7 @@ def pack_shaders(a, g, work, out, vdir, parts=None, aoc=()):
         if a.optional_shaders:   # a code-only pack (the phone's Prepare for a game the shader layer covers): the game builds its shaders while it runs (android/SHADERS.md "Prepare without shaders")
             print(f'shaders: no current library in {cache} (--optional-shaders): the pack is made without one; the game builds its shaders at run time, or the shaders step makes the whole set')
             return None
-        if a.in_process and not getattr(a, 'program', 0):
+        if a.in_process and (a.shader_cache or not getattr(a, 'program', 0)):   # the phone's pack step, of the game or of an edition (--program with --shader-cache); a child of pack_programs names no cache and builds its own
             raise Error(f'no current shader library {lib}: run the shaders step first; --no-shaders packs without')
         if a.in_process and not all(os.environ.get(k, '').endswith(('.so', '.dylib')) for k in ('XLATE', 'SPIRV_VAL')):
             raise Error('an in-process shader build needs the translator and validator shared libraries')

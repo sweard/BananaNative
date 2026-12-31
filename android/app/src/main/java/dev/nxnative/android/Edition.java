@@ -10,7 +10,7 @@ import java.util.Map;
 /**
  * A game's edition: a dump folder that also holds program 1 (a Switch 2 Edition: Super Mario Bros. Wonder's 040015100B514001 beside 010015100B514000, at
  * updates/&lt;v&gt;/program/1/ in the console's layout, DumpLayout.programDir) plays either program from one card. The card keeps the application's title ID; the
- * switch (per application, the game page) picks program 1, which has its own profile and pack (pack_android.py --program 1),
+ * switch (per application, the game page) picks program 1, which has its own profile and pack (Prepare on the phone, or pack_android.py --program 1),
  * while the save stays the application's, as on the console (GameActivity save_id). Program 1 is offered only when this APK has its profile. A .nup holds
  * program 0 only, so its card has no switch; an .nx's program 1 is found as its packages or folder (DumpLayout.programSpec). A dump whose game this APK
  * does not run but whose program 1 it does gets a card of program 1 itself
@@ -73,14 +73,19 @@ final class Edition {
 
     /**
      * The game Play starts for a card: the card itself, or with the switch on, program 1 of its dump as a game of its own (its title ID and name, the same dump
-     * folder, its pack: the app's packs/&lt;program 1 ID&gt;, else &lt;program 1 ID&gt;-work/android-pack beside the dump folder, as pack_android.py writes it), null when
-     * the switch is on but program 1 has no pack yet. Reads the pack folders: off the main thread (MainActivity.launch)
+     * folder, its pack: the one Prepare took over elsewhere (Folders.pickedPack), the app's packs/&lt;program 1 ID&gt;, else &lt;program 1 ID&gt;-work/android-pack beside
+     * the dump folder, as pack_android.py writes it), null when the switch is on but program 1 has no pack yet: MainActivity.launch then offers to prepare it.
+     * Reads the pack folders: off the main thread
      */
     static Game forPlay(Context c, Game g) {
         if (!on(c, g.titleId) || !offered(g)) return g;
         String p1 = program1(new File(g.gameDir));
         File game = new File(g.gameDir).getAbsoluteFile();
-        File[] places = {AppStorage.pack(c, p1), new File(game.getParentFile(), p1 + "-work/android-pack")};
+        String picked = Folders.pickedPack(c, p1);
+        java.util.List<File> places = new java.util.ArrayList<>();
+        if (picked != null) places.add(new File(picked));
+        places.add(AppStorage.pack(c, p1));
+        places.add(new File(game.getParentFile(), p1 + "-work/android-pack"));
         // a pack with this APK's shader library first (Pack.libraryOf), so an app-storage pack without one (its library deleted, or a code-only Prepare) does not
         // hide a complete pack beside the game; else the first pack, as before (its card then says what the shaders need)
         for (File d : places)
@@ -100,6 +105,12 @@ final class Edition {
         String p1 = program1(new File(g.gameDir));
         return e != null ? e : new Game(p1, name(g), g.gameDir, AppStorage.pack(c, p1).getPath());
     }
+
+    /** Whether Play has the edition to start: false while the switch is on and program 1 is not set up yet (Prepare makes its pack) */
+    static boolean ready(Context c, Game card) { return forPlay(c, card) != null; }
+
+    /** Whether program p1's game plays from this card, by its switch: a card of the same dump that is not program p1's own */
+    static boolean cardOf(Game card, String dump, String p1) { return Profile.program(p1) > 0 && !card.titleId.equals(p1) && GameList.samePath(card.gameDir, dump); }
 
     /** Program 1's name on the card: the game's with the edition */
     static String name(Game g) { return g.name + " - Nintendo Switch 2 Edition"; }

@@ -35,7 +35,11 @@ final class StorageUi {
                 return Tx.s(R.string.game_prepare_or_a_shader_build);
         }
         if (GameCopy.running()) return Tx.s(R.string.game_a_copy_into_the_app);
-        for (Game g : games) if (SaveUi.busy(g.titleId) || PackUi.busy(g.titleId)) return Tx.s(R.string.game_backup_or_export_running, g.name);
+        for (Game g : games) {
+            boolean busy = SaveUi.busy(Folders.saveId(g)) || PackUi.busy(g.titleId);
+            for (Profile p : Profile.otherPrograms(g.titleId)) busy |= PackUi.busy(p.titleId);   // its Switch 2 Edition's pack, which goes with it (StorageScan.gameData)
+            if (busy) return Tx.s(R.string.game_backup_or_export_running, g.name);
+        }
         return null;
     }
 

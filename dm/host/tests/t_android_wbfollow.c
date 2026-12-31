@@ -8,7 +8,47 @@
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
+static unsigned char rows[8192 * 1024];
+static int written(const void *span, const void *addr, size_t n, uint64_t stamp) {
+    CHECK(span == rows && stamp == 7, "lost generation");
+    const unsigned char *p = addr;
+    for (size_t j = 0; j < n; j++) if (p[j]) return 1;
+    return 0;
+}
+static void test_rows(void) {
+    wbf_run r[WBF_RUNS];
+    rows[0] = rows[sizeof rows - 1] = 1;
+    unsigned n = wbf_runs(r, 0, 8192, rows, rows, 1024, 7, written);
+    CHECK(n == 2 && wbf_pack(r, n, 1024, 16) == 131072, "two ends of glyph cache");
+    CHECK(r[0].first == 0 && r[1].end == 8192, "missed boundary row");
+    CHECK(wbf_runs(r, 0, 8192, NULL, rows, 1024, 7, written) == 1, "untracked");
+    for (unsigned i = 0; i < 8192; i += 128) rows[i * 1024] = 1;
+    n = wbf_runs(r, 0, 8192, rows, rows, 1024, 7, written);
+    CHECK(n == WBF_RUNS && r[n-1].end == 8192, "fragmented suffix");
+    for (unsigned stride = 1024; stride < 80000; stride += 871) {
+        unsigned end = sizeof rows / stride;
+        n = wbf_runs(r, 1, end, rows, rows, stride, 7, written);
+        size_t bytes = wbf_pack(r, n, 996, 48);
+        CHECK(n && n <= WBF_RUNS, "region count");
+        for (unsigned i = 0; i < n; i++) {
+            CHECK(r[i].off % 48 == 0 && r[i].off + (r[i].end - r[i].first) * 996 <= bytes, "RGB32 alignment");
+            CHECK(r[i].first < r[i].end && r[i].end <= end, "row range");
+            if (i) CHECK(r[i-1].end < r[i].first, "overlap");
+        }
+        for (unsigned j = 0; j < sizeof rows; j += 128 * 1024) {
+            unsigned y = j / stride;
+            if (y < 1 || y >= end) continue;
+            unsigned i = 0;
+            while (i < n && r[i].end <= y) i++;
+            CHECK(i < n && r[i].first <= y, "missing row %u", y);
+        }
+    }
+    for (unsigned i = 0; i < 8192; i++) rows[i * 1024] = 1;
+    n = wbf_runs(r, 0, 8192, rows, rows, 1024, 7, written);
+    CHECK(n == 1 && wbf_pack(r, n, 1024, 16) == sizeof rows, "dense upload");
+}
 int main(void) {
+    test_rows();
     CHECK(wbf_follows(0, 0, 0, 0, 0) == 1, "a texture the GPU never wrote stopped following its storage");
     CHECK(wbf_follows(0, 1, 0, 0, 5) == 1, "a linear texture the GPU never wrote stopped following its storage");
     CHECK(wbf_follows(1, 1, 0, 10, 10) == 1, "a GPU-written linear texture whose copy-back has run ignores the CPU's later writes (blank glyph cache)");

@@ -112,6 +112,16 @@ class Base(unittest.TestCase):
 
 
 class Verdicts(Base):
+    def test_storage_full_is_evidence_only(self):
+        full = '[dm] [RED] file-backed pools: pool 0x1000 (No space left on device): stays anonymous memory'
+        lines = start() + [full] + frames(1)
+        d = self.digest(lines)
+        self.assertIn('pool-storage-full', [r['id'] for r in d['rules']])
+        self.assertNotEqual(d['verdict']['kind'], 'out_of_memory')
+        rec = self.root / 'last-exit.txt'
+        rec.write_text('v=1\nstate=running\nstate=native\nsig=6\n')
+        self.assertEqual(self.digest(lines + ['[RED] mmap: out of memory'], exit_file=rec)['verdict']['kind'], 'out_of_memory')
+
     def test_sampled_gpu_timings(self):
         samples = ['[dm] [vk] gpu prof: frame 300: 12 timestamps, 4.25 ms GPU',
                    '[dm] [vk] gpu prof: frame 600: 21 timestamps, 8.50 ms GPU']

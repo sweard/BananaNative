@@ -30,7 +30,8 @@ PRELUDE = """
 
 static _Atomic int dm_host_work;
 static int g_test_ounce = 1;
-static int dm_sdk_ounce(void) { return g_test_ounce; }
+static _Atomic int g_sdk_asked;
+static int dm_sdk_ounce(void) { g_sdk_asked = 1; return g_test_ounce; }
 static void crash_watch_frame(void) {}
 static void dm_guest_clock_advanced(void) {}
 #define LOG(...) ((void)0)
@@ -43,9 +44,10 @@ static uint64_t now_ns(void) {
     return n >= g_t0_ns ? n - g_t0_ns : 0;
 }
 
-/* Synthetic 19.2 MHz hardware counter derived from CLOCK_MONOTONIC. */
+/* Synthetic 19.2 MHz hardware counter derived from CLOCK_MONOTONIC, g_drift_ns behind it (what NTP steering adds up to). */
+static _Atomic uint64_t g_drift_ns;
 static inline uint64_t host_cntfrq(void) { return 19200000ull; }
-static inline uint64_t host_cntvct(void) { return (uint64_t)(((__uint128_t)now_ns() * 19200000ull) / 1000000000ull); }
+static inline uint64_t host_cntvct(void) { return (uint64_t)(((__uint128_t)(now_ns() - atomic_load(&g_drift_ns)) * 19200000ull) / 1000000000ull); }
 """
 
 CASES = """
@@ -86,6 +88,10 @@ int main(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     g_t0_ns = (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+
+    /* 0. guest_ns before the first tick read asks nothing of the modules (not loaded yet) and leaves the counter uncalibrated. */
+    guest_ns();
+    assert(g_sdk_asked == 0 && atomic_load(&dm_cnt_fast.seq) == 0);
 
     /* 1. Initial read enables the fast clock with a non-zero even sequence. */
     uint64_t t0 = guest_ticks();
@@ -175,6 +181,21 @@ int main(void) {
     nanosleep(&pause_ts, NULL);
     uint64_t resumed = guest_ticks();
     assert(resumed > frozen_b);
+
+    /* 6. CLOCK_MONOTONIC runs away from the counter: guest_ns and guest_ticks stay one clock (31.25 MHz, then 19.2 MHz). */
+    for (int ounce = 1; ounce >= 0; ounce--) {
+        g_test_ounce = ounce;
+        pthread_mutex_lock(&g_cnt_mu);
+        cnt_fast_enable_locked(ounce, 1);
+        pthread_mutex_unlock(&g_cnt_mu);
+        nanosleep(&pause_ts, NULL);
+        atomic_fetch_add(&g_drift_ns, 4000000); /* 4 ms of the 5 slept: the counter still went forward */
+        uint64_t a = 0;
+        assert(cnt_fast_try_read(&a)); /* the calibrated counter answers, not the slow path */
+        uint64_t ns = guest_ns(), b = guest_ticks();
+        uint64_t t = ounce ? ns / 32 : (uint64_t)((__uint128_t)ns * 12 / 625);
+        assert(t + 1 >= a && t <= b);
+    }
     return 0;
 }
 """

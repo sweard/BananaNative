@@ -1,5 +1,7 @@
 # Animal Crossing: New Horizons (`01006F8002326000`)
 
+**Shader upgrades (0.4.1 preview, 2026-12-30).** The [manifest](vk_delta.tsv) for `db0c05d8eb34` uses the full Android Prepare output. The fixed manifest header describes the usual Mac build. Of 9,766 entries, 4,730 match each of the older libraries `43356091a6bc` and `564d8c3242f4`. Prepare translates the remaining 5,036.
+
 Update 3.0.3 (v2228224) over the base game, with the Happy Home Paradise add-on mounted. SDK 20.5.4. Nintendo EPD's own engine (code name Park; sead / agl / gsys, NintendoWare G3d / Ui2d / Vfx2 / Atk / Font, Havok, Pia and NEX for local and online play) on NVN. Modules `main`, `subsdk0` (the SDK's movie library) and `sdk`. Plays on the iPhone; 30 fps, as on the Switch.
 
 On the Mac: a new game through Tom Nook's counter (name entry on the game's own keyboard, birthday, look, hemisphere, island choice), the in-flight movie with its sound, the island's creation and the arrival (Timmy's welcome, the player at the dock under control); no red line but the ones below. 1.85 GB resident and 1.15 GB of Metal allocations at the dock.

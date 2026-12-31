@@ -92,6 +92,11 @@ class ExitNotice(unittest.TestCase):
     def test_android_closed_it(self):
         mem = 'Android closed it: the phone ran out of memory. Closing other apps before playing can help.'
         self.assertEqual(self.cause(RUN, LOW_MEMORY), mem)
+        full = 'file-backed pools: pool 0x1000 (No space left on device)'
+        self.assertEqual(self.cause(RUN, log=full), self.cause(RUN))
+        self.assertEqual(self.cause(RUN, LOW_MEMORY, log=full), mem + ' Internal storage is full. Free space so RAM saver can use it.')
+        self.assertEqual(self.cause(RUN, LOW_MEMORY, log=full.replace('pool 0x1000', '\n')), mem)
+        self.assertEqual(self.cause(RUN, log=full + '\nGPU hang'), self.cause(RUN, log='GPU hang'))
         self.assertEqual(self.cause(RUN, SIGNALED, 9, 'lmk'), mem)                               # phones that report the low-memory killer as a signal
         self.assertTrue(self.cause(RUN, LOW_MEMORY, bg=True).startswith('Android closed it while it was in the background'))
         self.assertTrue(self.cause(RUN, SIGNALED, 9).startswith('Android closed it without saying why'))

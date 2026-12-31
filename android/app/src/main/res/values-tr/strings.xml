@@ -562,7 +562,7 @@
     <string name="home_no_pack_for_this_what">Bu %1$s kurulmadı</string>
     <string name="home_pick_a_pack_folder_hint">%1$s\n\nTam olarak bu %2$s için yapılmış bir kurulum klasörünüz varsa (pack.tsv ile) onu seçebilirsiniz.</string>
     <string name="home_remove_entry_message">Oyun ekle onu geri getirir.</string>
-    <string name="home_edition_needs_pack">%1$s kendi kurulumuna ihtiyaç duyar (kendi kodu ve gölgelendiricileri) ve telefon bunu henüz yapamıyor. Switch sürümünü oynamak için oyunun sayfasındaki Switch 2 Edition anahtarını kapatın. Edition\'ı oynamak için kurulumunu bilgisayarda scripts/pack_android.py --program 1 ile yapın ve uygulamanın packs/%2$s klasörüne koyun.</string>
+    <string name="home_edition_needs_pack">%1$s kendi kurulumuna ihtiyaç duyar (kendi kodu ve gölgelendiricileri). Aynı oyun dosyalarından şimdi kurun ya da Switch sürümünü oynamak için oyunun sayfasındaki Switch 2 Edition anahtarını kapatın.</string>
     <string name="game_title_for">%1$s · %2$s</string>
     <string name="game_show_n">%1$d göster</string>
     <plurals name="game_show_advanced_n_settings">
@@ -922,6 +922,7 @@
     <string name="err_the_game_reached_something_the">Oyun, uygulamanın henüz işleyemediği bir noktaya geldi, bu yüzden durduruldu.</string>
     <string name="err_the_game_ran_into_an">Oyun bir hatayla karşılaştı ve çöktü.</string>
     <string name="err_the_app_ran_into_an">Uygulama bir hatayla karşılaştı ve oyunu kapatmak zorunda kaldı.</string>
+    <string name="err_pool_storage_full">Dahili depolama dolu. RAM tasarrufu için yer açın.</string>
     <string name="err_the_game_stopped_unexpectedly">Oyun beklenmedik şekilde durdu</string>
     <string name="ready_missing_degraded">"eksik (düşük): "</string>
     <string name="ready_status_on_android">Android\'deki durum</string>
@@ -1048,7 +1049,9 @@
     <string name="game_auto">Otomatik</string>
     <string name="game_memory_the_game_s_and">Bellek: oyunun ve telefonun</string>
     <string name="game_build_tag">Sürüm etiketi</string>
+    <string name="game_battery_degrees">pil %1$s°C</string>
     <string name="game_battery_temperature_and_level">Pil sıcaklığı ve seviyesi</string>
+    <string name="game_chip_temperature">Yonga sıcaklığı (CPU ve GPU)</string>
     <string name="game_cpu_clock_caps">CPU saat sınırları</string>
     <string name="game_gpu_time_a_frame">Kare başına GPU süresi</string>
     <string name="game_throttle_dot_green_yellow_red">Kısma noktası (yeşil / sarı / kırmızı)</string>
@@ -1694,4 +1697,12 @@
     <string name="vela_fg">Vela NPU 2× (%1$s)</string>
     <string name="vela_fg_experimental">Vela NPU 2× (%1$s, deneysel)</string>
     <string name="vela_sr">FSR 4 (NPU)</string>
+    <string name="duo_title">Yardımcılar</string>
+    <string name="duo_note">İkinci ekranı kullanın. Eden Duo .dsmod.zip (%1$s) dosyasını içe aktarın. Yerel modüller uygulamanın izinlerine sahiptir ve oyun belleğini değiştirebilir. Değişiklikler sonraki açılışta uygulanır.</string>
+    <string name="duo_native">%1$s yardımcısı (v%2$s) uygulamanın izinleriyle yerel kod çalıştırır. Dosyalarınızı ve kayıtlarınızı okuyabilir veya değiştirebilir. Yalnızca kaynağa güveniyorsanız içe aktarın.</string>
+    <string name="duo_install">ZIP’i içe aktar</string>
+    <string name="duo_error">Oyunu ve yardımcı sürümünü kontrol edin.</string>
+    <string name="duo_build">Bu oyun sürümü desteklenmiyor.</string>
+    <string name="duo_installed">Yardımcı yüklendi</string>
+    <string name="duo_failed">Yardımcı başlatılamadı. Oyun günlüğünü kontrol edin.</string>
 </resources>

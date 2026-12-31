@@ -201,7 +201,7 @@ static const int g_devinfo2[] = {
 };
 // The NVN API version the game's own driver would report follows its SDK: games check it and create no device on a mismatch. SDK 10 and older are API 53 (Super Mario 3D World 10.4,
 // Age of Calamity 9.6, Link's Awakening 8, Odyssey 7.3, Three Houses 6.5); SDK 11 and later take 55.15
-__attribute__((weak)) int dm_sdk_major(void) { return 0; }   // loader.c; graphics unit tests have no loader
+__attribute__((weak)) int dm_sdk_major(void) { return -1; }   // loader.c; graphics unit tests have no loader
 __attribute__((weak)) int dm_sdk_ounce(void) { return 0; }
 __attribute__((weak)) int dm_sdk_nvn1_minor(void) { return -1; }
 __attribute__((weak)) int dm_sdk_nvn2_item(unsigned item, int *out) { (void)item; (void)out; return 0; }
@@ -625,7 +625,8 @@ NVN(nvnMemoryPoolInitialize, NVNboolean, NVNmemoryPool *p, const NVNmemoryPoolBu
     return 1;
 }
 static void fl_add(const uint8_t *a, uint64_t n); static void fl_drop(const uint8_t *a, uint64_t n);   // flushed ranges, see nvn_flushed
-NVN(nvnMemoryPoolFinalize, void, NVNmemoryPool *p) { pthread_rwlock_wrlock(&g_pl_use); pl_del((const pool_t *)p); pthread_rwlock_unlock(&g_pl_use); pc_del((const pool_t *)p); shp_del((const pool_t *)p); if (((pool_t *)p)->flags & 0x200 && ((pool_t *)p)->vp) vpool_release((pool_t *)p);
+NVN(nvnMemoryPoolFinalize, void, NVNmemoryPool *p) { if (((pool_t *)p)->mem) mtl_event_forget(((pool_t *)p)->mem, ((pool_t *)p)->size);   // events on it, never finalized; no lock held here (the worker's queue may be full)
+    pthread_rwlock_wrlock(&g_pl_use); pl_del((const pool_t *)p); pthread_rwlock_unlock(&g_pl_use); pc_del((const pool_t *)p); shp_del((const pool_t *)p); if (((pool_t *)p)->flags & 0x200 && ((pool_t *)p)->vp) vpool_release((pool_t *)p);
     if (((pool_t *)p)->mem && !(((pool_t *)p)->flags & 0x200)) {   // A virtual pool's storage is borrowed from a physical pool; do not unregister it
  nvn_dirty_remove_range(((pool_t *)p)->mem); mtl_pool_del(((pool_t *)p)->mem); fl_drop(((pool_t *)p)->mem, ((pool_t *)p)->size);
  dm_device_share(((pool_t *)p)->mem, ((pool_t *)p)->size, 0); } mtl_alias_drop_pool(p); ((pool_t *)p)->magic = 0; }
@@ -1049,15 +1050,18 @@ NVN(nvnTextureGetMemoryPool, NVNmemoryPool *, const NVNtexture *t) { return (NVN
 NVN(nvnTextureGetMemoryOffset, ptrdiff_t, const NVNtexture *t) { return (ptrdiff_t)CTX(t)->off; }
 // The GPU address of the texture's storage (DRAGON QUEST XI S, Unreal Engine 4.18, asks for it at start): pool address + offset, the same address space as nvnMemoryPoolGetBufferAddress
 NVN(nvnTextureGetTextureAddress, NVNtextureAddress, const NVNtexture *t) { const tex_t *o = CTX(t); if (o->pool && o->pool->mem) mtl_pool_need(o->pool->mem + o->off, o->L.size, "a texture's address"); return o->pool ? (NVNtextureAddress)(o->pool->mem + o->off) : 0; }
-// The size of a texture's ZCull save area (SaveZCullData / RestoreZCullData). The host does no ZCull and never touches the area, but games allocate it from their own pools, and NVN
-// does not report 0. Cuphead (Unity 2017.4) allocates one per depth target (main+0x1948060) from its pool allocator, which gives a zero-size request the offset of a live block; its
+// The size of a texture's ZCull save area (SaveZCullData / RestoreZCullData). The host does no ZCull and never touches the area, but games allocate it from their own pools, and depth targets
+// require a nonzero allocation. Cuphead (Unity 2017.4) allocates one per depth target (main+0x1948060) from its pool allocator, which gives a zero-size request the offset of a live block; its
 // map of allocations then loses that block (the zero-size one's size overwrites it, and freeing the zero-size one deletes it), and the block's own free later pushes a garbage-sized
 // range onto the free list (main+0x1945b10). Buffers allocated after that overlap live ones: copies read staging bytes other copies had overwritten, and sprites broke into slivers,
-// went missing, or flickered every fourth frame (the upload ring's period). The hardware's formula is not known; this one grows with the texture: 8 bytes per 32x32 tile and layer,
-// at least 256
+// went missing, or flickered every fourth frame (the upload ring's period). The nonadaptive layout uses seven 32-byte header units
+// plus a unit per 32x32 tile per layer, independent of sample count.
 static size_t zcull_size(const nvn_texdesc *d) {
-    uint64_t tiles = (uint64_t)((d->width + 31) / 32) * ((d->height + 31) / 32) * (d->depth ? d->depth : 1);
-    return tiles ? (size_t)((tiles * 8 + 0xff) & ~0xffull) : 0x100;
+    if (d->format < NVN_FORMAT_DEPTH16 || d->format > NVN_FORMAT_DEPTH32F_STENCIL8) {
+        if (d->format != NVN_FORMAT_STENCIL8 || !(d->flags & NVN_TEXTURE_FLAGS_ZCULL_SUPPORT_STENCIL)) return 0;
+    }
+    size_t columns = ((size_t)d->width + 31) / 32, rows = ((size_t)d->height + 31) / 32;
+    return 32 * (7 + columns * rows * (d->depth ? d->depth : 1));
 }
 NVN(nvnTextureGetZCullStorageSize, size_t, const NVNtexture *t) { return zcull_size(&CTX(t)->d); }
 static unsigned tex_swz(const tex_t *t) { return t->set_swz ? t->swz : 2u | 3u << 3 | 4u << 6 | 5u << 9; }   // the channel mapping: identity R G B A when TextureBuilderSetSwizzle was not called
@@ -1330,6 +1334,7 @@ NVN(nvnQueueFenceSync, void, NVNqueue *q, NVNsync *s, NVNsyncCondition c, int f)
 // SDK's semantics: DRAGON BALL Sparking! ZERO waits on its own queue before that queue's first fence of the sync, upstream 9b69d27d)
 __attribute__((weak)) void mtl_queue_wait_fence(uint64_t serial, uint64_t fence) { (void)serial; (void)fence; }
 __attribute__((weak)) void mtl_event_cpu_signal(void) {}
+__attribute__((weak)) void mtl_event_forget(const volatile void *a, uint64_t size) { (void)a; (void)size; }
 __attribute__((weak)) int mtl_queue_wait_present(uint64_t serial, uint64_t ticket) { (void)serial; (void)ticket; return 0; }
 NVN(nvnQueueWaitSync, NVNboolean, NVNqueue *q, const NVNsync *s) {
     const sync_t *o = (const sync_t *)s; static int once;
@@ -1383,12 +1388,13 @@ NVN(nvnEventBuilderSetStorage, void, NVNeventBuilder *b, const NVNmemoryPool *p,
 NVN(nvnEventInitialize, NVNboolean, NVNevent *e, const NVNeventBuilder *b) {
     const ev_builder_t *s = (const ev_builder_t *)b;
     if (!s->pool || !s->pool->mem) { LOG("[RED] EventInitialize has no storage"); return 0; }
-    *(ev_t *)e = (ev_t){MAGIC('E', 'V', 'N', 'T'), (volatile uint32_t *)(s->pool->mem + s->off), s->pool, s->off}; return 1;
+    *(ev_t *)e = (ev_t){MAGIC('E', 'V', 'N', 'T'), (volatile uint32_t *)(s->pool->mem + s->off), s->pool, s->off};
+    mtl_event_forget(((ev_t *)e)->val, sizeof(uint32_t)); return 1;   // (another event may have lived there, never finalized)
 }
 // Assassin's Creed Revelations asks an event for its storage and maps that pool at start-up; a null pool crashed it in MemoryPoolMap
 NVN_NOPROTO(nvnEventGetMemoryPool, NVNmemoryPool *, const NVNevent *e) { return (NVNmemoryPool *)((const ev_t *)e)->pool; }
 NVN_NOPROTO(nvnEventGetMemoryOffset, int64_t, const NVNevent *e) { return ((const ev_t *)e)->off; }
-NVN(nvnEventFinalize, void, NVNevent *e) { ((ev_t *)e)->magic = 0; }
+NVN(nvnEventFinalize, void, NVNevent *e) { ev_t *o = (ev_t *)e; if (o->magic == MAGIC('E', 'V', 'N', 'T')) mtl_event_forget(o->val, sizeof(uint32_t)); o->magic = 0; }
 NVN(nvnEventGetValue, uint32_t, const NVNevent *e) { return *((const ev_t *)e)->val; }
 static void ev_signal(const ev_t *e, int mode, uint32_t v) { if (mode == NVN_EVENT_SIGNAL_MODE_ADD) *e->val += v; else *e->val = v; }
 NVN(nvnEventSignal, void, NVNevent *e, NVNeventSignalMode m, uint32_t v) { ev_signal((const ev_t *)e, m, v); mtl_event_cpu_signal(); }
@@ -2682,12 +2688,12 @@ NVN(nvnWindowInitialize, NVNboolean, NVNwindow *w, const NVNwindowBuilder *b) {
 }
 // The framework mirrors its simulation count into the window. Keep the requested
 // interval for readback, but don't wait or log each change caused by catch-up.
-static int g_steps_fast_stub;
-__attribute__((weak)) int dm_fps_steps_fast(void) { return g_steps_fast_stub; }
+static int g_steps_interval_stub;
+__attribute__((weak)) int dm_fps_steps_interval(void) { return g_steps_interval_stub; }
 static int window_interval(const win_t *o);
 NVN(nvnWindowGetPresentInterval, int, const NVNwindow *w) { return window_interval((const win_t *)w); }   // Link's Awakening reads it back every frame
 NVN(nvnWindowSetPresentInterval, void, NVNwindow *w, int v) {
-    if (((win_t *)w)->interval != v && !dm_fps_steps_fast()) { module_t *m = module_of(__builtin_return_address(0));
+    if (((win_t *)w)->interval != v && !dm_fps_steps_interval()) { module_t *m = module_of(__builtin_return_address(0));
         LOG("[nvn] the game sets present interval %d → %d (from %s+%#llx)", ((win_t *)w)->interval, v, m ? m->name : "?", m ? (unsigned long long)((uint64_t)__builtin_return_address(0) - (uint64_t)m->base) : 0ULL); }
     ((win_t *)w)->interval = v;
 }
@@ -2723,6 +2729,8 @@ extern uint32_t mtl_present_qos(void);
 static uint64_t g_frame;
 static _Atomic uint64_t g_acq_wait_ns, g_pq_wait_ns;   // Accumulated acquire pacing wait / wait for the present queue to return the texture, recorded per frame at present (there can be several acquires within one frame)
 static uint64_t g_fs_start, g_fs_wait;   // frame step (fstep_tick): when the first acquire wait after a present finished (the frame's start, 0 = none yet), and its pacing wait (under g_acq.mu)
+static _Atomic uint64_t g_hold_tk;   // the last present the game's next frame has not been held for yet (acq_pace_do; 0: none)
+__attribute__((weak)) uint64_t mtl_present_hold(uint64_t ticket, uint64_t deadline) { (void)ticket; (void)deadline; return 0; }
 static uint64_t g_fs_settle_at;   // g_fs_settle_seq at the frame's start: a resume between the acquire and the present belongs to the next frame's span, not this one's
 uint64_t dm_nvn_frame_count(void) { return g_frame; }
 extern uint64_t g_t0_ns;   // Host process start point (main.c; same base as the UIMSG timestamps)
@@ -2763,6 +2771,9 @@ static int acq_pace_do(void *w, uint64_t at, uint64_t timeout_ns, uint64_t deadl
             else if (!link_wait(o, lt) && at > now_ns()) { *waited = 1; if (!sleep_until_or(at, deadline)) return 0; }
         }
         else if (wait) { *waited = 1; if (!sleep_until_or(at, deadline)) return 0; }   // Android (no display link): the slot's time
+        // While the GPU is the limit: until it needs the next frame (vka_present.c), once a present. Not for a poll, which leaves it to the wait after it
+        uint64_t tk = timeout_ns ? atomic_exchange(&g_hold_tk, 0) : 0, held = tk ? mtl_present_hold(tk, deadline) : 0;
+        if (held) { *waited = 1; atomic_fetch_add(&g_acq_wait_ns, held); }
         pace_ns = now_ns() - p0;
     } else {   // DM_DETCLOCK_PACE=1 (used by the screenshot gate): while the guest clock advances per frame, each frame's wall clock is no shorter than one step -- frame count and in-game time are deterministic, and the background loading thread has at least one step of wall clock available per frame;
                // When the machine is fully loaded frames only get slower and the background only gets more wall clock, so the picture captured at "the Nth frame after the message" is independent of load
@@ -3258,7 +3269,7 @@ static void present_cfg(const win_t *o) {
     LOG("[nvn] present tick %d Hz, interval mode %s (%s; present interval set by the game %d; %s)", g_hz, g_display_mode ? "display (one frame per tick, a cut)" : "game (original semantics)",
         m ? "DM_PRESENT_INTERVAL" : "game profile present_interval", o->interval, scr > 0 ? "window, fixed 60 Hz" : "no window, fixed 60 Hz");
 }
-static int game_interval(const win_t *o) { return o->interval > 1 && !dm_fps_steps_fast() ? o->interval : 1; }
+static int game_interval(const win_t *o) { int forced = dm_fps_steps_interval(); return forced ? forced : o->interval > 1 ? o->interval : 1; }
 static int present_itv(const win_t *o) {
     int c = fps_present_cap(), k = atomic_load(&g_fs_k);
     return c ? (k && fstep_on() ? k : 60 / c) : g_display_mode ? 1 : game_interval(o);
@@ -3361,7 +3372,7 @@ __attribute__((weak)) int dm_fps_hold60(void);   // hle_fpslock.c (weak: the gfx
 static int fstep_hold(void) {
     static int h = -1, h60 = -1;
     int o = dm_fps_hold60 ? dm_fps_hold60() : 0;
-    if (o != h60) { if (h60 >= 0 || o) LOG("[nvn] frame step: hold 60 fps %s: frames %s", o ? "on" : "off", o ? "are shown as soon as they are ready, late time paid back one extra step a frame" : "may be held longer than the cap's vsyncs again"); h60 = o; }
+    if (o != h60) { if (h60 >= 0 || o) LOG("[nvn] frame step: hold 60 fps %s: frames %s", o ? "on" : "off", o ? "are shown as soon as they are ready, late time paid back within the engine step range" : "may be held longer than the cap's vsyncs again"); h60 = o; }
     if (o) return 0;
     if (h < 0) {
         const char *e = getenv("DM_FPS_HOLD"); h = e ? strcmp(e, "off") != 0 : DM_GAME_FPS_HOLD;
@@ -3559,7 +3570,7 @@ NVN(nvnQueuePresentTexture, void, NVNqueue *q, NVNwindow *w, int idx) {
         o->ticket[idx] = tk;
         o->pfence[idx] = pf;
         pthread_mutex_unlock(&g_acq.mu);
-        presented = 1; dm_vi_frame_ticket(g_frame + 1, tk);   // the layer's frame history (hle_vi.c): this frame's own ticket; dump_frame below counts the frame
+        presented = 1; atomic_store(&g_hold_tk, tk); dm_vi_frame_ticket(g_frame + 1, tk);   // the layer's frame history (hle_vi.c): this frame's own ticket; dump_frame below counts the frame
     }
     gfx_leave();
     atomic_fetch_add(&g_nvn_ns, now_ns() - t0);

@@ -85,6 +85,19 @@ static inline char *vka_pcf_seal(const char *list, size_t len, uint64_t size, ui
 typedef struct { const char *path; vkpg_pcache_stamp kept; vkpg_lib_stamp lib; int unchecked; const vkpg_pace *pace; } vka_pcf_disk;
 
 enum { VKA_PCF_WROTE = 1, VKA_PCF_WROTE_STAMP = 2, VKA_PCF_UNCHANGED = 4, VKA_PCF_FAILED = 8 };   // vka_pcf_save's result bits
+// Only the exact shader library can reuse the writable layer. The base
+// cache has its own (potentially more permissive) stale-shader policy.
+// Return the session's own shader list for its next checkpoint. The
+// historical cache has a separate list and is never written through this path.
+static inline int vka_pcf_layer(const char *text, size_t len, uint64_t lib, uint64_t bytes, uint64_t hash, vka_pck_stamp *session) {
+    memset(session, 0, sizeof *session);
+    if (!lib || !text || vka_pcf_check(text, len, bytes, hash) != VKA_PCF_OK) return 0;
+    vka_pck_parse(text, len, session);
+    if (session->lib == lib && session->table) return 1;
+    vka_pck_free(session);
+    return 0;
+}
+
 // One save: the stamp (list: vka_pck_format's text), then the cache data unless it is the file already there (always: also then). dev: data's size, device and hash.
 // sync waits for the storage; without a list nothing could check the file later, and an older host's stamp would accept any file, so those saves (list NULL, unchecked) wait too
 static inline int vka_pcf_save(vka_pcf_disk *d, const char *list, size_t len, const void *data, const vkpg_pcache_stamp *dev, int always, int sync, vkpg_write_ns *t) {

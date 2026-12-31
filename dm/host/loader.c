@@ -175,23 +175,34 @@ int dm_sdk_modules(module_t **out, int max) {
 
 // SDK major version, from the version string the SDK's libraries keep in the SDK modules' read-only data ("NintendoSDK_nnSdk-10_4_0"; SDK 12 spells it NintendoSdk_;
 // Switch 2 SDKs name a variant first: "NintendoSdk_nnSdk-Generic_20_5_19", Donkey Kong Bananza).
-// Behaviour that follows the SDK version is decided by it (the NVN API version, the shared-font layout), not by the game profile. 0 = no SDK module or no version string
+// Behaviour that follows the SDK version is decided by it (the NVN API version, the shared-font layout), not by the game profile. -1 = no SDK module or no version string
 int dm_sdk_major(void) {
-    static int major = -1;
-    if (major >= 0) return major;
-    major = 0;
+    static int major = -2;
+    if (major != -2) return major;
+    major = -1;
     module_t *ms[16]; int nms = dm_sdk_modules(ms, 16);
-    for (int i = 0; i < nms && !major; i++) {
+    for (int i = 0; i < nms && major < 0; i++) {
         const char *b = (const char *)ms[i]->base + ms[i]->ro_off, *e = (const char *)ms[i]->base + ms[i]->key_page_off;   // read-only data, data and bss
         for (const char *p = b; (p = memmem(p, (size_t)(e - p), "_nnSdk-", 7)); p += 7) {
             if (p - b < 11 || strncasecmp(p - 11, "NintendoSDK", 11)) continue;
             const char *v = p + 7;
             while (v < e && ((*v >= 'A' && *v <= 'Z') || (*v >= 'a' && *v <= 'z'))) v++;   // a variant name ("Generic") and its '_'
             if (v > p + 7 && v < e && *v == '_') v++;
-            if (v < e && *v >= '0' && *v <= '9') { major = atoi(v); LOG("sdk: NintendoSDK nnSdk-%.20s (major %d, in %s)", p + 7, major, ms[i]->name); break; }
+            if (v == e || *v < '0' || *v > '9') continue;
+            int value = 0;
+            while (v < e && *v >= '0' && *v <= '9') {
+                int digit = *v++ - '0';
+                if (value > (INT_MAX - digit) / 10) { value = -1; break; }
+                value = value * 10 + digit;
+            }
+            if (value < 0) continue;
+            major = value;
+            int len = e - (p + 7) < 20 ? (int)(e - (p + 7)) : 20;
+            LOG("sdk: NintendoSDK nnSdk-%.*s (major %d, in %s)", len, p + 7, major, ms[i]->name);
+            break;
         }
     }
-    if (!major) LOG("[RED] sdk: no SDK version string in the SDK modules; SDK-dependent behaviour takes the newer SDKs' side");
+    if (major < 0) LOG("[RED] sdk: no SDK version string in the SDK modules; SDK-dependent behaviour takes the newer SDKs' side");
     return major;
 }
 

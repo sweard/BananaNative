@@ -22,7 +22,8 @@ static void check(int major, uint64_t pool) {
     free(exact);
 }
 int main(void) {
-    static const int majors[] = {3, 10, 11, 20, 22, 0};
+    assert(DM_SDK_OLD(0) && !DM_SDK_OLD(-1));
+    static const int majors[] = {-1, 3, 10, 11, 20, 22, 0};
     unsigned char storage[4096];
     for (unsigned i = 0; i < sizeof(majors) / sizeof(majors[0]); i++) {
         check(majors[i], 0);

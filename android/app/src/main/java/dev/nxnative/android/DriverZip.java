@@ -6,6 +6,9 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.RandomAccessFile;
+import java.nio.channels.FileLock;
+import java.util.concurrent.locks.ReentrantLock;
 
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -27,7 +30,7 @@ final class DriverZip {
     static final int MAX_FILES = 256, MAX_META = 64 * 1024;
     static final long MAX_BYTES = 512L << 20;
     static final String INSTALLING = ".installing", REPLACED = ".replaced-";
-    private static final Object LOCK = new Object();
+    private static final ReentrantLock LOCK = new ReentrantLock();
 
     private DriverZip() {}
 
@@ -46,17 +49,45 @@ final class DriverZip {
         return t.length() > 64 ? t.substring(0, 64) : t;
     }
 
-    /** A killed install's leftovers: .installing goes; a .replaced-&lt;name&gt; comes back when &lt;name&gt; is missing, else goes */
+    // The launcher and the game can list drivers in separate processes. Neither may
+    // restore an old folder between the two renames of a live install.
+    private static File lockFile(File root) { return new File(root.getAbsolutePath() + ".lock"); }
+
+    // A stopped replacement can leave both versions. Remove the hidden one
+    // first so recovery cannot undo an explicit uninstall.
+    static boolean remove(File dir) {
+        File root = dir.getParentFile();
+        if (root == null || dir.getName().startsWith(".") || !LOCK.tryLock()) return false;
+        try (RandomAccessFile file = new RandomAccessFile(lockFile(root), "rw");
+             FileLock lock = file.getChannel().tryLock()) {
+            if (lock == null || !dir.isDirectory()) return false;
+            File old = new File(root, REPLACED + dir.getName());
+            deleteTree(old);
+            if (old.exists()) return false;
+            deleteTree(dir);
+            return !dir.exists();
+        } catch (IOException | SecurityException | java.nio.channels.OverlappingFileLockException e) {
+            return false;
+        } finally { LOCK.unlock(); }
+    }
+
     static void recover(File root) {
-        File[] l = root.listFiles();
-        if (l == null) return;
-        for (File f : l) {
-            String n = f.getName();
-            if (n.equals(INSTALLING)) deleteTree(f);
-            else if (n.startsWith(REPLACED)) {
-                File dir = new File(root, n.substring(REPLACED.length()));
-                if (dir.exists() || !f.renameTo(dir)) deleteTree(f);
-            }
+        File[] backups = root.listFiles(f -> f.getName().startsWith(REPLACED));
+        if (backups == null || backups.length == 0 || !LOCK.tryLock()) return;
+        try (RandomAccessFile file = new RandomAccessFile(lockFile(root), "rw");
+             FileLock lock = file.getChannel().tryLock()) {
+            if (lock != null) restoreMissing(root, backups);
+        } catch (IOException | SecurityException | java.nio.channels.OverlappingFileLockException ignored) {
+            // Leave backups intact for a later listing.
+        } finally { LOCK.unlock(); }
+    }
+
+    private static void restoreMissing(File root, File[] backups) {
+        for (File backup : backups) {
+            String name = backup.getName().substring(REPLACED.length());
+            if (!backup.isDirectory() || name.isEmpty() || !safe(name).equals(name)) continue;
+            File dir = new File(root, name);
+            if (!dir.exists()) backup.renameTo(dir);   // a failed rename leaves the only copy in place
         }
     }
 
@@ -68,10 +99,15 @@ final class DriverZip {
 
     /** Unpacks the zip into root/&lt;name from its meta.json, else fallbackName&gt;/ and returns that folder; throws with the reason, leaving root as it was */
     static File install(File root, InputStream zin, String fallbackName, MetaReader meta) throws IOException {
-        synchronized (LOCK) {
-            if (!root.isDirectory() && !root.mkdirs()) throw new IOException("cannot create " + root);
-            recover(root);
+        if (!root.isDirectory() && !root.mkdirs() && !root.isDirectory()) throw new IOException("cannot create " + root);
+        LOCK.lock();
+        try (RandomAccessFile file = new RandomAccessFile(lockFile(root), "rw");
+             FileLock lock = file.getChannel().tryLock()) {
+            if (lock == null) throw new IOException("another driver install is in progress");
+            File[] backups = root.listFiles(f -> f.getName().startsWith(REPLACED));
+            if (backups != null) restoreMissing(root, backups);
             File tmp = new File(root, INSTALLING);
+            deleteTree(tmp);
             if (!tmp.mkdirs()) throw new IOException("cannot create " + tmp);
             try {
                 return unpack(root, tmp, zin, fallbackName, meta);
@@ -81,7 +117,7 @@ final class DriverZip {
             } catch (RuntimeException e) {   // the zip reader's IllegalArgumentException ("MALFORMED" names), a damaged zip's other surprises
                 throw new IOException("the zip cannot be read (damaged, or a file name in it is not UTF-8): " + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()), e);
             } finally { deleteTree(tmp); }
-        }
+        } finally { LOCK.unlock(); }
     }
 
     private static File unpack(File root, File tmp, InputStream zin, String fallbackName, MetaReader meta) throws IOException {
@@ -111,7 +147,15 @@ final class DriverZip {
         if (name.isEmpty()) name = safe(fallbackName);
         if (name.isEmpty()) name = "driver";
         File dir = new File(root, name), old = new File(root, REPLACED + name);
-        deleteTree(old);
+        if (old.exists()) {
+            byte[] current = readMeta(new File(dir, "meta.json"));
+            String[] fields = current == null ? null : meta.read(current);
+            String library = fields == null ? null : fields[1];
+            if (library == null || library.contains("/") || library.contains("\\") || !new File(dir, library).isFile())
+                throw new IOException("cannot recover the earlier driver kept as " + old);
+            deleteTree(old);
+            if (old.exists()) throw new IOException("cannot clear " + old);
+        }
         if (dir.exists() && !dir.renameTo(old)) throw new IOException("cannot replace the installed " + name);
         if (!tmp.renameTo(dir)) {
             if (old.exists() && !old.renameTo(dir)) throw new IOException("cannot move the driver to " + dir + " (the earlier one is kept as " + old + ")");

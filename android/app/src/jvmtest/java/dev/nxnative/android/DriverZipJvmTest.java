@@ -137,10 +137,29 @@ public final class DriverZipJvmTest {
         moved.mkdirs();
         Files.write(new File(moved, "meta.json").toPath(), metaJson("Other", "o.so", "1").getBytes(StandardCharsets.UTF_8));
         check(moved.renameTo(new File(root, DriverZip.REPLACED + "Other")), "a stopped replace staged");
+        check(moved.createNewFile(), "blocked restore fixture");
         DriverZip.recover(root);
-        check(!stale.exists(), "recover: .installing removed");
+        check(new File(root, DriverZip.REPLACED + "Other/meta.json").isFile(), "blocked restore preserves backup");
+        check(moved.delete(), "remove obstruction");
+        try (java.io.RandomAccessFile file = new java.io.RandomAccessFile(root.getAbsolutePath() + ".lock", "rw");
+             java.nio.channels.FileLock held = file.getChannel().lock()) {
+            DriverZip.recover(root);
+            check(!moved.exists(), "listing cannot restore during replacement");
+        }
+        DriverZip.recover(root);
+        check(stale.exists(), "listing leaves install staging alone");
         check(new File(root, "Other/meta.json").isFile() && !new File(root, DriverZip.REPLACED + "Other").exists(), "recover: the replaced driver back");
-        DriverZip.deleteTree(new File(root, "Other"));
+        File previous = new File(root, DriverZip.REPLACED + "Other");
+        check(previous.mkdir(), "old version left behind after publication");
+        Files.writeString(new File(previous, "meta.json").toPath(), metaJson("Other", "o.so", "0"));
+        try (java.io.RandomAccessFile file = new java.io.RandomAccessFile(root.getAbsolutePath() + ".lock", "rw");
+             java.nio.channels.FileLock held = file.getChannel().lock()) {
+            check(!DriverZip.remove(moved) && moved.exists() && previous.exists(), "remove respects active replacement");
+        }
+        check(DriverZip.remove(moved), "remove published driver");
+        DriverZip.recover(root);
+        check(!moved.exists() && !previous.exists(), "listing cannot resurrect a removed driver");
+        DriverZip.deleteTree(stale);
         unchanged(root, "after recover");
 
         // a good zip of the same name replaces it, with nothing left beside it

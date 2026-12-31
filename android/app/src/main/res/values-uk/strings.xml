@@ -564,7 +564,7 @@
     <string name="home_no_pack_for_this_what">Немає конфігурації для цього %1$s</string>
     <string name="home_pick_a_pack_folder_hint">%1$s\n\nЯкщо у вас є папка конфігурації, створена саме для цього %2$s (із файлом pack.tsv), ви можете обрати її.</string>
     <string name="home_remove_entry_message">«Додати гру» поверне її назад.</string>
-    <string name="home_edition_needs_pack">%1$s потребує власної конфігурації (власного коду та шейдерів), а телефон ще не може її створити. Щоб грати у версію для Switch, вимкніть перемикач Switch 2 Edition на сторінці гри. Щоб грати в це видання, створіть його конфігурацію на комп\'ютері командою scripts/pack_android.py --program 1 і помістіть її в папку додатка packs/%2$s.</string>
+    <string name="home_edition_needs_pack">%1$s потребує власної конфігурації (власного коду та шейдерів). Налаштуйте її зараз із тих самих файлів гри або вимкніть перемикач Switch 2 Edition на сторінці гри, щоб грати у версію для Switch.</string>
     <string name="game_title_for">%1$s · %2$s</string>
     <string name="game_show_n">Показати %1$d</string>
     <plurals name="game_show_advanced_n_settings">
@@ -930,6 +930,7 @@
     <string name="err_the_game_reached_something_the">Гра дійшла до інструкції або виклику, які додаток ще не вміє обробляти, тому її було зупинено.</string>
     <string name="err_the_game_ran_into_an">У грі сталася помилка, і вона аварійно завершилася.</string>
     <string name="err_the_app_ran_into_an">У додатку сталася помилка, і йому довелося закрити гру.</string>
+    <string name="err_pool_storage_full">Внутрішнє сховище заповнене. Звільніть місце для економії оперативної пам’яті.</string>
     <string name="err_the_game_stopped_unexpectedly">Гра несподівано зупинилася</string>
     <string name="ready_missing_degraded">"відсутнє (спрощений режим): "</string>
     <string name="ready_status_on_android">Стан на Android</string>
@@ -1060,7 +1061,9 @@
     <string name="game_auto">Авто</string>
     <string name="game_memory_the_game_s_and">Пам\'ять: гри та телефона</string>
     <string name="game_build_tag">Тег збірки</string>
+    <string name="game_battery_degrees">батарея %1$s°C</string>
     <string name="game_battery_temperature_and_level">Температура та рівень заряду батареї</string>
+    <string name="game_chip_temperature">Температура чипа (CPU і GPU)</string>
     <string name="game_cpu_clock_caps">Обмеження частот CPU</string>
     <string name="game_gpu_time_a_frame">Час GPU на кадр</string>
     <string name="game_throttle_dot_green_yellow_red">Індикатор тротлінгу (зелений / жовтий / червоний)</string>
@@ -1716,4 +1719,12 @@
     <string name="vela_fg">Vela NPU 2× (%1$s)</string>
     <string name="vela_fg_experimental">Vela NPU 2× (%1$s, експериментально)</string>
     <string name="vela_sr">FSR 4 (NPU)</string>
+    <string name="duo_title">Помічники</string>
+    <string name="duo_note">Використовуйте другий екран. Імпортуйте файл Eden Duo .dsmod.zip (%1$s). Нативні модулі мають дозволи застосунку й можуть змінювати пам’ять гри. Зміни діятимуть із наступного запуску.</string>
+    <string name="duo_native">Помічник для %1$s (v%2$s) виконує нативний код із дозволами застосунку. Він може читати або змінювати ваші файли й збереження. Імпортуйте лише з надійного джерела.</string>
+    <string name="duo_install">Імпортувати ZIP</string>
+    <string name="duo_error">Перевірте гру та версію помічника.</string>
+    <string name="duo_build">Ця збірка гри не підтримується.</string>
+    <string name="duo_installed">Помічника встановлено</string>
+    <string name="duo_failed">Не вдалося запустити помічника. Перевірте журнал гри.</string>
 </resources>

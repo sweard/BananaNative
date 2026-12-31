@@ -14,7 +14,8 @@ typedef struct {
 
 static void check(int (*diff)(vkap_state *, VkPipelineLayout, const VkWriteDescriptorSet *,
                               uint32_t, int, int, VkWriteDescriptorSet *)) {
-    vkap_state gfx = {0}, cs = {0};
+    static vkap_key keys[2][VKAP_MAX];
+    vkap_state gfx = {.w = keys[0]}, cs = {.w = keys[1]};
     VkDescriptorBufferInfo buf = {1, 2, 3};
     VkDescriptorImageInfo image = {4, 5, 6};
     VkBufferView view = 7;

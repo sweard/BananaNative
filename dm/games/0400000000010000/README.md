@@ -21,7 +21,13 @@ Android bring-up on an AYN Thor (Adreno 740, Android 13) with the Qualcomm syste
 - **Triangle-list replay at 720p:** CPU sampling on Turnip attributed roughly a third of replay CPU time to reading and compacting indices. Faster CPU compaction reduced recording from about 7.4 to 6.2 ms per frame in the same Cap Kingdom view on Turnip v27.0.0-R3, with the GPU held at 680 MHz. The game used `0xffffffff` as the restart marker for 16-bit indices. Compared with the faster compaction build, binding the original buffer for this out-of-range marker reduced replay recording from 8.3 to 6.2 ms on TurnipZ v0.5.0 and from 9.0 to 6.7 ms on Qualcomm 886.6. Median recording-to-GPU-completion time fell from 14.3 to 11.8 ms and from 15.9 to 13.5 ms, respectively. Both held about 60 fps with the direct-buffer path. These measurements come from the stationary throw tutorial on copies of the test save.
 - **Descriptor profiling:** After the index-buffer change, binding descriptor sets accounted for about 23% of replay CPU samples at the throw tutorial on TurnipZ. Doubling the texture-view memo and changing its hash kept the hit rate around 86% on both TurnipZ v0.5.0 and Qualcomm 886.6. Passing the sampler directly, writing pipeline wait status only when a lookup returned no pipeline, and skipping program inspection for an unchanged vertex binding gave no repeatable speedup in the fixed view. Both drivers also rendered a short route with movement, jumps and cap throws. The experiments were removed.
 
+## Second screen
+
+Current. On 1.4.1 in Cap Kingdom, the panel showed both coin counters. Map opened the game map in Full View and B returned to the counters on Turnip. See [portable panels](../../../android/README.md#portable-panels).
+
 ## Found on this game
+
+- [Switch 1 companion rejects the Switch 2 edition](../../../docs/reference/packing.md#switch-1-companion-rejects-the-switch-2-edition)
 
 - **Current.** The opening patch checks that the completion flag belongs to the initialization object and rejects a cleared flag or scene pointer. Synthetic locator tests cover both prologue forms.
 

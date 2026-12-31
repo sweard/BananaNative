@@ -38,6 +38,10 @@ unit tests run on Linux.
 - `linux/host/front_sdl.c` stands in for the Android launcher: SDL3 window, gamepads, touch, rumble, forwarded to the
   functions of `dm/host/android/input_android.h`. On X11 the Vulkan surface is an xcb one on its own connection (sharing
   SDL's Xlib connection with the presenting thread froze or crashed under Gamescope).
+- `linux/host/sleep_logind.c`: the game is suspended while the system sleeps, as the Android app is in the background
+  (`nxhost_lifecycle`). logind's `PrepareForSleep` signal on the system bus starts and ends it, and a delay lock holds
+  the sleep until the game is suspended (libdbus, opened at run time). Without it or without logind nothing is watched
+  ([services.md](../docs/reference/services.md), "A game is ended when the Linux system wakes").
 - `linux/host/tls_slot.c`: rewritten game code reads its thread slots through `[tpidr_el0 + 0x10]` (Bionic's
   `TLS_SLOT_APP`). With glibc that word is the first thread-local variable of the executable, so the host is an
   executable (not a shared library), this file is linked first, and `main_linux.c` checks the address at start. That is

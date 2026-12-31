@@ -9,6 +9,7 @@ int nxhost_vk_selftest(struct ANativeWindow *w, int frames);
 void *nx_tls_slot_app_addr(void);
 struct ANativeWindow *nx_linux_window(void);   // front_sdl.c
 void nxhost_set_window(struct ANativeWindow *w);
+void nx_linux_sleep_watch(void);   // sleep_logind.c
 #include "game_profile.h"   // DM_GAME_CATALOG, when the host was built with several profiles (NX_GAMES)
 #ifdef DM_GAME_CATALOG
 int nxhost_select(const char *title, int program);   // android/host/catalog.c
@@ -43,6 +44,7 @@ int nx_linux_entry(int argc, char **argv) {
         return r;
     }
     struct ANativeWindow *w = nx_linux_window(); if (w) nxhost_set_window(w);
+    nx_linux_sleep_watch();
     return nxhost_main(argc, argv);
 }
 #undef main

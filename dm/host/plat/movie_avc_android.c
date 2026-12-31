@@ -193,12 +193,9 @@ int mavc_take(mavc *a, int flush, uint8_t *dst, int w, int h, int64_t *pts_us) {
     int cw = pw < w ? pw : w, chh = ph < h ? ph : h;
     if (a->rgba) {   // a smaller picture is padded with opaque black, a larger one cropped
         if (cw < w || chh < h) for (size_t i = 0; i < (size_t)w * h; i++) ((uint32_t *)dst)[i] = 0xff000000u;
-        uint8_t *rows = malloc((size_t)pw * 4 * chh);
-        if (rows) {
-            nx_nv12_to_rgba(f, f + (size_t)pw * ph, pw, chh, pw, rows, pw * 4, a->bt709, a->full);
-            for (int r = 0; r < chh; r++) memcpy(dst + (size_t)r * w * 4, rows + (size_t)r * pw * 4, (size_t)cw * 4);
-            free(rows);
-        }
+        // Convert directly into the slot, including when its stride differs
+        // from the decoded width. A temporary RGBA copy costs 8 MiB at 1080p.
+        nx_nv12_to_rgba(f, f + (size_t)pw * ph, cw, chh, pw, dst, w * 4, a->bt709, a->full);
     } else {
         if (cw < w || chh < h) { memset(dst, 16, (size_t)w * h); memset(dst + (size_t)w * h, 128, (size_t)w * h / 2); }
         for (int r = 0; r < chh; r++) memcpy(dst + (size_t)r * w, f + (size_t)r * pw, (size_t)cw);

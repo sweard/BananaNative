@@ -71,7 +71,8 @@ static int nx_lz4(const uint8_t *src, size_t sn, uint8_t *dst, size_t dn);
 static int nup_lz4b_read(romfs_img *m, uint64_t index, uint64_t off, void *dst, size_t size) {
     const nup_aux *aux = m->aux;
     const nup_z *z = &aux->z[index];
-    uint8_t h[16], offsets[16];
+    uint8_t h[16];
+    uint64_t offsets[65], window = 0, limit = 0;
     if (!size) return 1;
     if (off >= z->size || size > z->size - off) return 0;
     if (z->stored < sizeof h || !romfs_image_read(m->fd, h, sizeof h, (off_t)z->off)) return 0;
@@ -91,9 +92,16 @@ static int nup_lz4b_read(romfs_img *m, uint64_t index, uint64_t off, void *dst, 
         uint64_t i = off / block_size, inside = off % block_size;
         uint64_t raw = z->size - i * block_size;
         if (raw > block_size) raw = block_size;
-        if (!romfs_image_read(m->fd, offsets, sizeof offsets, (off_t)(z->off + 16 + 8 * i))) goto done;
-        uint64_t start, end;
-        memcpy(&start, offsets, 8); memcpy(&end, offsets + 8, 8);
+        // Adjacent blocks share an endpoint. Read only the requested span, in bounded windows.
+        if (i >= limit) {
+            uint64_t blocks = (off + size - 1) / block_size - i + 1;
+            if (blocks > 64) blocks = 64;
+            if (!romfs_image_read(m->fd, offsets, (blocks + 1) * sizeof *offsets,
+                                  (off_t)(z->off + 16 + 8 * i))) goto done;
+            window = i;
+            limit = i + blocks;
+        }
+        uint64_t start = offsets[i - window], end = offsets[i - window + 1];
         if (start < table || end <= start || end > z->stored || end - start > raw) goto done;
         size_t take = raw - inside < size ? (size_t)(raw - inside) : size;
         if (!scratch && !(scratch = malloc(2 * block_size))) goto done;

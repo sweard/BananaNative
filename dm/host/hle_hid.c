@@ -85,6 +85,8 @@ static void script_set(uint64_t buttons, int32_t lx, int32_t ly, int32_t rx, int
 #endif
     shake_note();
 }
+static _Atomic uint64_t g_read_ns;
+uint64_t dm_input_read_time(void) { return atomic_load(&g_read_ns); }   // when the game last read a controller's state (now_ns; 0: never)
 uint64_t dm_input_samples(void) { return (uint64_t)atomic_load(&g_sampling); }
 // DM_KEYS scripted input (for tests): "seconds:key[+key][~hold seconds][*count/interval seconds],...", e.g. "8:A,12:A,15:Down~0.5,16:A+B,40:A*80/2" (A every 2 s from 40 s on, 80 times). Key names A B X Y LS RS L R ZL ZR (plus the sticks LLeft LUp LRight LDown and RLeft RUp RRight RDown) Plus Minus Left Up Right Down, left stick LLeft LUp LRight LDown,
 //   L<x>/<y> and R<x>/<y> = a stick tilted part way (each -1 to 1, y up: a cursor that a full tilt sweeps past its target), T<x>x<y> = a touch at normalized picture coordinates (origin top left) for the hold time, and Shake = the controller shaken for the hold time (at least one whole shake);
@@ -629,7 +631,7 @@ static uint64_t single_joy_fold(uint32_t style, uint64_t b, int32_t a[4]) {
 static void fill(NpadState *s, uint32_t id, uint32_t style) {
     styles_now(1, "the game reads a controller's state without having set its supported styles");   // a no-op once they are set
     memset(s, 0, sizeof *s);
-    s->sampling = atomic_fetch_add(&g_sampling, 1) + 1;
+    s->sampling = atomic_fetch_add(&g_sampling, 1) + 1; atomic_store(&g_read_ns, now_ns());
     int pl = player_of(id);
     uint32_t shown = style_for_player(id, pl);
     if (!(shown & style)) return;   // no controller of this id / style: attributes = 0

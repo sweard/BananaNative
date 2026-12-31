@@ -34,7 +34,7 @@ import java.util.concurrent.Executors;
 
 /**
  * The overlay's top-right text over the game (GameActivity polls it twice a second while the overlay is on; nothing is read while it is off): the frame rate and frame
- * time (nxhost_fps), the throttle dot, the GPU's time a frame (nxhost_fps), the CPU clock caps, the battery and the memory (MemText: the game process's VmRSS and
+ * time (nxhost_fps), the throttle dot, the GPU's time a frame (nxhost_fps), the CPU clock caps, the chip's temperature (SocTemp), the battery and the memory (MemText: the game process's VmRSS and
  * the phone's RAM in use, read every 2 s on a thread of its own). The text is drawn into a bitmap when it changes and handed to the host, whose present draws it into
  * the game's own images (Block, nxhost_overlay_set): Android views over the SurfaceView made the app's window draw a new buffer on the GPU at every change and the
  * compositor take a second changing layer, which cost a GPU-bound game frames (issue #34). The views show it only where the present does not. Each item has its own
@@ -59,6 +59,7 @@ final class Overlay {
             {"throttle", Tx.s(R.string.game_throttle_dot_green_yellow_red)},
             {"gpu", Tx.s(R.string.game_gpu_time_a_frame)},
             {"cpu", Tx.s(R.string.game_cpu_clock_caps)},
+            {"soc", Tx.s(R.string.game_chip_temperature)},
             {"battery", Tx.s(R.string.game_battery_temperature_and_level)},
             {"tag", Tx.s(R.string.game_build_tag)},
             {"memory", Tx.s(R.string.game_memory_the_game_s_and)},
@@ -67,7 +68,7 @@ final class Overlay {
     /** The three choices of the "Building shaders" label (Prefs.layerLabel, LayerStatus.LABEL_*), in that order */
     static String[] labelChoices() { return Tx.arr(R.array.arr_layer_label); }
 
-    /** The short form (key "simple", on by default): one line with the frame rate and the battery's temperature; off: every item that is on, one a line. The build tag is apart */
+    /** The short form (key "simple", on by default): one line with the frame rate and the chip's temperature; off: every item that is on, one a line. The build tag is apart */
     static boolean simple(Context c, String titleId) { return Prefs.overlayItem(c, "simple", titleId); }
 
     /** The master switch, the short form, and, below it, one switch per item: the main screen's dialog (titleId null: the defaults), a game's Game settings and the in-game panel (that game's own values) */
@@ -121,6 +122,12 @@ final class Overlay {
     private volatile long rss = -1, memTotal, memAvail;
     private volatile boolean memLow;
 
+    // The chip's temperature, read every 2 s on the same thread
+    private final SocTemp soc = new SocTemp(new File("/sys/class/thermal"));
+    private final Runnable readSoc = this::readSoc;
+    private volatile float socTemp = Float.NaN;
+    private volatile boolean socRead;
+
     private final String game;   // the running game (Prefs.gameOf): its own items, else the main screen's
     Overlay(Context c) { ctx = c; game = Prefs.gameOf(c); power = c.getSystemService(PowerManager.class); am = c.getSystemService(ActivityManager.class); }
 
@@ -136,6 +143,13 @@ final class Overlay {
     private void askMemory() {
         if (ticks % 4 != 1 && memTotal > 0) return;   // every 2 s
         onMemoryThread(readMem);
+    }
+
+    private void readSoc() { socTemp = soc.read(); socRead = true; }
+
+    private void askSoc() {
+        if (ticks % 4 != 1 && socRead) return;   // every 2 s
+        onMemoryThread(readSoc);
     }
 
     static synchronized void onMemoryThread(Runnable task) {
@@ -216,14 +230,19 @@ final class Overlay {
 
     private static final int[] DOT = {0xFF4CAF50, 0xFFFFC107, 0xFFF44336};
 
-    /** The short form: "● 60 fps · 27°C"; the dot as in the long one */
+    /** The short form: "● 60 fps · 64°C", the chip's temperature, or "· battery 27°C" on a phone that lets no app read the chip's; the dot as in the long one */
     private CharSequence brief() {
-        readCpu(); readThermal(); level = level(); note(); readBattery();
+        readCpu(); readThermal(); level = level(); note(); askSoc();
         SpannableStringBuilder s = new SpannableStringBuilder("●");
         s.setSpan(new ForegroundColorSpan(level >= 0 ? DOT[level] : Color.GRAY), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         boolean fresh = Native.fps(rate);
         s.append(fresh ? String.format(Locale.ROOT, rate[3] == 1 ? " %.0f\u2192%.0f fps" : " %.0f fps", rate[0], rate[1]) : " -- fps");
-        if (!Float.isNaN(batTemp)) s.append(String.format(Locale.ROOT, " \u00b7 %.0f°C", batTemp));
+        float chip = socTemp;
+        if (!Float.isNaN(chip)) s.append(String.format(Locale.ROOT, " \u00b7 %.0f°C", chip));
+        else if (socRead) {
+            readBattery();
+            if (!Float.isNaN(batTemp)) s.append(" \u00b7 ").append(Tx.s(R.string.game_battery_degrees, String.format(Locale.ROOT, "%.0f", batTemp)));
+        }
         return s;
     }
 
@@ -232,11 +251,12 @@ final class Overlay {
         ticks++;
         if (simple(ctx, game)) return brief();
         boolean fps = Prefs.overlayItem(ctx, "fps", game), dot = Prefs.overlayItem(ctx, "throttle", game), gpu = Prefs.overlayItem(ctx, "gpu", game),
-                cpu = Prefs.overlayItem(ctx, "cpu", game), bat = Prefs.overlayItem(ctx, "battery", game), mem = Prefs.overlayItem(ctx, "memory", game);
-        if (!fps && !dot && !gpu && !cpu && !bat && !mem) return null;
+                cpu = Prefs.overlayItem(ctx, "cpu", game), chip = Prefs.overlayItem(ctx, "soc", game), bat = Prefs.overlayItem(ctx, "battery", game), mem = Prefs.overlayItem(ctx, "memory", game);
+        if (!fps && !dot && !gpu && !cpu && !chip && !bat && !mem) return null;
         if (mem) askMemory();
         if (dot || cpu) readCpu();
         if (dot) { readThermal(); level = level(); note(); }
+        if (chip) askSoc();
         if (bat) readBattery();
         boolean fresh = (fps || gpu) && Native.fps(rate);
 
@@ -262,6 +282,8 @@ final class Overlay {
         if (fps && rate[3] < 0) line(s, rate[6] > 0 ? Tx.s(R.string.vela_no_fg) : "no LSFG");
         if (gpu && fresh && rate[5] >= 0) line(s, String.format(Locale.ROOT, "GPU %.1f ms", rate[5]));
         if (cpu) caps(s);
+        float t = socTemp;
+        if (chip && !Float.isNaN(t)) line(s, String.format(Locale.ROOT, "SoC %.0f°C", t));
         if (bat && batLevel >= 0)
             line(s, (Float.isNaN(batTemp) ? "" : String.format(Locale.ROOT, "%.0f°C ", batTemp)) + batLevel + (charging ? "% ⚡\uFE0E" : "%"));
         if (mem && memTotal > 0) {   // two short lines, as the others: the game process's resident set, then the phone's RAM in use / total, "low" in red when Android says so

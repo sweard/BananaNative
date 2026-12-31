@@ -215,6 +215,11 @@ static void alias_lifecycle(void) {
     memset((void *)(alias + 4 * P), 0x53, 4 * P);
     assert(!pages(1, alias + 6 * P, 4 * P));
     assert(g_alias_mapped == 6 * P);
+    uint8_t bytes[2] = {0};
+    assert(!dm_guest_alias_read(alias + 5 * P - 1, bytes, 2));
+    assert(bytes[0] == 0x53 && bytes[1] == 0x53);
+    assert(dm_guest_alias_read(UINT64_MAX, bytes, 2));
+    assert(dm_guest_alias_read(heap, bytes, 2));
     expect(alias + 7 * P, alias + 4 * P, 6 * P, 5, 0, 3);
     expect((uintptr_t)g_as, (uintptr_t)g_as, alias + 4 * P - (uintptr_t)g_as, 0, 0, 0);
     expect(stack, alias + 10 * P, heap - alias - 10 * P, 0, 0, 0);
@@ -223,6 +228,8 @@ static void alias_lifecycle(void) {
     unsigned before = protects;
     assert(!pages(1, alias + 4 * P, 6 * P) && protects == before);
     assert(!pages(0, alias + 5 * P, P));
+    assert(dm_guest_alias_read(alias + 5 * P - 1, bytes, 2));
+    assert(dm_guest_alias_read(alias + 4 * P, NULL, 3 * P));
     expect(alias + 5 * P, alias + 5 * P, P, 0, 0, 0);
     expect(alias + 6 * P, alias + 6 * P, 4 * P, 5, 0, 3);
     assert(*(uint8_t *)(alias + 4 * P) == 0x53 && *(uint8_t *)(alias + 6 * P) == 0x53);

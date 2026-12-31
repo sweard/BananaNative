@@ -354,9 +354,36 @@ static void range_generations(void) {
     munmap(m, 2 * len);
 }
 
+static void grouped_pages(void) {
+    size_t pg = getpagesize();
+    uint8_t *area = mmap(NULL, 101 * pg, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (area == MAP_FAILED) exit(2);
+    nvn_dirty_add_range(area, 101 * pg);
+    const void *span = nvn_dirty_span(area, 101 * pg);
+    for (int j = 0; j < 101; j++) if (j % 33 == 31 || j == 100) nvn_dirty_protect(area + j * pg, pg);
+    uint64_t stamp = nvn_dirty_now();
+    for (int j = 0; j < 101; j++) if (j % 33 == 31 || j == 100) ((volatile uint8_t *)area)[j * pg]++;
+    int exact = 1;
+    for (int a = 0; a < 101; a++) for (int b = a; b < 101; b++) {
+        int first = -1, last = -1;
+        for (int j = a; j <= b; j++) if (j % 33 == 31 || j == 100) {
+            if (first < 0) first = j;
+            last = j;
+        }
+        size_t lo, hi, len = (b - a + 1) * pg;
+        exact &= (first >= 0) == nvn_dirty_since_span(span, area + a * pg, len, stamp);
+        exact &= (first >= 0) == nvn_dirty_bounds_since(span, area + a * pg, len, stamp, &lo, &hi);
+        if (first >= 0) exact &= lo == (first - a) * pg && hi == (last - a + 1) * pg;
+    }
+    EXPECT("grouped dirty checks and bounds for every subrange", 1, exact);
+    nvn_dirty_remove_range(area);
+    munmap(area, 101 * pg);
+}
+
 int main(void) {
     crash_install();
     range_generations();
+    grouped_pages();
 
     for (int i = 0; i < 65; i++) {
         void *p = page_map();

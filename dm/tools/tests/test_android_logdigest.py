@@ -104,6 +104,9 @@ class LauncherDigest(unittest.TestCase):
         self.assertTrue(v[2].startswith(DOCS + 'docs/reference/rendering.md#'))
 
     def test_memory_and_android_kills(self):
+        full = '[dm] [RED] file-backed pools: pool 0x1000 (No space left on device): stays anonymous memory'
+        _, v = self.same(start() + [full] + frames(1), RUN, LOW_MEMORY, 0)
+        self.assertEqual(v[:2], ['out_of_memory', '-'])
         _, v = self.same(start() + frames(1) + ['[dm] [RED] mmap: out of memory'], RUN, LOW_MEMORY, 0, bg=True)
         self.assertEqual(v[:2], ['out_of_memory', 'oom-line'])
         _, v = self.same(start() + frames(1), RUN, SIGNALED, 9, 'killed by lmkd')

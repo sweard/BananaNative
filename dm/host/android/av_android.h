@@ -3,6 +3,9 @@
 // the SPS picture size for MediaCodec's format and the colour matrix and range of its pictures, MediaCodec output buffer layouts copied into tight NV12 or RGBA, and what a stream keeps for a hardware decoder that fails inside it.
 #pragma once
 #include <stdint.h>
+#if defined(__aarch64__)
+#include <arm_neon.h>
+#endif
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
@@ -224,7 +227,30 @@ static inline void nx_nv12_to_rgba(const uint8_t *y, const uint8_t *uv, int w, i
     int swap_rb = NX_SWAP_RB();
     for (int r = 0; r < h; r++) {
         const uint8_t *yr = y + (size_t)r * stride, *cr = uv + (size_t)(r / 2) * stride; uint8_t *o = dst + (size_t)r * dstride;
-        for (int x = 0; x < w; x++) {
+        int x = 0;
+#if defined(__aarch64__)
+        // Eight pixels share four chroma pairs. Keep the scalar path's full
+        // 16.16 precision and round only after adding the luma.
+        for (; x + 8 <= w; x += 8) {
+            int16x8_t l = vsubq_s16(vreinterpretq_s16_u16(vmovl_u8(vld1_u8(yr + x))), vdupq_n_s16(full ? 0 : 16));
+            int16x8_t c = vsubq_s16(vreinterpretq_s16_u16(vmovl_u8(vld1_u8(cr + x))), vdupq_n_s16(128));
+            int32x4_t u = vmovl_s16(vuzp1_s16(vget_low_s16(c), vget_high_s16(c)));
+            int32x4_t v = vmovl_s16(vuzp2_s16(vget_low_s16(c), vget_high_s16(c)));
+            int32x4_t chroma[3] = {vmulq_n_s32(v, rv), vmlaq_n_s32(vmulq_n_s32(u, -gu), v, -gv), vmulq_n_s32(u, bu)};
+            int32x4_t lo = vmulq_n_s32(vmovl_s16(vget_low_s16(l)), ys);
+            int32x4_t hi = vmulq_n_s32(vmovl_s16(vget_high_s16(l)), ys);
+            uint8x8x4_t pixels;
+            for (int k = 0; k < 3; k++) {
+                int32x4_t a = vaddq_s32(lo, vzip1q_s32(chroma[k], chroma[k]));
+                int32x4_t b = vaddq_s32(hi, vzip2q_s32(chroma[k], chroma[k]));
+                pixels.val[k] = vqmovun_s16(vcombine_s16(vrshrn_n_s32(a, 16), vrshrn_n_s32(b, 16)));
+            }
+            if (swap_rb) { uint8x8_t t = pixels.val[0]; pixels.val[0] = pixels.val[2]; pixels.val[2] = t; }
+            pixels.val[3] = vdup_n_u8(255);
+            vst4_u8(o + 4 * x, pixels);
+        }
+#endif
+        for (; x < w; x++) {
             int Y = ((yr[x] - (full ? 0 : 16)) * ys), U = cr[x & ~1] - 128, V = cr[(x & ~1) + 1] - 128;
             uint8_t red = nx_clamp8((Y + rv * V + 32768) >> 16);
             uint8_t green = nx_clamp8((Y - gu * U - gv * V + 32768) >> 16);

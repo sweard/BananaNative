@@ -218,6 +218,9 @@ public final class LayerService extends Service {
         if (!list.isFile() || done.exists() || PackLock.layerStopAsked()) return;
         long version;
         try { version = Long.parseLong(gameVersion == null ? "0" : gameVersion.trim()); } catch (NumberFormatException e) { return; }
+        int program = Pack.read(pack).program;   // a Switch 2 Edition: its own files, not the original game's
+        String romfs = DumpLayout.shaderRomfs(dump, program, version), main = DumpCheck.programPath(dump, program, version, "exefs/main");
+        if (romfs == null || main == null) { Log.w(TAG, "the dump has no program " + program + " any more: " + dump); return; }
         String nupFd = "";
         if (Nup.picked(dump)) {
             try {
@@ -232,7 +235,7 @@ public final class LayerService extends Service {
         root.mkdirs();
         long t0 = System.currentTimeMillis();
         int code = engine.runWithDecoder(this, game, pack, "dm/gfx/tools/shader_seed.py", new String[] {"--game", game, "--root", root.getPath(), "--first", list.getPath(),
-                "--romfs", DumpCheck.versionPath(dump, version, "romfs"), "--main", DumpCheck.versionPath(dump, version, "exefs/main")}, new File(root, "seed.log"));
+                "--romfs", romfs, "--main", main}, new File(root, "seed.log"));
         Log.i(TAG, "shader_seed.py: exit " + code + " in " + (System.currentTimeMillis() - t0) / 1000 + " s (log " + new File(root, "seed.log") + ")");
         if (code == 0) { try { done.createNewFile(); } catch (java.io.IOException e) { /* seeded again next start: the requests that exist are skipped */ } }
     }
@@ -248,6 +251,9 @@ public final class LayerService extends Service {
         if (engine.simulated()) return;
         long version;
         try { version = Long.parseLong(gameVersion == null ? "0" : gameVersion.trim()); } catch (NumberFormatException e) { return; }
+        int program = Pack.read(pack).program;   // a Switch 2 Edition: its own files, not the original game's
+        String romfs = DumpLayout.shaderRomfs(dump, program, version), main = DumpCheck.programPath(dump, program, version, "exefs/main");
+        if (romfs == null || main == null) { Log.w(TAG, "the dump has no program " + program + " any more: " + dump); return; }
         Profile prof = Profile.of(game);
         if (prof == null || PackLock.layerStopAsked()) return;
         String nupFd = "";
@@ -269,7 +275,7 @@ public final class LayerService extends Service {
         try {
             code = engine.runWithDecoder(this, game, pack, "dm/gfx/tools/shader_sample.py", new String[] {"--game", game, "--pack", pack.getPath(), "--old", old, "--abi", BuildConfig.NX_DMSH_VK_ABI, "--same-abis", BuildConfig.NX_DMSH_VK_ABI_SAME, "--inputs", prof.shaderInputs,
                 "--scratch", new File(getNoBackupFilesDir(), "shader-sample/" + game).getPath(),
-                "--work", work.getPath(), "--romfs", DumpCheck.versionPath(dump, version, "romfs"), "--main", DumpCheck.versionPath(dump, version, "exefs/main"), "--n", Integer.toString(n), "--first", Integer.toString(first)},
+                "--work", work.getPath(), "--romfs", romfs, "--main", main, "--n", Integer.toString(n), "--first", Integer.toString(first)},
                 new File(work, "sample.log"));
         } finally { sampleEngine = null; }
         Log.i(TAG, "shader_sample.py: exit " + code + " in " + (System.currentTimeMillis() - t0) / 1000 + " s (" + (code == 0 ? "accepted" : code == 10 ? "differences, not accepted" : code == 12 || code == PackEngine.INTERRUPTED ? "stopped, no verdict" : "not kept") + ")");

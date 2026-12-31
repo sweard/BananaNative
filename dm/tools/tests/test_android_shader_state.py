@@ -76,7 +76,7 @@ class Wiring(unittest.TestCase):
         self.assertIn('if (card && s.equals("paused") && "user".equals(j.reason())) return;', checked)
         self.assertIn('if (!Pack.deltaAutomatic(packDir, titleId) || !autoTried.add(dump.getPath())) return;', od)
         self.assertIn('ShaderState.canSkipShaders(', od); self.assertIn('j.redoesCode()', od)
-        self.assertIn('Ondevice.prepareShaders(this, new File(g.gameDir), true)', ma)
+        self.assertIn('Ondevice.prepareShaders(this, g, true)', ma)
         self.assertIn('!Pack.deltaAutomatic(new File(g.packDir), g.titleId)', ma)
         self.assertIn('&& !deltaAutomatic(dir, titleId)', pack)
         self.assertIn('j.o.put("redo_code", code);', read(J / 'ondevice/java/dev/nxnative/android/Job.java'))

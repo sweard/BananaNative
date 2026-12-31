@@ -19,7 +19,7 @@ final class GameDelete {
     static void ask(MainActivity a, Game g) {
         List<Game> games = Game.load(a);
         String why = StorageUi.busy(a, games);
-        if (why == null && Ondevice.shows(g)) why = Tx.s(R.string.game_delete_prepare_running, g.name);
+        if (why == null && Ondevice.holds(g)) why = Tx.s(R.string.game_delete_prepare_running, g.name);
         if (why != null) { a.error(why); return; }
         AlertDialog wait = new PadFocus.Builder(a).setMessage(Tx.s(R.string.game_looking_at_the_app_s)).setCancelable(false).show();
         android.content.Context app = a.getApplicationContext();

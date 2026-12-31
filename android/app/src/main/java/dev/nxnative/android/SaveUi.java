@@ -81,14 +81,15 @@ final class SaveUi {
     private static boolean ready(MainActivity a, Game g, String what) {
         File save = Folders.save(a, g);
         if (save != null && !CopyPlan.inApp(AppStorage.root(a), save.getPath()) && a.needAccess()) return false;   // a save folder on shared storage (picked in Folders)
-        if (busy(g.titleId)) { a.error(Tx.s(R.string.err_save_still_working, g.name)); return false; }
+        if (busy(Folders.saveId(g))) { a.error(Tx.s(R.string.err_save_still_working, g.name)); return false; }
         if (gameRunning(a, g)) { a.error(Tx.s(R.string.err_game_running_holds_save, g.name, what)); return false; }
         return true;
     }
 
     /** Runs work off the main thread with a wait dialog; done gets null or the error */
     private static void run(MainActivity a, Game g, String wait, Work work, Done done) {
-        if (!take(g.titleId)) return;
+        String owner = Folders.saveId(g);
+        if (!take(owner)) return;
         AlertDialog w = new PadFocus.Builder(a).setMessage(wait).setCancelable(false).show();
         new Thread(() -> {
             String err = null;
@@ -97,7 +98,7 @@ final class SaveUi {
             String fe = err;
             Object fr = r;
             a.runOnUiThread(() -> {
-                give(g.titleId);
+                give(owner);
                 w.dismiss();
                 done.done(fr, fe);
             });

@@ -52,11 +52,11 @@ static inline unsigned vka_repair_mask(const vka_shlib *lib, int sampled, const 
     }
     return mask;
 }
-// Mode 2 keeps the native path for neural networks and single-subgroup compute.
+// Mode 2 keeps the native path for HMMA and workgroups smaller than a subgroup.
 static inline int vka_shuffle_wanted(const dmsh_vk_entry *e, int mode, uint32_t lanes) {
     if (e->stage != DMSH_VK_STAGE_CS || !mode) return 0;
     if (mode == 1) return 1;
-    return lanes && !(e->flags & DMSH_VK_F_HMMA) && (uint64_t)e->local[0] * e->local[1] * e->local[2] > lanes;
+    return lanes && !(e->flags & DMSH_VK_F_HMMA) && (uint64_t)e->local[0] * e->local[1] * e->local[2] >= lanes;
 }
 const dmsh_vk_module *vka_shlib_module(const vka_shlib *L, const dmsh_vk_entry *e, int variant);   // NULL = no module of that variant
 // Offsets in the blob: the low 32 bits and the high bits of their records (a blob past 4 GiB; 0 in a smaller one)

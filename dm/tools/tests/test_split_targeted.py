@@ -325,6 +325,32 @@ class Targeted(unittest.TestCase):
         for wrong in (expected[1:], expected[:-1], expected + ['x\tp'], ['m\tp', 'm\tr', 'v\tp']):
             self.assertFalse(ss.matches_legacy_pairs(wrong, current, mesh))
 
+    def test_legacy_cover_requires_every_explicit_pair(self):
+        ctl = ss.CTL_MAGIC + b'\xc9' + bytes(0x48)
+        a, b = bytearray(0x68), bytearray(0x68)
+        a[0x18] = b[0x19] = a[0x48] = 1
+        keys = {'v': ('#VIPER', 'vs', ctl, b''), 'a': ('', 'ps', ctl, a), 'b': ('', 'ps', ctl, b)}
+        t = {'keys': keys, 'explicit_pairs': {('x', 'b'), ('v', 'b')}}
+        self.assertEqual(ss.separable_pairs(keys)[1], ['a', 'b'])
+        self.assertTrue(ss.matches_legacy_cover(['v\ta', 'v\tb', 'x\tb'], t))
+        self.assertFalse(ss.matches_legacy_cover(['v\ta', 'x\tb'], t))
+        t['explicit_pairs'].remove(('v', 'b'))
+        self.assertTrue(ss.matches_legacy_cover(['v\ta', 'x\tb'], t))
+        self.assertFalse(ss.matches_legacy_cover(['v\ta', 'x\ta'], t))
+        self.assertFalse(ss.matches_legacy_cover(['v\ta', 'x\tb', 'y\ta'], t))
+        (self.prof / 'shader_map.tsv').touch()
+        (self.prof / 'shader_pairs.tsv').write_text('v\ta\nx\tb\n')
+        (self.prof / 'pso_pairs.tsv').write_text('x\ta\n')
+        t.update(rows=[], map='', facts='', pairs='v\ta\nv\tb\nx\tb\n', pso='x\ta\n', mesh_pairs=set())
+        with mock.patch.object(ss.GAME, 'table', side_effect=lambda name: self.prof / name):
+            self.assertIsNone(ss.profile_differs(t, True, True))
+            self.assertTrue(t['legacy_cover'])
+            self.assertIn('v\tb', t['pairs'])
+            t['pso'] = ''
+            self.assertIn('pso_pairs.tsv', ss.profile_differs(t, True, True) or '')
+        del a[0x38:]
+        self.assertFalse(ss.matches_legacy_cover(['v\ta', 'x\tb'], t))
+
     def test_archive_probes_bound_romfs_reads(self):
         import ttdat
         reads = []

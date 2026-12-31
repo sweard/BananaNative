@@ -46,7 +46,7 @@ final class Prefs {
     static boolean overlay(Context c, String titleId) { return titleId == null ? overlay(c) : of(c).getBoolean(gameKey("overlay", titleId), overlay(c)); }
     static void overlay(Context c, String titleId, boolean on) { if (titleId == null) overlay(c, on); else of(c).edit().putBoolean(gameKey("overlay", titleId), on).commit(); }
     /** The overlay's item keys (Overlay.ITEMS, in its order): the game's own values are kept per key */
-    static final String[] OVERLAY_KEYS = {"fps", "throttle", "gpu", "cpu", "battery", "tag", "memory", "simple"};
+    static final String[] OVERLAY_KEYS = {"fps", "throttle", "gpu", "cpu", "soc", "battery", "tag", "memory", "simple"};
     /** Whether the game has its own overlay settings (the switch or any item) */
     static boolean ownOverlay(Context c, String titleId) {
         SharedPreferences p = of(c);

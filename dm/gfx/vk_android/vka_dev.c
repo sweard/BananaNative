@@ -2,8 +2,11 @@
 // Feature and extension choices follow the probe of android/spike (results/honor-pnm-n49.md): placed memory maps, buffer device addresses, update-after-bind arrays, display timing
 #if defined(__ANDROID__)
 #include "vka.h"
+#include "game_profile.h"
 #include <dlfcn.h>
 #include <sys/mman.h>
+#include <errno.h>
+#include <unistd.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -13,6 +16,7 @@
 #include "vka_remap_probe.h"
 #include "vka_tlsig.h"
 #include "vka_auto.h"
+#include "vka_qsched.h"
 _Static_assert(VKA_DRV_QCOM == VK_DRIVER_ID_QUALCOMM_PROPRIETARY && VKA_DRV_TURNIP == VK_DRIVER_ID_MESA_TURNIP, "vka_auto.h driver IDs");
 
 // One "[auto] KEY=value because driver_id=N (name)" line for each automatic default by driver this device takes (vka_auto.h), once per run at device creation; a switch
@@ -75,6 +79,11 @@ uint32_t vka_mem_type(uint32_t bits, VkMemoryPropertyFlags want, VkMemoryPropert
 
 static int has_ext(const VkExtensionProperties *e, uint32_t n, const char *name) { for (uint32_t i = 0; i < n; i++) if (!strcmp(e[i].extensionName, name)) return 1; return 0; }
 
+uint64_t vka_disk_import_limit(void) {
+    int reserve = VKA_ENV("DM_VK_PREWARM_MEM_MB", VKPG_REPEAT_RESERVE_MB);
+    return vkpg_import_limit(vka_mem_available_mb(), reserve > 0 ? (unsigned)reserve : VKPG_REPEAT_RESERVE_MB);
+}
+
 static void *completion_main(void *arg);
 static void tl_host_init(void);   // "Host-signalled timelines" below
 // ---------- The host's floating-point environment (vka_fpenv.h) ----------
@@ -109,8 +118,73 @@ static void fp_wrap_compiles(void) {
     if ((g_cgp = vk.vkCreateGraphicsPipelines)) vk.vkCreateGraphicsPipelines = fp_cgp;
     if ((g_ccp = vk.vkCreateComputePipelines)) vk.vkCreateComputePipelines = fp_ccp;
 }
+// Turnip opens its disk cache during physical device enumeration, before we know
+// driverID. Only offer the launcher cache directory to a custom driver. Explicit
+// application or Mesa settings and guest FPCR take precedence.
+static int offer_disk_cache(int custom) {
+    int mode = VKA_ENV("DM_VK_PIPELINE_DISK", -1);
+    V.disk_auto = mode == -1;
+    if (V.disk_auto) mode = VKA_ENV("DM_VK_RAM_SAVER", 0) >= 2;
+    const char *dir = getenv("TMPDIR"), *temp = getenv("DM_TEMP");
+    if (mode < 1 || mode > 3 || vka_fp_guest() ||
+        getenv("DM_VK_PCACHE") || getenv("MESA_SHADER_CACHE_DIR") || getenv("MESA_SHADER_CACHE_DISABLE")) return 0;
+
+    if (mode == 2) V.bulk_policy = VKPG_BULK_READ_ONLY;
+    if (!temp || !*temp) return 0;
+    // Enabling Mesa makes even an ordinary vkCreatePipelineCache import enqueue
+    // disk writes. Decide before driver enumeration, including for manual import.
+    char path[1024];
+    int n;
+    struct stat st;
+    if (mode == 2 || V.disk_auto) {
+        V.bulk_policy = VKPG_BULK_SKIP;
+        n = vka_pcache_name(path, sizeof path, temp, vka_driver_tag(), VKA_PCACHE_GEN);
+        if (n < 0 || (size_t)n >= sizeof path) return 0;
+        int exists = !stat(path, &st);
+        if (!exists && errno != ENOENT) return 0;
+        if (exists && !S_ISREG(st.st_mode)) return 0;
+        V.bulk_policy = vkpg_bulk_policy(mode == 2, exists ? (uint64_t)st.st_size : 0, vka_disk_import_limit());
+        if (V.bulk_policy == VKPG_BULK_SKIP) return 0;
+    }
+    if (!dir || *dir != '/') return 0;
+    n = snprintf(path, sizeof path, "%s/vk-%s", dir, DM_GAME_ID);
+    if (n < 0 || (size_t)n >= sizeof path || (mkdir(path, 0700) && errno != EEXIST) ||
+        lstat(path, &st) || !S_ISDIR(st.st_mode)) return 0;
+    memcpy(V.disk_root, path, (size_t)n + 1);
+    if (!custom) return mode;
+    if (setenv("MESA_SHADER_CACHE_DIR", path, 0)) return 0;
+    if (setenv("MESA_SHADER_CACHE_DISABLE", "false", 0)) {
+        unsetenv("MESA_SHADER_CACHE_DIR");
+        return 0;
+    }
+    return mode;
+}
+
+// An index left by a previous driver is insufficient. Require a live writable
+// mapping from this process. Unrecognized Mesa backends keep the normal blob.
+static int disk_index_mapped(void) {
+    const char *dir = getenv("MESA_SHADER_CACHE_DIR");
+    if (!dir) return 0;
+    char path[1024];
+    int n = snprintf(path, sizeof path, "%s/mesa_shader_cache/index", dir);
+    struct stat st;
+    if (n < 0 || (size_t)n >= sizeof path || stat(path, &st) || !S_ISREG(st.st_mode)) return 0;
+    FILE *f = fopen("/proc/self/maps", "re");
+    if (!f) return 0;
+    char line[2048];
+    int found = 0;
+    while (fgets(line, sizeof line, f)) {
+        unsigned long long inode;
+        if (strstr(line, "/mesa_shader_cache/index\n") &&
+            sscanf(line, "%*s rw-s %*s %*s %llu", &inode) == 1 && inode == st.st_ino) { found = 1; break; }
+    }
+    fclose(f);
+    return found;
+}
+
 static int init_once(void) {
     void *lib = vka_driver_open();   // DM_VK_DRIVER: a custom driver through libadrenotools (vka_driver.c); NULL = the system's
+    int disk = offer_disk_cache(lib != NULL);
     if (!lib) lib = dlopen(VKA_SYSTEM_LOADER, RTLD_NOW | RTLD_LOCAL);
     if (!lib || !(vk.vkGetInstanceProcAddr = (PFN_vkGetInstanceProcAddr)dlsym(lib, "vkGetInstanceProcAddr"))) { VRED("no " VKA_SYSTEM_LOADER ": %s", dlerror()); return 0; }
 #define G(f) vk.f = (PFN_##f)vk.vkGetInstanceProcAddr(NULL, #f);
@@ -467,6 +541,15 @@ static int init_once(void) {
     VLOG("driver: %s (%s), driver ID %d, conformance %u.%u.%u.%u, driver version %#x; %s", pdr.driverName, pdr.driverInfo, pdr.driverID, pdr.conformanceVersion.major,
          pdr.conformanceVersion.minor, pdr.conformanceVersion.subminor, pdr.conformanceVersion.patch, V.props.driverVersion, vka_driver_tag() ? "custom (DM_VK_DRIVER)" : "the system's");
     V.driver_id = (int)pdr.driverID;
+    if (V.disk_auto && V.driver_id != VK_DRIVER_ID_QUALCOMM_PROPRIETARY && V.driver_id != VK_DRIVER_ID_MESA_TURNIP)
+        V.bulk_policy = VKPG_BULK_NORMAL;
+    if (V.bulk_policy == VKPG_BULK_SKIP)
+        VLOG("pipeline disk cache: import deferred, leaving the application cache untouched");
+    if (disk) {
+        int mapped = V.driver_id == VK_DRIVER_ID_MESA_TURNIP && disk_index_mapped();
+        V.pipeline_disk = vka_disk_mode(V.driver_id, f13.pipelineCreationCacheControl, V.pexec, mapped, disk);
+        if (!V.pipeline_disk) VLOG("pipeline disk cache: unsupported backend, keeping the application cache");
+    }
     if (vka_driver_tag()) {   // adrenotools hands back the system's driver when the custom one does not load (vka_driverpath.h): say so where the player's log shows it
         void vka_driver_lib(const char **dir, const char **name); int vka_driver_mapped(void); const char *dir, *name; vka_driver_lib(&dir, &name);
         int m = vka_driver_mapped();
@@ -526,7 +609,7 @@ static int init_once(void) {
         if (e && *e) V.vin_dyn = strcmp(e, "0") != 0; else if (V.qcom_old) V.vin_dyn = 0;
         if (!V.vin_dyn) VLOG("vertex input dynamic state: off (%s; DM_VK_VIN_DYN=1: on), the vertex input goes into the pipeline", e && *e ? "DM_VK_VIN_DYN=0" : "Qualcomm driver before 512.800");
     }
-    auto_log(&(vka_auto_in){.driver_id = V.driver_id, .qcom_old = V.qcom_old, .mesh_ext = mesh_ext, .memu = V.memu, .vin_dyn_ext = vin_dyn_ext,
+    auto_log(&(vka_auto_in){.driver_id = V.driver_id, .disk = V.pipeline_disk, .qcom_old = V.qcom_old, .mesh_ext = mesh_ext, .memu = V.memu, .vin_dyn_ext = vin_dyn_ext,
                             .prof_one_lane = DM_GAME_NSUBGROUP_ONE_LANE, .prof_prepass_cut = DM_GAME_NMESH_PREPASS_CUT, .prof_oq_split = DM_GAME_OCCLUSION_SPLIT_PASS}, pdr.driverName);
     vka_enc_install();
     vka_gbar_install();   // on top of the encoder: sees every work command the replay records (vka_gbar.c)
@@ -838,7 +921,8 @@ void vka_after(uint64_t fence, void (*fn)(void *), void *arg) {
 // when its word holds, looked at when the CPU signals an event (nvnEventSignal, on that thread) and every millisecond here (a store through mapped memory); when a
 // CPU thread waits for a fence at or after its submission (the GPU would wait for that thread: SyncWait, Finish, a pool's release, an acquire); and after its time
 // (DM_VK_EVENT_PARK_MS, counted from when the GPU has done the work handed to the queue before the gate) with a [RED] line, which bans the word: its later waits
-// park on the replay instead.
+// park on the replay instead. A gate made while a signal replayed before it is still queued for its word (a reset by the GPU) does not look at the word until that
+// signal has landed (gate_t.after): until then memory holds what was there before it, which may be the last frame's value (vka_qsched.h qs_gate_after).
 // The CPU's writes before its signal (Ocarina of Time clears its lighting sums and writes the frame's light colours, then signals the event its frame's first
 // submission waits on) come after that submission went to the queue. A queue submission makes the host's earlier writes visible to the device; a host signal of a
 // semaphore does not (vkSignalSemaphore: its second synchronization scope is empty, no access scope), and host-coherent memory only spares the flush. So each gate also
@@ -846,7 +930,7 @@ void vka_after(uint64_t fence, void (*fn)(void *), void *arg) {
 // writes in its first access scope (vkCmdWaitEvents, HOST stage, HOST_WRITE), which makes them visible to what the GPU runs after the gate. By then the event is set:
 // the GPU passed the semaphore. The event is destroyed once the gated submission is done. DM_VK_GATE_EVENT=0 (restart): no event, as before
 enum { NGATE = 64, NGBAN = 32 };
-typedef struct { volatile uint32_t *w; uint32_t mode, value; uint64_t g, fence, t0, park, pre, t_idle, t_cpu; VkEvent ev; } gate_t;   // pre: the last value handed to the queue before it; t_idle: when the GPU had done it
+typedef struct { volatile uint32_t *w; uint32_t mode, value; uint64_t g, fence, after, t0, park, pre, t_idle, t_cpu; VkEvent ev; } gate_t;   // after: the word is not believed before this fence is done (qs_gate_after); pre: the last value handed to the queue before it; t_idle: when the GPU had done it
 static gate_t g_gate[NGATE]; static uint64_t g_gate_in, g_gate_out, g_gate_val;
 static VkSemaphore g_gate_sem; static int g_gate_up;   // (g_gate_up: -1 no semaphore)
 static const volatile uint32_t *g_gban[NGBAN]; static int g_ngban;
@@ -855,7 +939,6 @@ static pthread_cond_t g_gidle = PTHREAD_COND_INITIALIZER; static _Atomic int g_g
 static _Atomic uint64_t g_gate_nw, g_gate_nc, g_gate_nt, g_gate_ns;
 static _Atomic int g_gate_hold;   // the host's own stalls of the present path under way (vka_gate_host_stall, below)
 static _Atomic uint64_t g_gate_call_t, g_gate_last_g, g_gate_last_t; static _Atomic int g_gate_last_why;   // an opening inside the driver's calls since (0: none); the last opened
-static int gate_pred(uint32_t cur, uint32_t mode, uint32_t target) { return mode == 0 ? cur == target : (uint32_t)(cur - target) < 0x80000000u; }
 VkSemaphore vka_gate_sem(void) { return g_gate_up > 0 ? g_gate_sem : VK_NULL_HANDLE; }
 static void gate_ban_locked(const volatile uint32_t *w) {
     for (int i = 0; i < g_ngban; i++) if (g_gban[i] == w) return;
@@ -883,7 +966,8 @@ static void gate_open_locked(int why) {   // the oldest gate opens (why: 0 its w
 static void gate_poll_locked(void) {
     while (g_gate_out < g_gate_in) {
         gate_t *x = &g_gate[g_gate_out % NGATE];
-        if (gate_pred(*x->w, x->mode, x->value)) { gate_open_locked(0); continue; }
+        uint64_t done = vka_done();
+        if (qs_gate_holds(done, x->after, x->w, x->mode, x->value)) { gate_open_locked(0); continue; }
         // Its time runs only once the GPU has done the work before it: the CPU's signal may itself wait for that work (Ocarina of Time signals after its SyncWait
         // on the previous frame, which took 260-290 ms in heavy frames on Turnip v32: a clock from the gate's start banned its word there)
         if (!x->t_idle && vka_done() >= x->pre) x->t_idle = now_ns();
@@ -948,7 +1032,7 @@ static void *gate_main(void *arg) {
     return NULL;
 }
 static void gate_ev_free(void *p) { VkEvent e = (VkEvent)(uintptr_t)p; vk.vkDestroyEvent(V.dev, e, NULL); }
-uint64_t vka_gate_add(volatile uint32_t *w, uint32_t mode, uint32_t value, uint64_t fence, uint64_t park_ns, VkEvent *ev) {
+uint64_t vka_gate_add(volatile uint32_t *w, uint32_t mode, uint32_t value, uint64_t fence, uint64_t after, uint64_t park_ns, VkEvent *ev) {
     if (ev) *ev = VK_NULL_HANDLE;
     static int ev_on = -1; if (ev_on < 0) { const char *e = getenv("DM_VK_GATE_EVENT"); ev_on = (!e || atoi(e)) && vk.vkCreateEvent && vk.vkSetEvent && vk.vkCmdWaitEvents && vk.vkDestroyEvent; }
     pthread_mutex_lock(&g_gmu);
@@ -963,20 +1047,35 @@ uint64_t vka_gate_add(volatile uint32_t *w, uint32_t mode, uint32_t value, uint6
     uint64_t g = 0;
     for (int i = 0; i < g_ngban; i++) if (g_gban[i] == w) goto out;
     if (g_gate_up > 0 && g_gate_in - g_gate_out < NGATE) {
-        g = ++g_gate_val;
+        g = __atomic_add_fetch(&g_gate_val, 1, __ATOMIC_RELEASE);
         VkEvent e = VK_NULL_HANDLE;
         if (ev_on && ev && fence > vka_done()) {   // (a fence already done would destroy it at once)
             VkEventCreateInfo ei = {VK_STRUCTURE_TYPE_EVENT_CREATE_INFO};
             if (vk.vkCreateEvent(V.dev, &ei, NULL, &e)) { e = VK_NULL_HANDLE; VRED_ONCE("gate event not made: the host's writes before a gate opens are not ordered for the GPU"); }
             else { *ev = e; vka_after(fence, gate_ev_free, (void *)(uintptr_t)e); }   // (the gated submission's fence: past its wait)
         }
-        g_gate[g_gate_in++ % NGATE] = (gate_t){w, mode, value, g, fence, now_ns(), park_ns, vka_fence_queued(), 0, 0, e};
+        g_gate[g_gate_in++ % NGATE] = (gate_t){w, mode, value, g, fence, after, now_ns(), park_ns, vka_fence_queued(), 0, 0, e};
         atomic_fetch_add(&g_gate_pend, 1);
         pthread_cond_broadcast(&g_gcv);
     }
 out:
     pthread_mutex_unlock(&g_gmu);
+    if (g) { pthread_mutex_lock(&g_fmu); pthread_cond_broadcast(&g_fcv); pthread_mutex_unlock(&g_fmu); }   // (vka_hold_wait)
     return g;
+}
+// The game held between two frames (vka_hold.h): until the fence (0: none) is done (1) or the time (now_ns) has come (0), or a gate past the first `gates` was made (-1): the
+// held thread may be the one that signals its event. Nothing depends on this wait, so a gate or a parked queue is not told of it and none is let go early
+uint64_t vka_gates_made(void) { return __atomic_load_n(&g_gate_val, __ATOMIC_ACQUIRE); }
+int vka_hold_wait(uint64_t fence, uint64_t until, uint64_t gates) {
+    struct timespec dl = {(time_t)(until / 1000000000ull), (long)(until % 1000000000ull)};
+    pthread_mutex_lock(&g_fmu); int r;
+    for (;;) {
+        r = vka_gates_made() != gates ? -1 : fence && g_done >= fence;
+        if (r || now_ns() >= until) break;
+        pthread_cond_clockwait(&g_fcv, &g_fmu, CLOCK_MONOTONIC, &dl);
+    }
+    pthread_mutex_unlock(&g_fmu);
+    return r;
 }
 void vka_gate_poll(void) {
     if (g_gate_up <= 0) return;
@@ -1437,8 +1536,6 @@ void vka_floor_stats(char *b, size_t n) {   // the replay statistics: frames at 
 #include <fcntl.h>
 #include <sys/ioctl.h>
 #include <dirent.h>
-#include <unistd.h>
-#include <errno.h>
 struct kgsl_dc { unsigned int type, context_id; void *data; size_t size; };
 struct kgsl_gp { unsigned int type; void *value; size_t sizebytes; };
 #define KGSL_IOCTL_SETPROPERTY _IOW(0x09, 0x32, struct kgsl_gp)

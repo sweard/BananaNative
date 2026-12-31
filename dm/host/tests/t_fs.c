@@ -18,6 +18,7 @@ static ssize_t fake_pwrite(int fd, const void *buf, size_t n, off_t off);
 static int fake_clonefile(const char *src, const char *dst, uint32_t flags);
 #define pwrite fake_pwrite
 #define clonefile fake_clonefile
+#define DM_TEST_DUO_ROM 1
 #include "../hle_fs.c"
 #undef pwrite
 #undef clonefile
@@ -387,7 +388,11 @@ static void nx_s2e_tests(const char *root) {
         g_nmnt = 0; snprintf(spec, sizeof spec, "%s:program1/update/327680/romfs", np); setenv("DM_ROMFS", spec, 1);
         snprintf(spec, sizeof spec, "%s:update/327680/romfs", np); setenv("DM_ROMFS_PROGRAM_0", spec, 1); setenv("DM_AOC_DIR", aocd, 1);
         CHECK(h_fs_MountRom("content", NULL, 0) == RES_OK && read_fs("content:/top.txt", got, sizeof got) && !strcmp(got, "p1-update"), "DM_ROMFS=<f>.nx:program1/update/327680/romfs: program 1's RomFS");
+        CHECK(!dm_duo_rom("program0:/top.txt", 0, NULL, 0), "Duo waits for the original mount");
         CHECK(h_fs_MountRomIdx("conorig", 0, NULL, 0) == RES_OK && read_fs("conorig:/top.txt", got, sizeof got) && !strcmp(got, "p0-update"), "DM_ROMFS_PROGRAM_0=<f>.nx:update/327680/romfs: program 0's");
+        CHECK(dm_duo_rom("top.txt", 0, got, sizeof got) == 9 && !memcmp(got, "p1-update", 9), "Duo defaults to the active program");
+        CHECK(dm_duo_rom("program0:/top.txt", 0, got, sizeof got) == 9 && !memcmp(got, "p0-update", 9), "Duo program 0 uses the mounted original");
+        CHECK(!dm_duo_rom("program0:/../top.txt", 0, NULL, 0), "Duo rejects parent paths");
         CHECK(dm_aoc_usable(1) && h_fs_MountAoc("aocs", 1, NULL, 0) == RES_OK && read_fs("aocs:/d.txt", got, sizeof got) && !strcmp(got, "dlc"), "DM_AOC_DIR/1.nx: the add-on");
         unlink(ln); unsetenv("DM_AOC_DIR"); unsetenv("DM_ROMFS_PROGRAM_0");
     }

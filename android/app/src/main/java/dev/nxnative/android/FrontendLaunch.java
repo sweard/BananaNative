@@ -123,7 +123,7 @@ public final class FrontendLaunch extends Activity {
         Pack p;
         try {
             p = Pack.read(packDir);
-            if (!p.titleId.equalsIgnoreCase(id)) return null;
+            if (!p.titleId.equalsIgnoreCase(id) || SaveUi.busy(p.saveOwner(id))) return null;
             if (Nup.isNup(game) ? p.romfsPath(game) == null : p.romfs(game) == null) return null;
         } catch (IOException e) {
             return null;

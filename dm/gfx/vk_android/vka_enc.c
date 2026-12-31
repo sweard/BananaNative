@@ -262,7 +262,7 @@ static void VKAPI_CALL e_vkCmdBindDescriptorSets(VkCommandBuffer cb, VkPipelineB
 static void VKAPI_CALL e_vkCmdBindVertexBuffers2(VkCommandBuffer cb, uint32_t first, uint32_t n, const VkBuffer *b, const VkDeviceSize *o, const VkDeviceSize *sz, const VkDeviceSize *st) {
     DIRECT(vkCmdBindVertexBuffers2, cb, first, n, b, o, sz, st);
     size_t a = n * sizeof(VkDeviceSize);
-    BEGIN(r_vb, E_vkCmdBindVertexBuffers2, A8(n * sizeof *b) + 3 * A8(a)); r->first = first; r->n = n;
+    BEGIN(r_vb, E_vkCmdBindVertexBuffers2, A8(n * sizeof *b) + A8(a) * (1 + (sz != NULL) + (st != NULL))); r->first = first; r->n = n;
     r->b = (void *)cpy(&at, b, n * sizeof *b); r->o = (void *)cpy(&at, o, a); r->sz = sz ? (void *)cpy(&at, sz, a) : NULL; r->st = st ? (void *)cpy(&at, st, a) : NULL; END();
 }
 static void VKAPI_CALL e_vkCmdBindIndexBuffer(VkCommandBuffer cb, VkBuffer b, VkDeviceSize o, VkIndexType t) {
@@ -341,6 +341,10 @@ static const void *info_of(const VkWriteDescriptorSet *w, size_t *n) {
     if (is_texel(w->descriptorType)) { *n = w->descriptorCount * sizeof(VkBufferView); return w->pTexelBufferView; }
     *n = w->descriptorCount * sizeof(VkDescriptorBufferInfo); return w->pBufferInfo;
 }
+// A single descriptor is common. Keep its copy size constant for the compiler.
+static inline void *copy_descriptors(uint8_t **at, const void *src, size_t stride, uint32_t count) {
+    return count == 1 ? cpy(at, src, stride) : cpy(at, src, stride * count);
+}
 static void VKAPI_CALL e_vkCmdPushDescriptorSetKHR(VkCommandBuffer cb, VkPipelineBindPoint bp, VkPipelineLayout l, uint32_t set, uint32_t n, const VkWriteDescriptorSet *w) {
     DIRECT(vkCmdPushDescriptorSetKHR, cb, bp, l, set, n, w);
     size_t extra = A8(n * sizeof *w);
@@ -351,7 +355,7 @@ static void VKAPI_CALL e_vkCmdPushDescriptorSetKHR(VkCommandBuffer cb, VkPipelin
         uint8_t kd = is_img(t) ? 1 : is_texel(t) ? 2 : 0;
         const void *src = kd == 1 ? (const void *)w[k].pImageInfo : kd == 2 ? (const void *)w[k].pTexelBufferView : (const void *)w[k].pBufferInfo;
         if (!src) FALLBACK(vkCmdPushDescriptorSetKHR, cb, bp, l, set, n, w);
-        size_t sz = (kd == 2 ? sizeof(VkBufferView) : sizeof(VkDescriptorImageInfo)) * (size_t)w[k].descriptorCount;
+        size_t sz = (kd == 2 ? sizeof(VkBufferView) : kd == 1 ? sizeof(VkDescriptorImageInfo) : sizeof(VkDescriptorBufferInfo)) * (size_t)w[k].descriptorCount;
         if (k < 512) kind[k] = kd;
         extra += A8(sz);
     }
@@ -360,16 +364,13 @@ static void VKAPI_CALL e_vkCmdPushDescriptorSetKHR(VkCommandBuffer cb, VkPipelin
     for (uint32_t k = 0; k < n; k++) {
         uint8_t kd = k < 512 ? kind[k] : (is_img(w[k].descriptorType) ? 1 : is_texel(w[k].descriptorType) ? 2 : 0);
         if (kd == 1) {
-            size_t sz = (size_t)w[k].descriptorCount * sizeof(VkDescriptorImageInfo);
-            ww[k].pImageInfo = (const VkDescriptorImageInfo *)cpy(&at, w[k].pImageInfo, sz);
+            ww[k].pImageInfo = copy_descriptors(&at, w[k].pImageInfo, sizeof(VkDescriptorImageInfo), w[k].descriptorCount);
             ww[k].pBufferInfo = NULL; ww[k].pTexelBufferView = NULL;
         } else if (kd == 2) {
-            size_t sz = (size_t)w[k].descriptorCount * sizeof(VkBufferView);
-            ww[k].pTexelBufferView = (const VkBufferView *)cpy(&at, w[k].pTexelBufferView, sz);
+            ww[k].pTexelBufferView = copy_descriptors(&at, w[k].pTexelBufferView, sizeof(VkBufferView), w[k].descriptorCount);
             ww[k].pImageInfo = NULL; ww[k].pBufferInfo = NULL;
         } else {
-            size_t sz = (size_t)w[k].descriptorCount * sizeof(VkDescriptorBufferInfo);
-            ww[k].pBufferInfo = (const VkDescriptorBufferInfo *)cpy(&at, w[k].pBufferInfo, sz);
+            ww[k].pBufferInfo = copy_descriptors(&at, w[k].pBufferInfo, sizeof(VkDescriptorBufferInfo), w[k].descriptorCount);
             ww[k].pImageInfo = NULL; ww[k].pTexelBufferView = NULL;
         }
     }

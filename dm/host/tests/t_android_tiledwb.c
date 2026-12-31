@@ -10,7 +10,7 @@ static int fails;
 int main(void) {
     const vka_twb_tgt xc3 = {320, 180, 0x25, 0x4}, none = {0, 0, 0, 0};   // the save thumbnail; a profile without the row
     // A render into level 0 of an untracked 320x180 target in a live pool the CPU reads (the thumbnail as the game draws it)
-    const vka_twb_tgt_in t = {.push_desc = 1, .color_level = 0, .has_mem = 1, .samples = 1, .layers = 1, .target_2d = 1, .whole = 1, .fmt_ok = 1, .pool_live = 1};
+    const vka_twb_tgt_in t = {.color_level = 0, .has_mem = 1, .samples = 1, .layers = 1, .target_2d = 1, .whole = 1, .fmt_ok = 1, .pool_live = 1};
     CHECK(vka_twb_tgt_shape(&xc3, 1, 320, 180, 0x25, 0x4) && vka_twb_tgt_hit(&t), "the target (320x180 0x25 flags 0x4, an untracked render) was not matched");
     // The shape: that exact size, format and flags
     CHECK(!vka_twb_tgt_shape(&xc3, 1, 321, 180, 0x25, 0x4) && !vka_twb_tgt_shape(&xc3, 1, 320, 181, 0x25, 0x4) && !vka_twb_tgt_shape(&xc3, 1, 640, 360, 0x25, 0x4)
@@ -26,7 +26,6 @@ int main(void) {
     x = t; x.color_level = -1;   CHECK(!vka_twb_tgt_hit(&x), "a clear / copy / shader image write into the target was taken (the thumbnail's write is a render)");
     x = t; x.color_level = 32;   CHECK(!vka_twb_tgt_hit(&x), "a render into level 32 was taken");
     x = t; x.color_level = 3;    CHECK(vka_twb_tgt_hit(&x), "a render into level 3 was refused");
-    x = t; x.push_desc = 0;      CHECK(!vka_twb_tgt_hit(&x), "taken without push descriptors");
     x = t; x.child = 1;          CHECK(!vka_twb_tgt_hit(&x), "a level child was taken (its parent takes the write)");
     x = t; x.pool_no_cpu = 1;    CHECK(!vka_twb_tgt_hit(&x), "a CPU_NO_ACCESS pool was taken");
     x = t; x.pool_virtual = 1;   CHECK(!vka_twb_tgt_hit(&x), "a virtual pool was taken");

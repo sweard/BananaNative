@@ -2,7 +2,7 @@
 // (a component read through an access chain at location 0, whole loads at location 1) retyped as uint / int, checked by structure and, when spirv-val is on the PATH,
 // by validation. DM_VK_SPV_DIR=<folder of .spv vertex modules> also rewrites each of those (every vec4 input as uint) and validates it. DM_VK_GS_SPV=<a geometry module
 // that writes memory> puts its writes under a per-primitive claim (vka_spv_gs_claim, after the one-invocation subgroup rewrite) and validates it. A small culling
-// geometry shader gets a degenerate primitive where a run emits nothing (vka_spv_gs_fill)
+// geometry shader gets a degenerate primitive where a run emits nothing (vka_spv_gs_fill), a vertex shader's constant uniform rows are loaded in it (vka_spv_cbuf_load)
 #include "../../gfx/vk_android/vka_spvpatch.h"
 #include "../../gfx/vk_android/vka_selftest_spv.h"
 #include "../../gfx/vk_android/vka_depthcopy_spv.h"
@@ -54,6 +54,57 @@ static const uint32_t GS_CULL_STREAM[223] = {
     0x00000009, 0x00000023, 0x00000022, 0x0003003e, 0x00000021, 0x00000023, 0x000200dc, 0x0000000e, 0x00060041, 0x00000014, 0x00000024, 0x00000003,
     0x00000013, 0x00000011, 0x0004003d, 0x00000009, 0x00000025, 0x00000024, 0x0003003e, 0x00000021, 0x00000025, 0x000200dc, 0x0000000e, 0x000200dd,
     0x0000000e, 0x000200f9, 0x0000001d, 0x000200f8, 0x0000001d, 0x000100fd, 0x00010038};
+// A vertex shader of uniform and storage reads (glslang -V --target-env vulkan1.0 -g0): a uniform block with a vec4 and an array of 64, read at the constant rows 2 (whole and
+// one component), 5, 9 and 11 (conditions) and 7 (in a second function), at the vec4 and at a dynamic row, and a row of a read-only storage array
+static const uint32_t SPV_CBUF_VERT[569] = {
+    0x07230203, 0x00010000, 0x0008000b, 0x00000065, 0x00000000, 0x00020011, 0x00000001, 0x0006000b, 0x00000001, 0x4c534c47, 0x6474732e, 0x3035342e,
+    0x00000000, 0x0003000e, 0x00000000, 0x00000001, 0x0009000f, 0x00000000, 0x00000004, 0x6e69616d, 0x00000000, 0x00000023, 0x00000039, 0x00000052,
+    0x00000057, 0x00040047, 0x00000010, 0x00000006, 0x00000010, 0x00030047, 0x00000011, 0x00000002, 0x00050048, 0x00000011, 0x00000000, 0x00000023,
+    0x00000000, 0x00050048, 0x00000011, 0x00000001, 0x00000023, 0x00000010, 0x00040047, 0x00000013, 0x00000021, 0x00000001, 0x00040047, 0x00000013,
+    0x00000022, 0x00000000, 0x00040047, 0x00000023, 0x0000001e, 0x00000001, 0x00040047, 0x0000002b, 0x00000006, 0x00000010, 0x00030047, 0x0000002c,
+    0x00000003, 0x00040048, 0x0000002c, 0x00000000, 0x00000018, 0x00050048, 0x0000002c, 0x00000000, 0x00000023, 0x00000000, 0x00030047, 0x0000002e,
+    0x00000018, 0x00040047, 0x0000002e, 0x00000021, 0x00000002, 0x00040047, 0x0000002e, 0x00000022, 0x00000000, 0x00040047, 0x00000039, 0x0000001e,
+    0x00000000, 0x00040047, 0x00000052, 0x0000001e, 0x00000000, 0x00030047, 0x00000055, 0x00000002, 0x00050048, 0x00000055, 0x00000000, 0x0000000b,
+    0x00000000, 0x00050048, 0x00000055, 0x00000001, 0x0000000b, 0x00000001, 0x00050048, 0x00000055, 0x00000002, 0x0000000b, 0x00000003, 0x00050048,
+    0x00000055, 0x00000003, 0x0000000b, 0x00000004, 0x00020013, 0x00000002, 0x00030021, 0x00000003, 0x00000002, 0x00030016, 0x00000006, 0x00000020,
+    0x00040017, 0x00000007, 0x00000006, 0x00000004, 0x00040020, 0x00000008, 0x00000007, 0x00000007, 0x00040021, 0x00000009, 0x00000007, 0x00000008,
+    0x00040015, 0x0000000e, 0x00000020, 0x00000000, 0x0004002b, 0x0000000e, 0x0000000f, 0x00000040, 0x0004001c, 0x00000010, 0x00000007, 0x0000000f,
+    0x0004001e, 0x00000011, 0x00000007, 0x00000010, 0x00040020, 0x00000012, 0x00000002, 0x00000011, 0x0004003b, 0x00000012, 0x00000013, 0x00000002,
+    0x00040015, 0x00000014, 0x00000020, 0x00000001, 0x0004002b, 0x00000014, 0x00000015, 0x00000001, 0x0004002b, 0x00000014, 0x00000016, 0x00000007,
+    0x00040020, 0x00000017, 0x00000002, 0x00000007, 0x0004002b, 0x00000014, 0x0000001e, 0x00000000, 0x00040017, 0x00000021, 0x00000014, 0x00000004,
+    0x00040020, 0x00000022, 0x00000001, 0x00000021, 0x0004003b, 0x00000022, 0x00000023, 0x00000001, 0x0004002b, 0x0000000e, 0x00000024, 0x00000000,
+    0x00040020, 0x00000025, 0x00000001, 0x00000014, 0x0004001c, 0x0000002b, 0x00000007, 0x0000000f, 0x0003001e, 0x0000002c, 0x0000002b, 0x00040020,
+    0x0000002d, 0x00000002, 0x0000002c, 0x0004003b, 0x0000002d, 0x0000002e, 0x00000002, 0x0004002b, 0x00000014, 0x0000002f, 0x00000003, 0x0004002b,
+    0x00000014, 0x00000033, 0x00000005, 0x00040020, 0x00000038, 0x00000001, 0x00000007, 0x0004003b, 0x00000038, 0x00000039, 0x00000001, 0x0004002b,
+    0x00000014, 0x0000003b, 0x00000009, 0x00040020, 0x0000003c, 0x00000002, 0x00000006, 0x0004002b, 0x00000006, 0x0000003f, 0x00000000, 0x00020014,
+    0x00000040, 0x0004002b, 0x00000006, 0x00000044, 0x40000000, 0x0004002b, 0x00000014, 0x00000047, 0x0000000b, 0x0004002b, 0x0000000e, 0x00000048,
+    0x00000001, 0x0004002b, 0x00000006, 0x0000004e, 0x40400000, 0x00040020, 0x00000051, 0x00000003, 0x00000007, 0x0004003b, 0x00000051, 0x00000052,
+    0x00000003, 0x0004001c, 0x00000054, 0x00000006, 0x00000048, 0x0006001e, 0x00000055, 0x00000007, 0x00000006, 0x00000054, 0x00000054, 0x00040020,
+    0x00000056, 0x00000003, 0x00000055, 0x0004003b, 0x00000056, 0x00000057, 0x00000003, 0x0004002b, 0x00000014, 0x0000005b, 0x00000002, 0x00050036,
+    0x00000002, 0x00000004, 0x00000000, 0x00000003, 0x000200f8, 0x00000005, 0x0004003b, 0x00000008, 0x0000001d, 0x00000007, 0x0004003b, 0x00000008,
+    0x00000037, 0x00000007, 0x0004003b, 0x00000008, 0x00000058, 0x00000007, 0x00050041, 0x00000017, 0x0000001f, 0x00000013, 0x0000001e, 0x0004003d,
+    0x00000007, 0x00000020, 0x0000001f, 0x00050041, 0x00000025, 0x00000026, 0x00000023, 0x00000024, 0x0004003d, 0x00000014, 0x00000027, 0x00000026,
+    0x00060041, 0x00000017, 0x00000028, 0x00000013, 0x00000015, 0x00000027, 0x0004003d, 0x00000007, 0x00000029, 0x00000028, 0x00050081, 0x00000007,
+    0x0000002a, 0x00000020, 0x00000029, 0x00060041, 0x00000017, 0x00000030, 0x0000002e, 0x0000001e, 0x0000002f, 0x0004003d, 0x00000007, 0x00000031,
+    0x00000030, 0x00050081, 0x00000007, 0x00000032, 0x0000002a, 0x00000031, 0x00060041, 0x00000017, 0x00000034, 0x00000013, 0x00000015, 0x00000033,
+    0x0004003d, 0x00000007, 0x00000035, 0x00000034, 0x00050081, 0x00000007, 0x00000036, 0x00000032, 0x00000035, 0x0003003e, 0x0000001d, 0x00000036,
+    0x0004003d, 0x00000007, 0x0000003a, 0x00000039, 0x0003003e, 0x00000037, 0x0000003a, 0x00070041, 0x0000003c, 0x0000003d, 0x00000013, 0x00000015,
+    0x0000003b, 0x00000024, 0x0004003d, 0x00000006, 0x0000003e, 0x0000003d, 0x000500ba, 0x00000040, 0x00000041, 0x0000003e, 0x0000003f, 0x000300f7,
+    0x00000043, 0x00000000, 0x000400fa, 0x00000041, 0x00000042, 0x00000043, 0x000200f8, 0x00000042, 0x0004003d, 0x00000007, 0x00000045, 0x0000001d,
+    0x0005008e, 0x00000007, 0x00000046, 0x00000045, 0x00000044, 0x0003003e, 0x0000001d, 0x00000046, 0x000200f9, 0x00000043, 0x000200f8, 0x00000043,
+    0x00070041, 0x0000003c, 0x00000049, 0x00000013, 0x00000015, 0x00000047, 0x00000048, 0x0004003d, 0x00000006, 0x0000004a, 0x00000049, 0x000500ba,
+    0x00000040, 0x0000004b, 0x0000004a, 0x0000003f, 0x000300f7, 0x0000004d, 0x00000000, 0x000400fa, 0x0000004b, 0x0000004c, 0x0000004d, 0x000200f8,
+    0x0000004c, 0x0004003d, 0x00000007, 0x0000004f, 0x00000037, 0x0005008e, 0x00000007, 0x00000050, 0x0000004f, 0x0000004e, 0x0003003e, 0x00000037,
+    0x00000050, 0x000200f9, 0x0000004d, 0x000200f8, 0x0000004d, 0x0004003d, 0x00000007, 0x00000053, 0x0000001d, 0x0003003e, 0x00000052, 0x00000053,
+    0x0004003d, 0x00000007, 0x00000059, 0x00000037, 0x0003003e, 0x00000058, 0x00000059, 0x00050039, 0x00000007, 0x0000005a, 0x0000000b, 0x00000058,
+    0x00060041, 0x00000017, 0x0000005c, 0x00000013, 0x00000015, 0x0000005b, 0x0004003d, 0x00000007, 0x0000005d, 0x0000005c, 0x0009004f, 0x00000007,
+    0x0000005e, 0x0000005d, 0x0000005d, 0x00000002, 0x00000002, 0x00000002, 0x00000002, 0x00050081, 0x00000007, 0x0000005f, 0x0000005a, 0x0000005e,
+    0x00070041, 0x0000003c, 0x00000060, 0x00000013, 0x00000015, 0x0000005b, 0x00000024, 0x0004003d, 0x00000006, 0x00000061, 0x00000060, 0x00070050,
+    0x00000007, 0x00000062, 0x00000061, 0x00000061, 0x00000061, 0x00000061, 0x00050081, 0x00000007, 0x00000063, 0x0000005f, 0x00000062, 0x00050041,
+    0x00000051, 0x00000064, 0x00000057, 0x0000001e, 0x0003003e, 0x00000064, 0x00000063, 0x000100fd, 0x00010038, 0x00050036, 0x00000007, 0x0000000b,
+    0x00000000, 0x00000009, 0x00030037, 0x00000008, 0x0000000a, 0x000200f8, 0x0000000c, 0x0004003d, 0x00000007, 0x0000000d, 0x0000000a, 0x00060041,
+    0x00000017, 0x00000018, 0x00000013, 0x00000015, 0x00000016, 0x0004003d, 0x00000007, 0x00000019, 0x00000018, 0x00050085, 0x00000007, 0x0000001a,
+    0x0000000d, 0x00000019, 0x000200fe, 0x0000001a, 0x00010038};
 // A compute shader of every texel buffer access (glslc --target-env=vulkan1.1 -O): set 0 binding 2 a textureBuffer (fetch, size), 67 an isamplerBuffer (fetch), 5 an r32ui
 // imageBuffer (load, atomic add, size, store), 6 a writeonly rgba32f imageBuffer (store); an array of two textureBuffers at 7 and one of set 1, which the rewrite leaves alone
 static const uint32_t SPV_TBUF[520] = {
@@ -562,8 +613,70 @@ static const uint32_t SPV_QUAD_FRAG[] = {
     0x00000010, 0x0000000e, 0x00060159, 0x00000007, 0x00000015, 0x0000000c, 0x00000011, 0x00000014, 0x00050083, 0x00000007, 0x00000016, 0x00000013, 0x00000015,
     0x0003003e, 0x00000004, 0x00000016, 0x000100fd, 0x00010038};
 int main(void) {
+    {   // Dynamic c[slot] texture handles, both combined and with a separate sampler in c2.
+        uint32_t w[] = {
+            0x07230203, 0x10300, 0, 40, 0,
+            4u<<16|71, 1, 34, 0, 4u<<16|71, 1, 33, 2,   // uniform binding 2
+            4u<<16|71, 2, 34, 1, 4u<<16|71, 2, 33, 0,   // sampled pool
+            4u<<16|43, 30, 3, 1, 4u<<16|43, 30, 4, 2, 4u<<16|43, 30, 5, 3, 4u<<16|43, 30, 6, 0xfffff,
+            5u<<16|196, 30, 7, 31, 3, 5u<<16|194, 30, 8, 7, 4, 5u<<16|199, 30, 9, 7, 5,
+            7u<<16|65, 32, 10, 1, 33, 8, 9, 4u<<16|61, 34, 11, 10, 4u<<16|124, 30, 12, 11,
+            7u<<16|65, 32, 13, 35, 33, 3, 4, 4u<<16|61, 30, 14, 13, 5u<<16|197, 30, 15, 12, 14,
+            5u<<16|199, 30, 16, 15, 6, 5u<<16|65, 36, 17, 2, 16,
+            7u<<16|65, 32, 18, 1, 33, 3, 4   // an unrelated access to the same buffer
+        };
+        size_t count = sizeof w / sizeof *w - 7;
+        CHECK(vka_spv_handle_tables(w, count, 1, 0) == 4, "separate sampler handle table");
+        CHECK(!vka_spv_handle_tables(w, count, 1, 1), "different pool binding");
+        CHECK(!vka_spv_handle_tables(w, count + 7, 1, 0), "mixed uniforms are not handle tables");
+        CHECK(!vka_spv_handle_tables(w, count - 1, 1, 0), "truncated pool access");
+        memmove(w + count - 26, w + count - 10, 10 * sizeof *w);
+        count -= 16;
+        w[count - 7] = 12;
+        CHECK(vka_spv_handle_tables(w, count, 1, 0) == 4, "combined handle table");
+        w[count - 7] = 31;
+        CHECK(!vka_spv_handle_tables(w, count, 1, 0), "unrelated pool index");
+    }
     int val = have_val();
     size_t n = sizeof SPV_TRI_VERT / 4, on = 0; char err[200] = "";
+    {   // VertexIndex selects one of 16 attributes. The vec4 Input pointer is declared after the bank.
+        static const uint32_t bank[] = {
+            0x7230203, 0x10300, 0x70000, 26, 0, 0x20011, 1, 0x3000e, 0, 1, 0x8000f, 0,
+            1, 0x6e69616d, 0, 2, 3, 4, 0x40047, 2, 30, 0, 0x40047, 3,
+            11, 42, 0x40047, 4, 11, 0, 0x20013, 5, 0x30021, 6, 5, 0x30016,
+            7, 32, 0x40017, 8, 7, 4, 0x40015, 9, 32, 0, 0x4002b, 9,
+            10, 16, 0x4001c, 11, 8, 10, 0x40020, 12, 1, 11, 0x4003b, 12,
+            2, 1, 0x40020, 13, 1, 9, 0x4003b, 13, 3, 1, 0x40020, 14,
+            3, 8, 0x4003b, 14, 4, 3, 0x40020, 15, 1, 8,
+            0x4002b, 9, 20, 4, 0x4001c, 21, 8, 20, // unrelated vec4[4]
+            0x40020, 22, 1, 7, 0x4002b, 9, 23, 0,
+            0x50036, 5, 1, 0, 6, 0x200f8, 16, 0x4003d, 9, 17, 3, 0x50041, 15, 18,
+            2, 17, 0x4003d, 8, 19, 18,
+            0x50041, 22, 24, 18, 23, 0x4003d, 7, 25, 24, // nested component access
+            0x3003e, 4, 19, 0x100fd, 0x10038,
+        };
+        uint32_t mask = 0;
+        size_t count = 0;
+        uint32_t *split = vka_spv_input_bank(bank, sizeof bank / 4, &count, &mask, 0xffff);
+        CHECK(split && mask == 0xffff, "indexed vertex input exposes every location");
+        if (split) {
+            if (val) CHECK(validate(split, count, "indexed inputs"), "valid indexed input bank");
+            uint32_t *typed = vka_spv_vin_retype(split, count, 1u << 6, 1u << 5, &on, err, sizeof err);
+            CHECK(typed, "integer attributes can be retyped independently: %s", err);
+            if (typed && val) CHECK(validate(typed, on, "typed bank"), "valid retyped input bank");
+            free(typed);
+            free(split);
+        }
+        split = vka_spv_input_bank(bank, sizeof bank / 4, &count, &mask, 0x105);
+        CHECK(split && (!val || validate(split, count, "partial bank")), "non-contiguous varying locations");
+        uint32_t exposed = 0;
+        if (split) for (size_t i = 5; i < count; i += split[i] >> 16)
+            if (split[i] == 0x40047 && split[i+2] == 30 && split[i+3] < 32) exposed |= 1u << split[i+3];
+        CHECK(exposed == 0x105, "only locations supplied by the preceding stage are exposed");
+        CHECK(!vka_spv_vec4_outputs(bank, sizeof bank / 4), "built-in Position does not supply a varying");
+        free(split);
+        CHECK(!vka_spv_input_bank(SPV_TRI_VERT, n, &count, &mask, 0xffff), "ordinary vertex inputs unchanged");
+    }
     {   // A screen triangle copying depth has just one output, gl_FragDepth.
         size_t words = sizeof vka_depthcopy_frag / 4, count = 0;
         uint32_t *aux = vka_spv_depth_color(vka_depthcopy_frag, words, &count);
@@ -836,6 +949,29 @@ int main(void) {
         }
         err[0] = 1;
         CHECK(!vka_spv_gs_fill(GS_CULL_STREAM, sizeof GS_CULL_STREAM / 4, &on, err, sizeof err) && !err[0], "a geometry shader that emits to a stream is left alone: %s", err);
+    }
+    {   // A vertex shader's constant uniform rows loaded in the shader (vka_spv_cbuf_load), with gl_BaseInstance where the module has the DrawParameters capability, else gl_VertexIndex
+        size_t cn = sizeof SPV_CBUF_VERT / 4; int reads = 0; uint32_t *x, cap[sizeof SPV_CBUF_VERT / 4 + 2];
+        memcpy(cap, SPV_CBUF_VERT, 5 * 4); cap[1] = 0x00010300; cap[5] = 2u << 16 | 17; cap[6] = 4427; memcpy(cap + 7, SPV_CBUF_VERT + 5, (cn - 5) * 4);
+        for (int params = 0; params < 2; params++) {
+            const uint32_t *in = params ? cap : SPV_CBUF_VERT; size_t n = cn + (params ? 2 : 0);
+            x = vka_spv_cbuf_load(in, n, &on, &reads, err, sizeof err);
+            CHECK(x, "constant uniform rows (DrawParameters %d): not rewritten: %s", params, err);
+            if (!x) continue;
+            CHECK(reads == 6, "six reads of constant rows, not the vec4, the dynamic row or the storage array (%d)", reads);
+            CHECK(count_op(x, on, 128) == count_op(in, n, 128) + 5, "one OpIAdd for each row: the two reads of row 2 share a load (%d)", count_op(x, on, 128));
+            CHECK(count_op(x, on, 65) == count_op(in, n, 65) - 1 && count_op(x, on, 59) == count_op(in, n, 59) + 1, "a chain for each row, one more variable: the built-in");
+            CHECK(count_op(x, on, 195) == 2, "its shift by 31 once in each of the two functions (%d)", count_op(x, on, 195));
+            int bi = 0; for (size_t i = 5; i < on; i += x[i] >> 16) if (x[i] == (4u << 16 | 71) && x[i + 2] == 11 && x[i + 3] == (params ? 4425u : 42u)) bi++;
+            CHECK(bi == 1, "%s declared", params ? "gl_BaseInstance" : "gl_VertexIndex");
+            if (val) CHECK(validate(x, on, "constant uniform rows loaded in the shader"), "valid SPIR-V");
+            size_t on2 = 0; int reads2 = 1; uint32_t *y = vka_spv_cbuf_load(x, on, &on2, &reads2, err, sizeof err);
+            CHECK(!y && !reads2 && !err[0], "nothing left to do the second time: %s", err); free(y); free(x);
+        }
+        x = vka_spv_cbuf_load(SPV_PFB_FRAG, sizeof SPV_PFB_FRAG / 4, &on, &reads, err, sizeof err);
+        CHECK(!x && !err[0], "a pixel shader is left alone: %s", err); free(x);
+        x = vka_spv_cbuf_load(SPV_CBUF_VERT, 4, &on, &reads, err, sizeof err);
+        CHECK(!x && err[0], "a cut module is refused with a reason"); free(x);
     }
     {   // Texture pool reads (vka_spv_pool_fb): a bit set before each read of the pool, early depth tests where they give the same result
         size_t pn = sizeof SPV_PFB_FRAG / 4; int sites = 0, early = 0;

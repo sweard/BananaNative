@@ -71,7 +71,7 @@ uint atomicAdd(uint &u, uint v) { uint old = u; u += v; return old; }
 void atomicMax(uint &u, uint v) { u = max(u, v); }
 uint atomicCompSwap(uint &u, uint cmp, uint v) { uint old = u; if (old == cmp) u = v; return old; }
 struct { uint x; } gl_GlobalInvocationID, gl_WorkGroupID, gl_LocalInvocationID;
-uint s[64], a[36];
+uint s[128], a[36];
 void barrier() {}
 """ + body + "void setup()" + setup + "void dist()" + dist + r"""
 int main() {
@@ -123,6 +123,57 @@ int main() {
             subprocess.run(['c++', '-std=c++17', '-I', str(VKA), '-x', 'c++', '-', '-o', str(exe)],
                            input=harness, text=True, check=True)
             subprocess.run([str(exe)], check=True)
+
+    @unittest.skipUnless(shutil.which('c++'), 'needs a C++ compiler')
+    def test_distribution_offsets(self):
+        # Execute the actual scan with a workgroup barrier, including partial
+        # blocks and carries across a bank reuse. No subgroup size assumption.
+        dist = (VKA / 'memu/memu_dist.comp').read_text().split('void main()', 1)[1]
+        harness = r"""
+#include "vka_memu_abi.h"
+#include <algorithm>
+#include <cassert>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
+using std::min;
+using uint = unsigned;
+struct { uint first; } pc;
+struct Id { uint x; } gl_WorkGroupID;
+thread_local Id gl_LocalInvocationID;
+uint r[VKA_MEMU_REC_WORDS], a[200], s[128], total, arrived, epoch;
+std::mutex lock;
+std::condition_variable cv;
+void barrier() {
+    std::unique_lock<std::mutex> guard(lock);
+    uint before = epoch;
+    if (++arrived == 64) { arrived = 0; ++epoch; cv.notify_all(); }
+    else cv.wait(guard, [&]{ return epoch != before; });
+}
+void place(uint, uint n) { total = n; }
+void dist()""" + dist + r"""
+int main() {
+    r[VKA_MEMU_R_FLAGS] = VKA_MEMU_F_TASK;
+    r[VKA_MEMU_R_COUNTS] = 3;
+    for (uint n : {0, 1, 3, 32, 63, 64, 65, 127, 128, 193}) {
+        r[VKA_MEMU_R_NTASK] = n;
+        total = ~0u;
+        for (uint i = 0; i <= n; ++i) a[3+i] = i % 7;
+        std::thread lanes[64];
+        for (uint l = 0; l < 64; ++l)
+            lanes[l] = std::thread([l]{ gl_LocalInvocationID.x = l; dist(); });
+        for (auto &lane : lanes) lane.join();
+        uint sum = 0;
+        for (uint i = 0; i < n; ++i) { assert(a[3+i] == sum); sum += i % 7; }
+        assert(total == sum && a[3+n] == n % 7);
+    }
+}
+"""
+        with tempfile.TemporaryDirectory() as td:
+            exe = Path(td) / 'scan'
+            subprocess.run(['c++', '-std=c++17', '-pthread', '-I', str(VKA), '-x', 'c++', '-', '-o', str(exe)],
+                           input=harness, text=True, check=True)
+            subprocess.run([str(exe)], check=True, timeout=30)
 
     @unittest.skipUnless(shutil.which('cc'), 'needs a C compiler')
     def test_batch_lifetime(self):

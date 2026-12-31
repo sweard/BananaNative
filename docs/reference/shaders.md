@@ -2586,8 +2586,8 @@ The opcode fixtures exercise these forms and check the emitted SPIR-V.
 
 - **Symptom:** A full-screen compute dispatch takes most of a frame on Qualcomm before 512.800, even with a warm pipeline cache.
 - **Cause:** The native shuffle instruction path on this driver can be much slower than exchanging the same values through shared memory. The slowdown depends on the kernel.
-- **Fix:** Mode 2 of `DM_VK_SHUFFLE_LDS` selects the library's shared-memory variant for workgroups larger than the selected subgroup, except HMMA. Smaller kernels keep the faster compilation path. The usual one-lane, library availability and shared-memory checks still apply. Explicit modes 0 and 1 still select native and shared respectively.
-- **Found on:** [Kirby Air Riders](../../dm/games/040077201BE50000/README.md#found-on-this-game).
+- **Fix:** Mode 2 of `DM_VK_SHUFFLE_LDS` selects the library's shared-memory variant for workgroups at least as large as the selected subgroup, except HMMA. Full-screen 8×8 tiles also hit the slow native path at 64 lanes. Smaller kernels keep the faster compilation path. The usual one-lane, library availability and shared-memory checks still apply. Explicit modes 0 and 1 still select native and shared respectively.
+- **Found on:** [Kirby Air Riders](../../dm/games/040077201BE50000/README.md#found-on-this-game) and [Yoshi and the Mysterious Book](../../dm/games/0400245021D2C000/README.md#found-on-this-game).
 
 ### Two compute modules resident per shuffle kernel
 

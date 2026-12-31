@@ -75,7 +75,44 @@ static void test_batch(void) {
     CHECK(vkp_replace(bases, &n, 0, 60) && n == 1 && bases[0] == 0, "all parts now share a reference");
 }
 
+static void test_restore(void) {
+    enum { PAGE = 4096, PAGES = 301, N = PAGE * PAGES };
+    uint8_t *src = calloc(1, N), *dst = calloc(1, N), *tmp = calloc(1, N);
+    for (int step = 0; step <= 16; step++) {
+        memset(src, 0, N); memset(dst, 0, N);
+        vkp_saved saved = {0};
+        if (step) for (int i = 0; i < PAGES; i += step) {
+            src[i * PAGE + PAGE - 1] = (uint8_t)(1 + i % 255);
+        }
+        memset(tmp, 0, N);
+        vkp_save_pages(&saved, tmp, src, 0, N);
+        size_t bytes = vkp_restore(&saved, dst, tmp);
+        CHECK(!memcmp(src, dst, N), "pool return contents, step %d", step);
+        if (!step) CHECK(!bytes, "zero pages materialized");
+        if (step == 1) CHECK(bytes == N && saved.n == 1, "dense copy split");
+        if (step == 2) CHECK(saved.n == VKP_RUNS, "overflow fallback untested");
+        if (step == 16) CHECK(bytes == 19 * PAGE, "sparse copy includes gaps");
+    }
+    memset(src, 1, N); memset(tmp, 0, N);
+    vkp_saved split = {0};
+    vkp_save_pages(&split, tmp, src, 0, PAGE);
+    vkp_save_pages(&split, tmp, src, 2 * PAGE, N);
+    CHECK(split.n == 2 && tmp[PAGE] == 0 && tmp[2 * PAGE] == 1, "copied through protection gap");
+    free(src); free(dst); free(tmp);
+}
 int main(void) {
+    test_restore();
+    CHECK(vkp_mask(0, 1, 4096) == 1 && vkp_mask(4096, 4097, 16384) == 15, "host page rounding");
+    CHECK(vkp_mask(131071, 131073, 4096) == 0x80000000u && vkp_mask(131072, 131073, 4096) == 1, "boundary");
+    CHECK(vkp_mask(0, 262144, 4096) == UINT32_MAX, "whole block");
+    {
+        vkp_history h = {100, 100, 120, 180};
+        uint64_t l = 120, r = 140;
+        CHECK(!vkp_expand(h, 100, 90, 20, &l, &r), "other pool");
+        CHECK(!vkp_expand(h, 100, 100, 16, &l, &r), "partial granule");
+        CHECK(vkp_expand(h, 100, 100, 20, &l, &r) && l == 120 && r == 180, "known footprint");
+        CHECK(!vkp_expand(h, 100, 100, 20, &l, &r), "already covered");
+    }
     test_batch();
     const uint64_t G = 64 * MIB, MIN = 1024 * MIB;
     // which pools

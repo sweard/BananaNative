@@ -24,6 +24,7 @@ final class DumpCheck {
     static final class Result {
         File dump, work;
         String titleId, error;
+        int program;                // the program of the dump titleId is (DumpLayout.Found.program): 0, or a Switch 2 Edition's 1
         long version;               // the update's version (updates/<version>)
         long build = -1;            // the profile's build (its build row's version) the version's code is: another number when the dump keeps that build under another version
         Map<String, String> buildIds = new LinkedHashMap<>();   // module → its NSO build ID (32 hex digits)
@@ -38,13 +39,14 @@ final class DumpCheck {
 
     private DumpCheck() {}
 
-    static Result check(File dump, boolean needFree) { return check(dump, needFree, false); }
-
     /**
      * A path inside one version of a dump, as the tools take it: a folder's &lt;dump&gt;/updates/&lt;version&gt;/&lt;sub&gt; (base/ for 0), a .nup's
      * &lt;dump&gt;.nup:update/&lt;version&gt;/&lt;sub&gt; (base for 0; NUP.md "Naming a package"); the base's when the version has no such part of its own (DumpLayout)
      */
     static String versionPath(File dump, long version, String sub) { return DumpLayout.path(dump, version, sub); }
+
+    /** The same for a job of program n of the dump (0: the version's own). null when the dump has no program n any more */
+    static String programPath(File dump, int program, long version, String sub) { return program > 0 ? DumpLayout.programPath(dump, program, sub) : versionPath(dump, version, sub); }
 
     /** The work folder a dump's job uses: <dump>/../<title ID>-work (the Mac's layout; the pack goes to its android-pack) */
     static File workOf(File dump, String titleId) {
@@ -52,18 +54,22 @@ final class DumpCheck {
         return new File(parent != null ? parent : dump, titleId + "-work");
     }
 
-    /** needFree: check the free space too (a fresh job; a resumed one has written most of what it needs already); anyBuild: Try anyway (DumpLayout.find) */
-    static Result check(File dump, boolean needFree, boolean anyBuild) {
+    /**
+     * needFree: check the free space too (a fresh job; a resumed one has written most of what it needs already); anyBuild: Try anyway; titleId: the program of the
+     * dump to prepare, null for the one its card is for (DumpLayout.find)
+     */
+    static Result check(File dump, boolean needFree, boolean anyBuild, String titleId) {
         Result r = new Result();
         r.dump = dump;
-        r.error = check(r, needFree, anyBuild);
+        r.error = check(r, needFree, anyBuild, titleId);
         return r;
     }
 
     /** The dump's layout and builds (DumpLayout.find: the base, an update, or both; the version whose modules are a profile build), then the free space */
-    private static String check(Result r, boolean needFree, boolean anyBuild) {
-        DumpLayout.Found f = DumpLayout.find(r.dump, anyBuild);
+    private static String check(Result r, boolean needFree, boolean anyBuild, String titleId) {
+        DumpLayout.Found f = DumpLayout.find(r.dump, anyBuild, titleId);
         r.titleId = f.titleId;
+        r.program = f.program;
         r.otherBuild = f.otherBuild;
         r.untested = f.untested;
         r.detail = f.detail;

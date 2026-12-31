@@ -2,6 +2,10 @@
 
 Update 1.1.0 (v131072) over the base game, SDK 8.2.0. Grezzo's engine on NintendoWare (G3d / Ui2d / Vfx / Atk / Font), on NVN (API 53). Modules `main`, `subsdk0` (GLSLC, NVN's runtime shader compiler), `subsdk1` (NintendoSDK_movie) and `sdk`; Captain Toad: Treasure Tracker 1.4.2 runs the same `sdk` build ([01009BF0072D4000](../01009BF0072D4000/README.md)). Plays on the iPhone; gameplay at 60 fps as on the Switch, event cutscenes at 30 by the game's own choice. The README lists its IPA at about 6 GB.
 
+## Second screen
+
+Open. [Companion](../../../android/README.md#eden-duo-companions) 1.0.1 contains data for main build `909E904AF78AC1B8`, matching this profile. Device validation is pending. The reader does not apply inventory or map pin writes.
+
 ## What it needs
 
 | Setting | Where | Why |

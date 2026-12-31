@@ -7,7 +7,8 @@ A game on a phone runs the CPU and the GPU hard, and the phone answers by warmin
 With the [overlay](Settings-Performance#performance-overlay) on (default), the top-right block has:
 
 - A **throttle dot**: **green** when nothing limits the phone; **yellow** for thermal status light, thermal headroom of 0.85 or more, or the main CPU cluster capped below 85 % of its top clock; **red** for thermal status moderate or worse, headroom of 1.0 or more, or the main cluster capped below 65 %. Grey when nothing could be read.
-- **CPU clock caps** and **Battery temperature and level** as separate items.
+- **Chip temperature**, the hottest CPU or GPU sensor, also in the short form. Some phones do not let apps read it. The short form then shows the battery's temperature and says so.
+- **CPU clock caps** and **Battery temperature and level** as separate items. The battery can stay near room temperature while the chip is hot.
 - Frame rate, frame time and GPU time per frame.
 
 One log shows how it reads on a phone: on one handheld (Honor PNM-N49) a game ran at 30 fps with the main cluster at 2.5 GHz or more and dropped to 20 fps when the phone, once warm, capped it at 2.0 to 2.23 GHz (55 to 61 % of the top clock), while the thermal status still read light. That read red. The 2.5 GHz cap the phone keeps even when cool (69 %) reads yellow.

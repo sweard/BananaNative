@@ -30,6 +30,17 @@ class StorageNames(unittest.TestCase):
         self.assertEqual(const(scan, 'DIGEST'), const(lp, 'DIGEST'))
 
 
+    def test_a_game_stays_while_a_job_reads_it(self):   # also an edition's paused job with the card's edition switch off, which Ondevice.shows leaves to its own tile
+        delete = (SRC / 'GameDelete.java').read_text(encoding='utf-8')
+        self.assertIn('Ondevice.holds(g)', delete)
+        self.assertNotIn('Ondevice.shows', delete)
+        od = (REPO / 'android/app/src/ondevice/java/dev/nxnative/android/Ondevice.java').read_text(encoding='utf-8')
+        body = od[od.index('static boolean holds(Game g)'):]
+        body = body[:body.index('\n    }\n')]
+        self.assertIn('GameList.samePath(g.gameDir, j.dump().getPath())', body)
+        self.assertNotIn('Edition.on', body)
+
+
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
 class StorageScanJvm(unittest.TestCase):
     def test_jvm(self):

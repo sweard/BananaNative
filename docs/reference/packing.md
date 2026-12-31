@@ -327,10 +327,10 @@
 
 ### Prepare reports a Vulkan library version mismatch
 
-- **Symptom:** The APK builds but shader preparation stops before translation for every game.
-- **Cause:** Gradle and the native host use the chain and ABI in the generated header. The phone recomputes them from the packaged tools. A translator source check alone misses a change to the Vulkan builder.
-- **Fix:** Run `python3 dm/gfx/tools/vk_android_build.py --header` before building the APK after a Vulkan tool change. The packaging check compares both values before shipping tools. Follow [shader versioning](../../android/SHADERS.md#versions) for library updates.
-- **Found on:** Android after #1039, reproduced before reading any game input.
+- **Symptom:** The APK builds but shader preparation stops before translation for every game. A game using an older library can keep skipping draws while the layer log reports that `dmsh_chain.h` does not hold the current chain version.
+- **Cause:** Gradle and the native host use the chain and ABI in the generated header. The phone recomputes them from the packaged tools. A translator source check alone misses a change to the Vulkan builder. The Vulkan digest uses the computed base version, so the Vulkan check can pass with a stale base header.
+- **Fix:** After a base chain change run `python3 dm/gfx/tools/dmsh_chain.py --header` first. After that or a Vulkan tool change run `python3 dm/gfx/tools/vk_android_build.py --header` before building the APK. The packaging check compares the base version captured for `BuildConfig` with the header and inputs in `tools.zip` and verifies the Vulkan version and ABI. Restart the APK build if the header changed after Gradle configuration. Follow [shader versioning](../../android/SHADERS.md#versions) for library updates.
+- **Found on:** Android after #1039 and [Yoshi and the Mysterious Book](../../dm/games/0400245021D2C000/README.md#found-on-this-game).
 
 ### A failed shader reflection stops a resumed Vulkan build
 
@@ -592,6 +592,13 @@ The rewriter is unchanged: 48 s of rewriting in both runs of Mario Kart 8 Deluxe
 - **Fix:** Resolve a unique main build, remove its version prefix and compare map records by package, stage and key. Require all facts and pairs. Only explicit optional rows for other versions excuse missing keys. Ambiguous builds retain the original comparison.
 - **Found on:** [Peanuts Native targeted scans](https://github.com/igawa6/peanuts-native/commit/6048f949), reproduced with a synthetic two-build profile.
 
+### Targeted split repeats the scan after a single-stage input cover changes
+
+- **Symptom:** The targeted split reports a different `shader_pairs.tsv` and scans the full archive. Both scans select the same pixel shaders for vertex padding.
+- **Cause:** Older splits read the pixel input mask at offset `0x48` for every shader. NVN2 omits the 48-byte NVN header, so its mask starts at `0x18`. The corrected splitter can select a different set of pixel shaders to cover all inputs.
+- **Fix:** On a pair mismatch, `shader_split.py` reconstructs the older cover from the scanned pixel code for comparison only. The entire historical pair table must match, including explicit variations. The output keeps the corrected cover. The map, facts and supplemental pairs still have to pass their usual checks.
+- **Found on:** [Star Fox](../../dm/games/0400E88025B1A000/README.md#found-on-this-game).
+
 ### Prepare reads every RomFS file to find the shaders
 
 - **Symptom:** Prepare's "Finding the shaders" step takes long on the phone, and its count reads like shaders but is files: The Legend of Zelda: Ocarina of Time showed "Finding the shaders 186,583" for a game with 42,898 shaders.
@@ -792,6 +799,14 @@ The APK build also runs `nxPackToolsCheck` on the generated `tools.zip` before s
 - **Check:** `dm/tools/tests/test_nsp_dump.py` `test_program_1_splits_the_addons` (a folder whose `base/` is program 1, and `dump_addons`), `test_nup.py` `test_program_1_nup` (the `.nup` of it), and `test_size_prefixed_frames.py` (`lz4_frame` against python-lz4's frame module for every block size, linked and independent blocks, checksums and stored blocks; a `.cmp` opens with the frame module absent). Not yet run on a phone with the game.
 - **Found on:** [Kirby and the Forgotten Land - Nintendo Switch 2 Edition](../../dm/games/04004D300C5AE001/README.md#found-on-this-game) 1.1.0. Applies to every program n > 0 whose map has add-on sources ([Super Mario Bros. Wonder - Nintendo Switch 2 Edition](../../dm/games/040015100B514001/README.md) too).
 
+### The Switch 2 Edition of a listed game cannot be set up on the phone
+
+- **Symptom:** with the card's **Switch 2 Edition** switch on, Play says that the edition needs its own setup and that the phone cannot make it, and names `pack_android.py --program 1`. Prepare again on the same card makes the original game's setup once more.
+- **Cause:** Prepare took a dump and no program. `DumpLayout.find` looked at program 0, the job kept no program, and the rewrite, split and pack steps used program 0's `main` and RomFS. The split chose its add-ons by the dump's own title ID, so an edition's shaders in `/aoc/romfs/…` were left out.
+- **Fix:** general, for every program n > 0 with a profile. The launcher passes the title ID of the game it shows (`Edition.forSettings`) to Prepare. `DumpLayout.find` checks that program's modules and RomFS against its own profile. The job records the program (`Job.program`) in a work folder of its own, the rewrite and pack steps run `pack_android.py --program n`, and the split gets program 0's newest RomFS, the program's own and the add-ons (`shader_split.split_program` goes by `DM_GAME`). The finished setup goes to the app's `packs/<program ID>`, where Play looks for it, and the original game's card and setup stay as they are. The split's map is compared with the profile's by key (`ShaderLibs.holdsKeys`, `pack_android.py`'s rule), because the sources of the second RomFS start with its folder's name: `/0/Data/…` from an `.nx` whose update is version 0, `/1/Data/…` from `updates/0/program/1/`. The starter set and the quick check of an older library read the program's own `main` and both RomFS (`DumpLayout.shaderRomfs`). Settings › Storage counts the setup as the original game's, and Remove game takes it too.
+- **Check:** `test_android_nx.py` (program 1 in an `.nx` and in folders, console and flattened layout, another build, a dump without it), `test_nsp_dump.py` `test_program_1_splits_the_addons`, `test_android_shader_delta.py` `test_a_program_n_map_is_compared_by_key`, `test_shader_seed.py` `test_two_romfs_of_a_program_n` and `test_android_storage.py`. On a Mac, the split of the Kirby `.nx` with the phone's arguments makes the profile's `shader_map.tsv` (93,349 rows), `shader_facts.tsv` and `shader_pairs.tsv` row for row.
+- **Found on:** [Kirby and the Forgotten Land - Nintendo Switch 2 Edition](../../dm/games/04004D300C5AE001/README.md#found-on-this-game) 1.1.0.
+
 ### An `.nx` with an add-on and a later version of it is refused, or reads the older one
 
 - **Symptom:** an `.nx` of a console's install that holds an add-on twice, at two versions (`nx.py <file> packages` lists `addon/<title ID>` on two rows). The launcher refuses the file ("two snapshots are both addon/…, which this app cannot tell apart"). The shader split stops with `FileNotFoundError: … 2 packages addon/<title ID>` (`nup.py select`). The host's `.nx` reader refuses the add-on mount ("more than one snapshot is addon/…"). The host's `.nup` reader and the launcher's `Nup.find` took the first record, which can be the older version.
@@ -862,6 +877,44 @@ The APK build also runs `nxPackToolsCheck` on the generated `tools.zip` before s
 - **Cause:** Updates change resource names, archive members and allocation limits. Replacing a complete archive can discard files added by the update.
 - **Fix:** The launcher selects a bundled profile recipe by path and optional input CRC. It maps files or changes selected members in a copy of the active dump's archives. For compressed archives it preserves unrelated resource sizes and collision records, and accounts for archive growth. Converted trees live under `.bn-layers/main=<build ID>`. Both shader preparation and game startup select only the active build. No mod code runs.
 - **Found on:** [Mario Kart 8 Deluxe](../../dm/games/0100152000022000/README.md#romfs-mods) and [Mario Kart World](../../dm/games/0400C3F00006E000/README.md#romfs-mods).
+
+### Switch 1 companion rejects the Switch 2 edition
+
+- **Symptom:** A companion for the original game fails the title or build check on the related edition.
+
+- **Cause:** Identical labels can come from different native readers and memory layouts. Replacing the title ID leaves those dependencies in place.
+
+- **Fix:** Keep the package checks. Use [portable panels](../../android/README.md#portable-panels) to map visible fields to the target picture and reuse selected controller actions. Hidden data still needs a reader for that build.
+
+- **Found on:** [Wonder](../../dm/games/040015100B514001/README.md#second-screen) and [Odyssey](../../dm/games/0400000000010000/README.md#second-screen).
+
+### A companion for a Switch 2 Edition without a setup is refused as a bad file
+
+- **Symptom:** with the **Switch 2 Edition** switch on and no setup of the edition, importing its companion says "Could not use that file. Check the game and the companion format." The same archive imports once the edition is set up.
+- **Cause:** the import read the main build ID from the setup's `pack.tsv`. Without that file the read failed, and every failure showed the message for a damaged archive.
+- **Fix:** `DuoUi.compatible` takes the build from the setup when there is one, else from the game files (`DumpLayout.find` for the title the card plays), so a companion can be added before the game is set up. When the game files do not give a build, the import says why. The launch still checks the companion against the running build.
+- **Found on:** [Kirby and the Forgotten Land - Nintendo Switch 2 Edition](../../dm/games/04004D300C5AE001/README.md#second-screen).
+
+### Companion text sits below the centre of its row
+
+- **Symptom:** Ranking numbers cross the bottom of their rows. The last number clips and the loading caption and item button text sit too low.
+- **Cause:** The panel added the full Android font ascent to each point label’s top coordinate. The space above the glyphs displaced the visible text.
+- **Fix:** `DuoCanvas.drawLabel` centres the measured ink bounds in the widget or the estimated line height for point labels. The centre stays fixed when long labels shrink to fit.
+- **Found on:** [Mario Kart 8 Deluxe](../../dm/games/0100152000022000/README.md#second-screen).
+
+### Companion layouts overlap on the second screen
+
+- **Symptom:** The race track, racer markers and bottom controls appear twice, with the two copies offset horizontally.
+- **Cause:** Companion widgets can use `anim.bind` to select mutually exclusive layouts. The panel checked only `need_bind` and `hide_bind`, so both sets of widgets reached drawing and touch handling.
+- **Fix:** `DuoCanvas.shown` checks the animation binding before adding a widget to the visible list. Verify one map and one set of buttons with both short and long rankings in both themes.
+- **Found on:** [Mario Kart 8 Deluxe](../../dm/games/0100152000022000/README.md#second-screen).
+
+### A companion imports but is refused when the game starts
+
+- **Symptom:** The import succeeds, then the game shows "The companion could not start" and the log has `[RED] companion: module needs host capabilities 0x8, not offered here`.
+- **Cause:** The module requires a service that this loader does not have. `0x8` is Eden Duo's map output. A module states its requirements in its own code, which the import does not run.
+- **Fix:** Open. `duo.c` refuses the module and logs the missing capability. The game keeps running. Offering map output needs a renderer for its fog, water, walls and points.
+- **Found on:** the 1.0.1 package for [Metroid Dread](../../dm/games/010093801237C000/README.md#found-on-this-game), by reading its module table.
 
 ### Controller focus overlaps a choice label
 
@@ -1029,3 +1082,10 @@ The APK build also runs `nxPackToolsCheck` on the generated `tools.zip` before s
 - **Cause:** A hole in the file supplied zeros where a compressed stream should begin.
 - **Fix:** After a decoder refusal, distinguish a nonempty all-zero block or a 16-byte zero prefix. Name its container in Prepare and keep the member and decoder details in the log. Other failures retain the decoder diagnosis.
 - **Found on:** Demon Slayer The Hinokami Chronicles 2 in [Peanuts Native #2706](https://github.com/igawa6/peanuts-native/issues/2706).
+
+### Repeated offset reads across NUP blocks
+
+- **Symptom:** A request spanning 129 LZ4B blocks makes 129 reads of adjacent offset pairs in addition to the header, endpoints and payload reads.
+- **Cause:** Each pair repeats the previous block's end offset.
+- **Fix:** Fetch up to 65 consecutive offsets at once for up to 64 requested blocks. Keep the extent endpoint checks, validate every block before use and retain the scratch copy into guest memory.
+- **Found on:** Synthetic mixed raw and compressed extents in `test_vk_offline_paths.py`. The 129-block request uses three offset windows.

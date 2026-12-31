@@ -131,6 +131,17 @@ class Seed(unittest.TestCase):
         self.assertEqual(L.read_requests(req, self.game)[1], [])
         self.assertEqual(len((req / 'pairs.tsv').read_text().splitlines()), 1)
 
+    def test_two_romfs_of_a_program_n(self):   # a Switch 2 Edition: the original game's RomFS, then its own, parted as the split's (shader_split.py LIST_SEP); a ',' in a path stays
+        roots = [self.d / 'a, b/base/romfs', self.d / 'a, b/updates/0/program/1/romfs']
+        for i, r in enumerate(roots): r.mkdir(parents=True); (r / f'{i}.bin').write_bytes(b'x')
+        files, _ = self.saved[0](S.LIST_SEP.join(map(str, roots)))
+        self.assertEqual([r for _, r in files], ['0.bin', '1/1.bin'])
+        self.assertEqual([r for _, r in self.saved[0](str(roots[1]))[0]], ['1.bin'])
+        self.assertEqual(D.addon_files(S.LIST_SEP.join(map(str, roots))), ([], {}))
+        src = (REPO / 'android/app/src/ondevice/java/dev/nxnative/android/LayerService.java').read_text(encoding='utf-8')
+        self.assertEqual(src.count('DumpLayout.shaderRomfs(dump, program, version)'), 2)   # the starter set and the quick check
+        self.assertNotIn('versionPath', src)
+
     def test_list_and_args(self):
         self.first.write_text('# c\n\n0123456789abcdef\tvertex\n0123456789abcdef\tpixel\nfedcba9876543210\n')
         self.assertEqual(D.read_first(self.first), [('0123456789abcdef', 'vertex'), ('fedcba9876543210', '')])

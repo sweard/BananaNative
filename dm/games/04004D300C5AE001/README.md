@@ -30,7 +30,15 @@ Program 1 of application `01004D300C5AE000`, display version 1.1.0 (update v6553
 
 - The heap check (Mac) has not run on this profile; `shader_groups` are program 0's, unchecked for program 1.
 
+## Second screen
+
+Current. On 1.1.0 in Point of Arrival, checked Focus, Full View, Jump and Pause on Turnip. See [portable panels](../../../android/README.md#portable-panels).
+
 ## Found on this game
+
+- [Switch 1 companion rejects the Switch 2 edition](../../../docs/reference/packing.md#switch-1-companion-rejects-the-switch-2-edition)
+- [The Switch 2 Edition of a listed game cannot be set up on the phone](../../../docs/reference/packing.md#the-switch-2-edition-of-a-listed-game-cannot-be-set-up-on-the-phone)
+- [A companion for a Switch 2 Edition without a setup is refused as a bad file](../../../docs/reference/packing.md#a-companion-for-a-switch-2-edition-without-a-setup-is-refused-as-a-bad-file)
 
 - [The SDK's address-region node area](../../../docs/reference/memory.md#the-sdks-address-region-node-area): this `sdk` build's constructor, under the SDK-wide rule it shares.
 - [Built-in fonts and the audio device notification of SDK 21](../../../docs/reference/services.md#built-in-fonts-and-the-audio-device-notification-of-sdk-21): `nn::pl::GetBuiltInFontDataSet`, the batch form.

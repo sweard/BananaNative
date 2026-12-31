@@ -143,6 +143,24 @@ static unsigned tiles_check(const nvn_texdesc *d, unsigned layer) {
     return n;
 }
 static void tiles_shapes(void) {
+    // The same lighting sample in two sparse volumes. Page numbers are
+    // relative to the texture, from the game's 64 KiB mappings.
+    for (int bc6 = 0; bc6 <= 1; bc6++) {
+        nvn_texdesc v = {.target = 2, .format = bc6 ? 0x50 : 0x42, .flags = 0x20, .width = 1408, .height = 256, .depth = 1008, .levels = 1};
+        nvn_texlayout l; nvn_tex_layout(&v, &l);
+        uint32_t w, h, z;
+        int levels = nvn_tex_sparse_tiles(&v, &w, &h, &z);
+        CHECK(levels == 1 && w == (bc6 ? 64u : 128u) && h == 64 && z == 16, "volume tile %u x %u x %u", w, h, z);
+        uint64_t off = nvn_bl_offset((572 / 4) * l.bpb, 99 / 4, 662, nvn_tex_level_gobs(&v, 0) * 64, 256 / 4, l.tileH, l.tileD, 0);
+        CHECK(off / 65536 == (bc6 ? 3638u : 1819u), "volume page %llu", (unsigned long long)(off / 65536));
+        v.height = 32;
+        levels = nvn_tex_sparse_tiles(&v, &w, &h, &z);
+        CHECK(!levels && h == 64, "short volume entirely in tail, tile height %u", h);
+        v.height = 256;
+        v.pkg_layout = 0x41;
+        nvn_tex_layout(&v, &l);
+        CHECK(l.tileH == 0 && l.tileD == 4, "packaged volume layout %u/%u", l.tileH, l.tileD);
+    }
     // Mario Kart World 1.8.0's sparse arrays: 8192x8192 x68 ASTC 8x8 (0x8E) and BC (0x50), 12 levels; 6144x6144 x2 RGBA8, 4 levels; and a 1-byte format
     nvn_texdesc ds[] = {{4, 0x8E, 0x20, 0, 8192, 8192, 68, 12, 0, 0}, {4, 0x50, 0x20, 0, 8192, 8192, 68, 12, 0, 0}, {4, 0x25, 0x20, 0, 6144, 6144, 2, 4, 0, 0}, {1, 0x01, 0x20, 0, 1000, 600, 1, 4, 0, 0}};
     unsigned n = 0;

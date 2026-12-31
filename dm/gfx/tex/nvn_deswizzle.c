@@ -74,10 +74,28 @@ static int move(const nvn_texdesc *d, unsigned level, unsigned layer, uint8_t *b
                 // The full 16-byte segments take a constant-size copy (a memcpy of a runtime length is a call per segment);
                 // a row whose byte count is not divisible by 16 has a tail (e.g. R8 or RGB formats at an odd width).
                 if (to_linear) {
-                    for (uint32_t j = 0; j < nfull; j++) memcpy(row + (j << 4), bl + yb + ((uint64_t)(j >> 2) * block) + kox[j & 3], 16);
+                    uint32_t j = 0;
+                    for (; j + 4 <= nfull; j += 4) {
+                        uint8_t *gob = bl + yb + (uint64_t)(j >> 2) * block;
+                        uint8_t *dst = row + (j << 4);
+                        memcpy(dst, gob, 16);
+                        memcpy(dst + 16, gob + kox[1], 16);
+                        memcpy(dst + 32, gob + 256, 16);
+                        memcpy(dst + 48, gob + kox[3], 16);
+                    }
+                    for (; j < nfull; j++) memcpy(row + (j << 4), bl + yb + ((uint64_t)(j >> 2) * block) + kox[j & 3], 16);
                     if (tail) memcpy(row + (nfull << 4), bl + yb + ((uint64_t)(nfull >> 2) * block) + kox[nfull & 3], tail);
                 } else {
-                    for (uint32_t j = 0; j < nfull; j++) memcpy(bl + yb + ((uint64_t)(j >> 2) * block) + kox[j & 3], row + (j << 4), 16);
+                    uint32_t j = 0;
+                    for (; j + 4 <= nfull; j += 4) {
+                        uint8_t *gob = bl + yb + (uint64_t)(j >> 2) * block;
+                        uint8_t *dst = row + (j << 4);
+                        memcpy(gob, dst, 16);
+                        memcpy(gob + kox[1], dst + 16, 16);
+                        memcpy(gob + 256, dst + 32, 16);
+                        memcpy(gob + kox[3], dst + 48, 16);
+                    }
+                    for (; j < nfull; j++) memcpy(bl + yb + ((uint64_t)(j >> 2) * block) + kox[j & 3], row + (j << 4), 16);
                     if (tail) memcpy(bl + yb + ((uint64_t)(nfull >> 2) * block) + kox[nfull & 3], row + (nfull << 4), tail);
                 }
             }

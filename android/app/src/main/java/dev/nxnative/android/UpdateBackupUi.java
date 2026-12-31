@@ -58,7 +58,7 @@ final class UpdateBackupUi {
                 File s = Users.saveDir(save, u.uid);
                 if (!seen.add(SaveStore.canon(s))) continue;
                 String tag = u.uid.equals(Users.FIRST) ? "" : u.uid.substring(0, 8);
-                out.add(new UpdateBackup.Item(g.titleId, g.name, tag, s, save, backups, writable));
+                out.add(new UpdateBackup.Item(Folders.saveId(g), g.name, tag, s, save, backups, writable));
             }
         }
         return out;

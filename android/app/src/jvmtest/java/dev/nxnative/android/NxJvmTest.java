@@ -412,7 +412,35 @@ public final class NxJvmTest {
                 "programSpec: program 1's own package: " + DumpLayout.programSpec(ed, 1));
         check(Pack.programId(DumpLayout.read(DumpLayout.programSpec(ed, 1), "exefs/main.npdm"), "x").equals(P1), "program 1's main.npdm");
         check(Pack.titleIdOf(ed).equals(APP) && Pack.playableIdOf(ed).equals(P1), "the card is program 1 (the APK runs it, not the game): " + Pack.playableIdOf(ed));
-        check(DumpLayout.find(ed).error != null && DumpLayout.find(ed).error.contains(APP), "Prepare of program 0, which this APK does not run, says so: " + DumpLayout.find(ed).error);
+        // Prepare takes program 1 (its card's, or named by its ID); of program 0, which this APK does not run, it says so
+        for (String id : new String[] {null, P1}) foundProgram1(DumpLayout.find(ed, false, id), "an .nx, asked for " + id);
+        check(DumpLayout.find(ed, false, APP).error != null && DumpLayout.find(ed, false, APP).error.contains(APP), "Prepare of program 0, which this APK does not run, says so: " + DumpLayout.find(ed, false, APP).error);
+        foundProgram1(DumpLayout.find(con, false, P1), "the console's folders");
+        check(new File(con, "updates/327680/program/1/romfs").getPath().equals(DumpLayout.programPath(con, 1, "romfs")), "programPath in a folder: " + DumpLayout.programPath(con, 1, "romfs"));
+        check((abs + ":program1/update/327680/exefs/main").equals(DumpLayout.programPath(ed, 1, "exefs/main")), "programPath in an .nx: " + DumpLayout.programPath(ed, 1, "exefs/main"));
+        check(DumpLayout.programPath(ed, 2, "romfs") == null && DumpLayout.programPath(con, 2, "romfs") == null, "no path in a program the dump does not have");
+        for (File d : new File[] {ed, con})
+            check((DumpLayout.path(d, DumpLayout.newest(d), "romfs") + "\u001f" + DumpLayout.programPath(d, 1, "romfs")).equals(DumpLayout.shaderRomfs(d, 1, 327680L))
+                    && DumpLayout.shaderRomfs(d, 2, 0) == null && DumpLayout.shaderRomfs(d, 0, 0).equals(DumpLayout.path(d, 0, "romfs")), "the RomFS a program's shaders are read from: " + DumpLayout.shaderRomfs(d, 1, 327680L));
+        check(DumpLayout.programVersion(ed, 1) == 327680L && DumpLayout.programVersion(con, 1) == 327680L, "program 1's version, from its package or folder");
+        // a program 1 of a build the app does not list: refused with Try anyway, taken with it
+        File other = new File(t, "OtherBuild");
+        for (int n = 0; n < 2; n++) {
+            write(new File(other, "base/program/" + n + "/exefs/main"), nso(63 + n, 9000));
+            write(new File(other, "base/program/" + n + "/exefs/main.npdm"), npdm(n == 0 ? app : p1));
+            write(new File(other, "base/program/" + n + "/romfs/x.bin"), random(80 + n, 300));
+        }
+        DumpLayout.Found ob = DumpLayout.find(other, false, P1);
+        check(ob.error != null && ob.otherBuild && ob.program == 1 && ob.titleId.equals(P1), "another build of program 1: " + ob.error);
+        ob = DumpLayout.find(other, true, P1);
+        check(ob.error == null && ob.untested && ob.version == 0 && ob.buildIds.get("main") != null, "Try anyway takes it: " + ob.error);
+        // a dump of the game alone has no program 1 to prepare
+        File one = new File(t, "GameAlone");
+        write(new File(one, "base/exefs/main"), nso(60, 9000));
+        write(new File(one, "base/exefs/main.npdm"), npdm(app));
+        write(new File(one, "base/romfs/x.bin"), random(82, 300));
+        DumpLayout.Found none = DumpLayout.find(one, false, P1);
+        check(none.error != null && none.error.contains("Wonder Edition") && !none.otherBuild && none.buildIds.isEmpty(), "no program 1 in the dump: " + none.error);
         check(PackFind.gamesIn(ed.getParentFile()).equals(List.of(ed)), "Add game lists the Edition");
         String rows = "title_id\t" + P1 + "\nname\tEdition\nversion\t327680\nprogram\t1\napplication\t" + APP + "\nromfs\tEdition.nx:program1/update/327680/romfs\nromfs_program\t0\tEdition.nx:update/327680/romfs\n";
         Pack pk = Pack.read(packTsv(t, "pack-ed", rows));
@@ -447,6 +475,16 @@ public final class NxJvmTest {
         pk = Pack.read(packTsv(t, "pack-flat", rows.replace("Edition.nx:program1/update/327680/romfs", "Flat.nx:update/327680/program1/romfs").replace("Edition.nx", "Flat.nx")));
         check((fa + ":update/327680/program1/romfs").equals(pk.romfsPath(fl)) && pk.romfsProgramPaths(fl).equals(Map.of(0, fa + ":update/327680/romfs")), "flattened DM_ROMFS: " + pk.romfsPath(fl));
         check(BuildCheck.mod(fl, "program/1", "main").exists() && BuildCheck.mod(fl, "program/1", "main").label.equals("update/327680/program1/exefs/main"), "flattened program 1's module");
+        foundProgram1(DumpLayout.find(fl, false, P1), "a flattened .nx");
+        foundProgram1(DumpLayout.find(flat, false, P1), "flattened folders");
+        check((fa + ":update/327680/program1/romfs").equals(DumpLayout.programPath(fl, 1, "romfs")) && DumpLayout.programVersion(fl, 1) == 327680L && DumpLayout.programVersion(flat, 1) == 327680L,
+                "flattened: program 1's path and version " + DumpLayout.programPath(fl, 1, "romfs"));
+    }
+
+    /** What Prepare starts program 1 from: its own ID, program number, version and build */
+    private static void foundProgram1(DumpLayout.Found f, String what) {
+        check(f.error == null && P1.equals(f.titleId) && f.program == 1 && f.version == 327680L && f.build == 327680L && !f.untested && f.buildIds.get("main").startsWith("82838485"),
+                "Prepare of program 1, " + what + ": " + f.error + " " + f.titleId + " " + f.program + " " + f.version);
     }
 
     // ---- Names ----

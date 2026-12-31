@@ -130,6 +130,17 @@ static void t_yuv(void) {
     }
 }
 static void t_rgba(void) {
+    // Compare the vector blocks and odd tail to scalar pairs, with a cropped
+    // input and padded destination. Check the padding remains untouched.
+    uint8_t src[24 * 5], out[80 * 3], ref[80 * 3];
+    for (int i = 0; i < sizeof src; i++) src[i] = (uint8_t)(i * 73 + i * i);
+    for (int mode = 0; mode < 4; mode++) {
+        memset(out, 0x55, sizeof out); memset(ref, 0x55, sizeof ref);
+        nx_nv12_to_rgba(src, src + 72, 19, 3, 24, out, 80, mode & 1, mode >> 1);
+        for (int x = 0; x < 19; x += 2)
+            nx_nv12_to_rgba(src + x, src + 72 + x, x == 18 ? 1 : 2, 3, 24, ref + 4 * x, 80, mode & 1, mode >> 1);
+        CHECK(!memcmp(out, ref, sizeof out), "RGBA blocks match scalar pairs, mode %d", mode);
+    }
     // limited-range white, black, and BT.601 / BT.709 red
     uint8_t y[4] = {235, 16, 81, 63}, uv[4] = {128, 128, 90, 240};   // pixels 0-1 share grey chroma, 2-3 share red-ish chroma
     uint8_t o[16];

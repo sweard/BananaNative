@@ -124,7 +124,9 @@ int vka_fgmv_no_spv(void) { return keys()->want && !FGMV_SPV; }
 
 // ---------- Objects ----------
 static VkSampler g_near, g_lin;
-static struct { VkDescriptorSetLayout dsl; VkPipelineLayout lay; VkPipeline p; } Pp[NP];
+typedef struct { VkDescriptorSetLayout dsl; VkPipelineLayout lay; VkPipeline p; } fg_pipe;
+static fg_pipe Pp[NP], OpSub[2];   // OpSub: PO / POT descriptor-set pipelines for g_cb when !g_op_push
+static int g_op_push;
 static int img_new(mimg *o, uint32_t w, uint32_t h, VkFormat fmt, VkImageUsageFlags use, uint64_t serial) {
     vka_img *im = calloc(1, sizeof *im);
     if (!im) return 0;
@@ -186,6 +188,22 @@ _Static_assert(sizeof(pc_gr) == 56 && sizeof(pc_rf) == 16 && sizeof(pc_spl) == 5
                "the push constant blocks of fgmv/ugrp.comp, uref.comp, usplit.comp (and every block within the 128-byte minimum limit)");
 static const uint32_t PCS[NP] = {sizeof(pc_op), sizeof(pc_sp), sizeof(pc_re), 4, sizeof(pc_f2), sizeof(pc_q4), sizeof(pc_ti), sizeof(pc_gr), sizeof(pc_rf), sizeof(pc_re), sizeof(pc_sw), sizeof(pc_ti), sizeof(pc_op), sizeof(pc_spl)};
 
+static VkResult mk_pipe_one(fg_pipe *out, int k, const uint32_t *code, size_t size, int push) {
+    VkDescriptorSetLayoutBinding b[MAXNB];
+    for (uint32_t i = 0; i < NB[k]; i++) b[i] = (VkDescriptorSetLayoutBinding){i, TY[k][i], 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL};
+    VkDescriptorSetLayoutCreateInfo dl = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+        .flags = push ? VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR : 0, .bindingCount = NB[k], .pBindings = b};
+    VkPushConstantRange pc = {VK_SHADER_STAGE_COMPUTE_BIT, 0, PCS[k]};
+    VkResult r = vk.vkCreateDescriptorSetLayout(V.dev, &dl, NULL, &out->dsl);
+    VkPipelineLayoutCreateInfo li = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1, .pSetLayouts = &out->dsl, .pushConstantRangeCount = 1, .pPushConstantRanges = &pc};
+    if (!r) r = vk.vkCreatePipelineLayout(V.dev, &li, NULL, &out->lay);
+    VkShaderModuleCreateInfo mi = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = size, .pCode = code}; VkShaderModule m = VK_NULL_HANDLE;
+    if (!r) r = vk.vkCreateShaderModule(V.dev, &mi, NULL, &m);
+    VkComputePipelineCreateInfo ci = {VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO, .stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = m, .pName = "main"}, .layout = out->lay};
+    if (!r) r = vk.vkCreateComputePipelines(V.dev, VK_NULL_HANDLE, 1, &ci, NULL, &out->p);
+    if (m) vk.vkDestroyShaderModule(V.dev, m, NULL);
+    return r;
+}
 static int pipes(void) {
 #if !FGMV_SPV   // a build without the generated header: nothing is made (ready() keeps the engine off for the process)
 #ifdef NX_LSFG
@@ -212,19 +230,12 @@ static int pipes(void) {
                        sizeof vka_fgmv_uq4_spv, sizeof vka_fgmv_utile_spv, sizeof vka_fgmv_ugrp_spv, sizeof vka_fgmv_uref_spv, sizeof vka_fgmv_resolve2_spv,
                        sizeof vka_fgmv_stws16_spv, sizeof vka_fgmv_ucls_spv, sizeof vka_fgmv_opt_spv, sizeof vka_fgmv_usplit_spv};
     for (int k = 0; k < NP; k++) if (NB[k] > MAXNB) { VRED("fg mv: pipeline %d has %u bindings, over MAXNB %d: the motion-vector engine is off", k, NB[k], MAXNB); return 0; }
-    for (int k = 0; k < NP && !r; k++) {
-        VkDescriptorSetLayoutBinding b[MAXNB];
-        for (uint32_t i = 0; i < NB[k]; i++) b[i] = (VkDescriptorSetLayoutBinding){i, TY[k][i], 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL};
-        VkDescriptorSetLayoutCreateInfo dl = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR, .bindingCount = NB[k], .pBindings = b};
-        VkPushConstantRange pc = {VK_SHADER_STAGE_COMPUTE_BIT, 0, PCS[k]};
-        r = vk.vkCreateDescriptorSetLayout(V.dev, &dl, NULL, &Pp[k].dsl);
-        VkPipelineLayoutCreateInfo li = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1, .pSetLayouts = &Pp[k].dsl, .pushConstantRangeCount = 1, .pPushConstantRanges = &pc};
-        if (!r) r = vk.vkCreatePipelineLayout(V.dev, &li, NULL, &Pp[k].lay);
-        VkShaderModuleCreateInfo mi = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = size[k], .pCode = code[k]}; VkShaderModule m = VK_NULL_HANDLE;
-        if (!r) r = vk.vkCreateShaderModule(V.dev, &mi, NULL, &m);
-        VkComputePipelineCreateInfo ci = {VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO, .stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = m, .pName = "main"}, .layout = Pp[k].lay};
-        if (!r) r = vk.vkCreateComputePipelines(V.dev, VK_NULL_HANDLE, 1, &ci, NULL, &Pp[k].p);
-        if (m) vk.vkDestroyShaderModule(V.dev, m, NULL);
+    for (int k = 0; k < NP && !r; k++)
+        r = mk_pipe_one(&Pp[k], k, code[k], size[k], 1);
+    g_op_push = vka_push_draw_for(NB[PO]);
+    if (!r && !g_op_push) {
+        r = mk_pipe_one(&OpSub[0], PO, code[PO], size[PO], 0);
+        if (!r) r = mk_pipe_one(&OpSub[1], POT, code[POT], size[POT], 0);
     }
     if (r) { VRED("fg mv: pipelines %d: the motion-vector engine is off", r); return 0; }
     return 1;
@@ -379,7 +390,7 @@ _Static_assert(NO <= FGP_SLOTS, "the op ring's slots in vka_fgpin.h");
 // Op images outgrown by a larger render size: freed by the present thread once no frame can read them (op_reap)
 static struct { opset s; uint64_t n; } Rt[2 * NO]; static int g_nrt;
 // The last op record's outcome (the status reason of "no motion data"): 0 its pass ran, else OPW_*
-enum { OPW_NOTEX = 1, OPW_ATLAS, OPW_FLAGS, OPW_FORMAT, OPW_SIZE, OPW_IMAGES, OPW_DEPTH };
+enum { OPW_NOTEX = 1, OPW_ATLAS, OPW_FLAGS, OPW_FORMAT, OPW_SIZE, OPW_IMAGES, OPW_DEPTH, OPW_DESC };
 static _Atomic int g_opw; static _Atomic uint32_t g_opwf; static char g_opwt[300];   // (g_opwt under g_mu)
 static uint64_t g_on;   // op passes begun
 static struct { PFN_vkCmdWriteTimestamp wr; PFN_vkCmdResetQueryPool rs; PFN_vkGetQueryPoolResults get; PFN_vkCreateQueryPool create; int st; double tick; } Q;
@@ -397,17 +408,34 @@ static void rec_op(VkCommandBuffer cb, const fgmv_keys *K, VkImageView zv, VkIma
     pc_op pc = {iw, ih, K->thr, 1e-4f, (K->dither ? 1u : 0u) | 2u};   // (POT: with the dither rule; else the plain op)
     bind(cb, K->dither ? POT : PO, d, &pc); vk.vkCmdDispatch(cb, (uint32_t)(iw + 15) / 16, (uint32_t)(ih + 15) / 16, 1);
 }
+static int rec_op_sub(VkCommandBuffer cb, const fgmv_keys *K, VkImageView zv, VkImageView mvv, opset *s, int iw, int ih) {
+    const int k = K->dither ? POT : PO;
+    const fg_pipe *fp = g_op_push ? &Pp[k] : &OpSub[K->dither ? 1 : 0];
+    const dsc d[7] = {{zv, g_near}, {mvv, g_near}, {s->z.v}, {s->d.v}, {s->v.v}, {s->e.v}, {s->f.v}};
+    VkWriteDescriptorSet wr[7]; VkDescriptorImageInfo ii[7];
+    for (uint32_t i = 0; i < 7; i++) {
+        ii[i] = (VkDescriptorImageInfo){TY[k][i] == DS ? d[i].s : VK_NULL_HANDLE, d[i].v, VK_IMAGE_LAYOUT_GENERAL};
+        wr[i] = (VkWriteDescriptorSet){VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = i, .descriptorCount = 1, .descriptorType = TY[k][i], .pImageInfo = &ii[i]};
+    }
+    pc_op pc = {iw, ih, K->thr, 1e-4f, (K->dither ? 1u : 0u) | 2u};
+    vk.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, fp->p);
+    if (!vka_sub_bind_set0(cb, VK_PIPELINE_BIND_POINT_COMPUTE, fp->lay, fp->dsl, g_op_push, 7, wr)) return 0;
+    vk.vkCmdPushConstants(cb, fp->lay, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, &pc);
+    vk.vkCmdDispatch(cb, (uint32_t)(iw + 15) / 16, (uint32_t)(ih + 15) / 16, 1);
+    return 1;
+}
 // The depth pass (fgmv/zflip.comp; a forward-Z call, or DM_FG_MV_DEPTH=forward): its own pipeline and running counters, made on the recording thread at the first call
 // that needs it and kept for the process, as the engine's pipelines are. A failure refuses those ops only; the engine's other pipelines and its state are not touched,
 // and a reversed-Z call never makes or records any of it
-static struct { int st; VkDescriptorSetLayout dsl; VkPipelineLayout lay; VkPipeline p; VkBuffer b; VkDeviceMemory m; volatile uint32_t *map; uint32_t last[3]; double t0; int lines; } Z;
+static struct { int st, push; VkDescriptorSetLayout dsl; VkPipelineLayout lay; VkPipeline p; VkBuffer b; VkDeviceMemory m; volatile uint32_t *map; uint32_t last[3]; double t0; int lines; } Z;
 static int zf_ready(void) {
     if (Z.st) return Z.st > 0;
     Z.st = -1;
 #if FGMV_SPV
     VkDescriptorSetLayoutBinding b[3] = {{0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL}, {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
                                          {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL}};
-    VkDescriptorSetLayoutCreateInfo dl = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR, .bindingCount = 3, .pBindings = b};
+    Z.push = vka_push_draw_for(3);
+    VkDescriptorSetLayoutCreateInfo dl = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .flags = Z.push ? VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR : 0, .bindingCount = 3, .pBindings = b};
     VkPushConstantRange pc = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 8};
     VkResult r = vk.vkCreateDescriptorSetLayout(V.dev, &dl, NULL, &Z.dsl);
     VkPipelineLayoutCreateInfo li = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1, .pSetLayouts = &Z.dsl, .pushConstantRangeCount = 1, .pPushConstantRanges = &pc};
@@ -428,16 +456,17 @@ static int zf_ready(void) {
 #endif
     return 0;
 }
-static void rec_zflip(VkCommandBuffer cb, VkImageView zv, VkImageView out, int iw, int ih) {
+static int rec_zflip(VkCommandBuffer cb, VkImageView zv, VkImageView out, int iw, int ih) {
     VkDescriptorImageInfo ii[2] = {{g_near, zv, VK_IMAGE_LAYOUT_GENERAL}, {VK_NULL_HANDLE, out, VK_IMAGE_LAYOUT_GENERAL}}; VkDescriptorBufferInfo bi = {Z.b, 0, VK_WHOLE_SIZE};
     VkWriteDescriptorSet wr[3] = {{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii[0]},
                                   {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 1, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &ii[1]},
                                   {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 2, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &bi}};
     struct { int iw, ih; } pc = {iw, ih};
     vk.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, Z.p);
-    vk.vkCmdPushDescriptorSetKHR(cb, VK_PIPELINE_BIND_POINT_COMPUTE, Z.lay, 0, 3, wr);
+    if (!vka_sub_bind_set0(cb, VK_PIPELINE_BIND_POINT_COMPUTE, Z.lay, Z.dsl, Z.push, 3, wr)) return 0;
     vk.vkCmdPushConstants(cb, Z.lay, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, &pc);
     vk.vkCmdDispatch(cb, (uint32_t)(iw + 15) / 16, (uint32_t)(ih + 15) / 16, 1);
+    return 1;
 }
 // The depth check (the recording thread, at a flipped op): the running counters' change since the last line, every 10 s for the first minute, then every 60 s. The
 // far plane (the sky, the cleared depth) is at 1.0 under forward Z: more texels at 0.0 than at 1.0 is a [RED] line (the depth looks reversed, so it should not be flipped)
@@ -455,10 +484,10 @@ static void zf_check(int fwd) {
 }
 static void op_refuse(int w, uint32_t flags, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
 static void op_refuse(int w, uint32_t flags, const char *fmt, ...) {   // one log line per kind of refusal
-    static _Atomic int told[8]; atomic_store(&g_opw, w); atomic_store(&g_opwf, flags);
+    static _Atomic int told[9]; atomic_store(&g_opw, w); atomic_store(&g_opwf, flags);
     char b[300]; va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, fmt, ap); va_end(ap);
     pthread_mutex_lock(&g_mu); memcpy(g_opwt, b, sizeof b); pthread_mutex_unlock(&g_mu);
-    if (w > 0 && w < 8 && !atomic_exchange(&told[w], 1)) VRED("fg mv: %s: no motion data", b);
+    if (w > 0 && w < 9 && !atomic_exchange(&told[w], 1)) VRED("fg mv: %s: no motion data", b);
 }
 // The DLSS op (vka_exec.c dlss_eval, any mode): the whole op record; the pass runs on low-res unjittered vectors, a forward-Z depth flipped first (vka_fgrules.h)
 void vka_fgmv_op(VkCommandBuffer cb, const p_dlss *o) {
@@ -515,8 +544,17 @@ void vka_fgmv_op(VkCommandBuffer cb, const p_dlss *o) {
     // (the stamps are direct calls, the barrier and the pass go through the encoder thread's ring, vka_enc.c: without DM_FG_MV_OPSYNC both stamps land before them)
     if (ts && K->opsync) vka_enc_sync();
     if (ts) { Q.rs(cb, g_oqp, k * 2, 2); Q.wr(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g_oqp, k * 2); }   // (after the barrier: the game's work before it is done)
-    if (zflip) { rec_zflip(cb, zv, O[k].s.zf.v, (int)w, (int)h); vka_barrier(cb); zf_check(fwd); }   // (the op pass reads its output instead of the game's depth)
-    rec_op(cb, K, zflip ? O[k].s.zf.v : zv, mvv, &O[k].s, (int)w, (int)h);
+    int ok_op = 1;
+    if (zflip) {
+        if (!rec_zflip(cb, zv, O[k].s.zf.v, (int)w, (int)h)) ok_op = 0;
+        else { vka_barrier(cb); zf_check(fwd); }   // (the op pass reads its output instead of the game's depth)
+    }
+    if (ok_op && !rec_op_sub(cb, K, zflip ? O[k].s.zf.v : zv, mvv, &O[k].s, (int)w, (int)h)) ok_op = 0;
+    if (!ok_op) {
+        if (ts) { if (K->opsync) vka_enc_sync(); Q.wr(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g_oqp, k * 2 + 1); g_ots[k] = 0; }
+        op_refuse(OPW_DESC, o->flags, "op descriptor set allocation failed");
+        return;
+    }
     vka_barrier(cb);   // (the end stamp after the pass is done)
     if (ts && K->opsync) vka_enc_sync();
     if (ts) { Q.wr(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g_oqp, k * 2 + 1); g_ots[k] = 1; }

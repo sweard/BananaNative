@@ -155,13 +155,12 @@ final class Lsfg {
         return null;
     }
 
-    /** The manual pick (the fallback when it is in none of the known places): copied into private files. Null = done, else the error. */
+    /** The manual pick (the fallback when it is in none of the known places): validated into a sibling file before replacing privateCopy. Null = done, else the error. */
     static String install(Context c, Uri uri) {
         try (InputStream in = c.getContentResolver().openInputStream(uri)) {
             if (in == null) return "cannot open " + uri;
-            copy(in, privateCopy(c));
+            if (!LsfgFile.installStream(in, privateCopy(c))) return Tx.s(R.string.game_that_file_is_not_a);
         } catch (IOException | SecurityException e) { return e.getMessage(); }
-        if (!looksLikeDll(privateCopy(c))) { privateCopy(c).delete(); return Tx.s(R.string.game_that_file_is_not_a); }
         note = Tx.s(R.string.game_lossless_dll_picked_by_hand);
         return null;
     }

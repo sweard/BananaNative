@@ -433,6 +433,24 @@ public final class NupJvmTest {
         check(p.romfsProgramPaths(game).isEmpty(), "legacy folder pack needs both programs' archive pairs");
         Files.writeString(manifest.toPath(), rows.replace(title, "040015100B514001"));
         check(Pack.read(dir).romfsProgramPaths(archive).isEmpty(), "another program-1 title gets no implicit index 0");
+        String parent = "010015100B514000";
+        for (int i = 1; i <= 2; i++) {
+            String child = "040015100B51400" + i;
+            Files.writeString(manifest.toPath(), rows.replace(title, child) + "program\t" + i + "\napplication\t" + parent + "\n");
+            Pack childPack = Pack.read(dir);
+            check(Pack.saveOwner(dir, child).equals(parent), "program card shares the application save");
+            File module = new File(dir, "main.patched.bin"), parked = new File(dir, "main.parked");
+            Files.move(module.toPath(), parked.toPath());
+            try {
+                check(Pack.saveOwner(dir, child).equals(parent), "missing generated module preserves save owner");
+                try { Pack.read(dir); throw new AssertionError("launch accepted an incomplete pack"); }
+                catch (IOException expected) { /* launch still requires the module */ }
+            } finally { Files.move(parked.toPath(), module.toPath()); }
+            check(childPack.saveOwner(parent).equals(parent), "edition started from parent");
+            check(childPack.saveOwner(title).equals(title), "unrelated card retains its save");
+            Files.writeString(manifest.toPath(), rows.replace(title, child) + "program\t" + i + "\napplication\t0100000000000000\n");
+            check(Pack.saveOwner(dir, child).equals(child), "unrelated application cannot redirect saves");
+        }
         Files.writeString(manifest.toPath(), rows + "romfs_program\t0\tbase/romfs\n");
         check(Pack.read(dir).romfsProgramPaths(archive).equals(Map.of(0, Nup.spec(archive, "base", "romfs"))), "explicit shared row follows the main row across formats");
         write(new File(game, "original/romfs/file"), new byte[] {1});

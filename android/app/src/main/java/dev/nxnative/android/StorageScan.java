@@ -66,6 +66,22 @@ final class StorageScan {
         Listed(String titleId, String gameDir, String packDir) { this.titleId = titleId; this.gameDir = gameDir; this.packDir = packDir; }
     }
 
+    /**
+     * Whether title is another program of the game whose card is card (a Switch 2 Edition: 04004D300C5AE001 beside 01004D300C5AE000): it plays from that card and has
+     * none of its own, so its pack and files belong to the card. By the IDs alone (Profile.otherPrograms' rule), so also with the dump's storage out
+     */
+    static boolean programOf(String title, String card) {
+        return title.matches(TITLE) && card.matches(TITLE) && card.endsWith("00") && !title.endsWith("00") && title.substring(2, 14).equalsIgnoreCase(card.substring(2, 14));
+    }
+
+    /** Whether title's files go with g: its own, and those of its other programs that no listed game is a card of */
+    private static boolean mine(String title, Listed g, List<Listed> listed) {
+        if (title.equalsIgnoreCase(g.titleId)) return true;
+        if (!programOf(title, g.titleId)) return false;
+        for (Listed o : listed) if (o.titleId.equalsIgnoreCase(title)) return false;
+        return true;
+    }
+
     /** Where the app writes, and the save folders that are never touched */
     static final class Roots {
         final File ext, files, cache, noBackup;
@@ -211,6 +227,7 @@ final class StorageScan {
         List<Item> out = new ArrayList<>();
         File packs = r.ext == null ? null : new File(r.ext, "packs");
         // Packs in app storage: unfinished imports, a replaced pack whose successor is in place, old library versions and restamp leftovers, packs of no listed game
+        List<File> programs = new ArrayList<>();   // of them, the packs of a listed card's other programs
         for (File p : list(packs)) {
             String n = p.getName();
             if (n.endsWith(PACK_PARTIAL) && n.substring(0, n.length() - PACK_PARTIAL.length()).matches(TITLE)) { add(r, out, Kind.UNFINISHED, p, r.ext); continue; }
@@ -221,8 +238,10 @@ final class StorageScan {
             }
             if (!n.matches(TITLE) || !p.isDirectory()) continue;
             boolean used = false;
-            for (Listed g : listed) used |= g.titleId.equalsIgnoreCase(n) || within(g.packDir, p);
-            if (!used) { add(r, out, Kind.UNUSED_PACKS, p, r.ext); continue; }
+            boolean program = false;
+            for (Listed g : listed) { used |= g.titleId.equalsIgnoreCase(n) || within(g.packDir, p); program |= programOf(n, g.titleId); }
+            if (!used && !program) { add(r, out, Kind.UNUSED_PACKS, p, r.ext); continue; }
+            if (program) programs.add(p);
             File sh = new File(p, "shaders");
             boolean haveCurrent = current != null && !current.isEmpty() && new File(new File(sh, "v-" + current), "dmsh_vk.lib").isFile();
             for (File v : list(sh)) {
@@ -234,9 +253,9 @@ final class StorageScan {
         }
         // The shader layer of each listed game's pack (shaders/layer: built while playing, kept between runs; its own item, never part of the temporary files), each once
         Set<String> layers = new HashSet<>();
-        for (Listed g : listed) {
-            if (g.packDir == null) continue;
-            File l = new File(g.packDir, "shaders/layer");
+        for (Listed g : listed) if (g.packDir != null) programs.add(new File(g.packDir));
+        for (File p : programs) {
+            File l = new File(p, "shaders/layer");
             if (!l.isDirectory()) continue;
             String key;
             try { key = canon(l); } catch (IOException e) { continue; }
@@ -279,7 +298,8 @@ final class StorageScan {
         for (File f : list(r.cache == null ? null : new File(r.cache, "updates"))) if (keep == null || !same(f, keep.getPath())) add(r, out, Kind.DOWNLOADS, f, r.cache);
         for (File f : list(r.cache)) {
             String n = f.getName();
-            if (n.startsWith("driver-") && n.endsWith(".zip")) add(r, out, Kind.DOWNLOADS, f, r.cache);
+            if (n.matches("vk-" + TITLE) && f.isDirectory()) add(r, out, Kind.GAME_TEMP, f, r.cache);
+            else if (n.startsWith("driver-") && n.endsWith(".zip")) add(r, out, Kind.DOWNLOADS, f, r.cache);
             else if (n.startsWith("dm_fileback_")) add(r, out, Kind.FILEBACK, f, r.cache);
         }
         return out;
@@ -287,7 +307,8 @@ final class StorageScan {
 
     /**
      * What "Remove game data" takes for one listed game: its pack when it is in the app's storage (with every shader library in it), its temporary folder, its logs and
-     * its DLC links. Never its saves (the guard), never the game itself (Remove on its card takes a copy), never a pack another listed entry uses too.
+     * its DLC links, and the same of its other programs (a Switch 2 Edition plays from this card). Never its saves (the guard), never the game itself (Remove on its
+     * card takes a copy), never a pack another listed entry uses too.
      */
     static List<Item> gameData(Roots r, Listed g, List<Listed> listed) {
         List<Item> out = new ArrayList<>();
@@ -297,11 +318,18 @@ final class StorageScan {
             for (Listed o : listed) if (o != g && !o.gameDir.equals(g.gameDir) && same(new File(g.packDir), o.packDir)) shared = true;
             if (!shared) add(r, out, Kind.GAME_DATA, new File(g.packDir), r.ext);
         }
+        boolean twice = false;   // another card of the same game, with other game files: its edition plays the same pack
+        for (Listed o : listed) twice |= o != g && !o.gameDir.equals(g.gameDir) && o.titleId.equalsIgnoreCase(g.titleId);
+        if (!twice) for (File p : list(packs)) if (programOf(p.getName(), g.titleId) && mine(p.getName(), g, listed)) add(r, out, Kind.GAME_DATA, p, r.ext);
         if (r.ext != null) {
-            add(r, out, Kind.GAME_DATA, new File(r.ext, "temp/" + g.titleId), r.ext);
-            for (File f : list(new File(r.ext, "logs"))) if (f.getName().startsWith(g.titleId + "-")) add(r, out, Kind.GAME_DATA, f, r.ext);
+            for (File f : list(new File(r.ext, "temp"))) if (mine(f.getName(), g, listed)) add(r, out, Kind.GAME_DATA, f, r.ext);
+            for (File f : list(new File(r.ext, "logs"))) {
+                int dash = f.getName().indexOf('-');
+                if (dash > 0 && mine(f.getName().substring(0, dash), g, listed)) add(r, out, Kind.GAME_DATA, f, r.ext);
+            }
         }
-        if (r.files != null) add(r, out, Kind.GAME_DATA, new File(r.files, "aoc/" + g.titleId), r.files);
+        for (File f : list(r.cache)) if (f.getName().startsWith("vk-") && f.getName().matches("vk-" + TITLE) && mine(f.getName().substring(3), g, listed)) add(r, out, Kind.GAME_DATA, f, r.cache);
+        for (File f : list(r.files == null ? null : new File(r.files, "aoc"))) if (mine(f.getName(), g, listed)) add(r, out, Kind.GAME_DATA, f, r.files);
         return out;
     }
 

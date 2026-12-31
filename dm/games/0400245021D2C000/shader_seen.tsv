@@ -1519,3 +1519,13 @@ feb30e35de42fe2c
 fed767f8d3f48595
 fef7c33c005e2143
 ff039eecc7d11822
+# Added later (2026-12-29): 9 shaders (pixel 19386ca99b0ccdec, 5afd19751138e444, 6c67277f886cd094, a365e0e5e83e168c, a3c43268bae64382, d3a6098ab7e208b9, ea7b7f35a98fdfd2, ff7888823c887a1a, vertex bcf3dc31207b1ffe) that play reached and the library lacked, from players' logs.
+19386ca99b0ccdec	pixel
+5afd19751138e444	pixel
+6c67277f886cd094	pixel
+a365e0e5e83e168c	pixel
+a3c43268bae64382	pixel
+bcf3dc31207b1ffe	vertex
+d3a6098ab7e208b9	pixel
+ea7b7f35a98fdfd2	pixel
+ff7888823c887a1a	pixel

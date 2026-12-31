@@ -89,6 +89,22 @@ static inline int vkpg_slots(uint64_t avail_mb, long maps, long maps_max, int ca
 // a draw waits for them. A cause in the driver, not the host (docs/reference/memory.md "Driver compiles leave memory maps behind"); this only stops work nobody asked for
 static inline int vkpg_spec_ok(long maps, long max, int pct) { return max <= 0 || maps < 0 || pct <= 0 || maps * 100 < (long)pct * max; }   // (pct: DM_VK_SPEC_MAPS_PCT, VKPG_SPEC_PCT by default; 0 = never held)
 
+// Use the launcher's 75% threshold. Beyond five compilers the cold
+// Qualcomm replays consumed more memory without a consistent speedup.
+static inline int vkpg_disk_workers(const unsigned *khz, int n) {
+    unsigned top = 0;
+    for (int i = 0; i < n; i++) if (khz[i] > top) top = khz[i];
+    if (!top) return n > 0 && n < VKPG_CAP ? n : VKPG_CAP;
+    int fast = 0;
+    for (int i = 0; i < n; i++) if (4ull * khz[i] >= 3ull * top) fast++;
+    return fast < 5 ? fast : 5;
+}
+// Isolated Qualcomm disk builds can borrow startup slots under Strong.
+// Budget each worker above the boot reserve, including the first one.
+static inline int vkpg_disk_slots(uint64_t available, unsigned reserve, int slots) {
+    if (!available && reserve) return 1;
+    return vkpg_prewarm_slots(available, reserve, slots);
+}
 // The replay thread waits for preparation. Gameplay needs its own driver
 // cap again even when Skip ends the hold in the middle of a compile.
 static inline int vkpg_prepare_cap(int play, int preparing, int strong, int requested) {
@@ -355,8 +371,21 @@ static inline int vkpg_write_paced(const char *path, const char *tmp, const void
 // A repeat start can speculate only with room for the first scene as well as
 // the compiler. Unknown headroom, borrowed lists and cold caches stay demand-only.
 enum { VKPG_REPEAT_RESERVE_MB = 4096, VKPG_REPEAT_KEY_MB = 32 };
+// An explicit import never owns its source. Refusing an import before
+// driver enumeration must also prevent the ordinary cache path reading it.
+enum { VKPG_BULK_NORMAL, VKPG_BULK_CHECK, VKPG_BULK_READ_ONLY, VKPG_BULK_SKIP };
+static inline int vkpg_bulk_policy(int importing, uint64_t bytes, uint64_t limit) {
+    if (!limit || bytes > limit) return VKPG_BULK_SKIP;
+    return importing ? VKPG_BULK_READ_ONLY : VKPG_BULK_CHECK;
+}
+// During import the file buffer, driver objects and Mesa write queue coexist.
+// Budget four times the file size (R4 used about 2.5 times after freeing the buffer).
+static inline uint64_t vkpg_import_limit(uint64_t available_mb, unsigned reserve_mb) {
+    if (available_mb <= reserve_mb) return 0;
+    return ((available_mb - reserve_mb) / 4) << 20;
+}
 // During a startup hold the first scene has yet to allocate its textures
-// and buffers. Strong RAM saver preserves the same headroom as repeat starts.
+// and buffers. Strong RAM saver and large automatic queues preserve this headroom.
 static inline unsigned vkpg_active_reserve(unsigned boot, int holding, unsigned extra, int extended) {
     return holding && boot ? boot : extended ? extra : 0;
 }

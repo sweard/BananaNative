@@ -145,7 +145,17 @@ static void mkw_wide_gate(uint64_t *r, int param) {
     if (param < 0) return;
     switch (param >> 5) {
     case 0: cam(r, param & 31); break;
-    case 1: ui_getter(r, 0); break;
+    case 1:
+#ifdef __ANDROID__
+        // Existing nn::ui2d draw site. Confirm matrix and size describe one pane.
+        if (r[23] >= 0x10070 && !(r[23] & 7) && r[22] == r[23] - 0x20 &&
+            !strcmp(dm_main_build(), MKW_MAIN_190)) {
+            extern void dm_duo_pane(uint64_t);
+            dm_duo_pane(r[23] - 0x70);
+        }
+#endif
+        ui_getter(r, 0);
+        break;
     case 2: ui_getter(r, 1); break;
     case 3: ui_rows(r); break;
     }

@@ -486,6 +486,31 @@ class Damaged(Fixture):
                 self.assertEqual(m.read(m.node(f'update/{VER}/romfs/Shader/big.bin')), BIG)
                 self.assertTrue(m.verify(m.node(f'update/{VER}/romfs/Shader/big.bin')))
 
+    def test_stream_length_and_identity(self):
+        z = nup.zstd()
+        encoded = z.compress(BIG)
+        for i, (frame, length) in enumerate([(encoded, len(BIG)-1), (encoded, len(BIG)+1),
+                                             (encoded[:-1], len(BIG)), (encoded + z.compress(b'x'), len(BIG))]):
+            path = self.bad(frame, f'bad{i}.zst')
+            with mock.patch.object(nup, 'SMALL', 1), nup._Zstd(path, 0, len(frame), length) as src:
+                with self.assertRaises(nup.Error): src.read()
+                with self.assertRaises(nup.Error): src.fileno()
+        for limit in (1, len(BIG)):
+            path = self.bad(encoded, f'original{limit}.zst')
+            with mock.patch.object(nup, 'SMALL', limit), nup._Zstd(path, 0, len(encoded), len(BIG)) as src:
+                self.assertEqual(src.read(1), BIG[:1])
+                if limit == 1: self.assertEqual(src.stream_end, 1, 'a magic read must not inflate a whole chunk')
+                replacement = self.root / 'replacement.zst'
+                replacement.write_bytes(z.compress(bytes(len(BIG))))
+                try: replacement.replace(path)
+                except PermissionError:
+                    if os.name != 'nt': raise
+                self.assertEqual(src.read(), BIG[1:])
+                src.seek(0)
+                self.assertEqual(src.read(32), BIG[:32])
+                self.assertEqual(nup.pread(src.fileno(), 32, 0), BIG[:32])
+                self.assertEqual(src.tell(), 32)
+
     def test_damaged_streamed_frame_is_an_error(self):   # a large file's frame read as a stream: zstd's own error becomes the reader's Error
         d = bytearray(self.nup.read_bytes()); n = nup.open_nup(self.nup)
         size, off, stored, _, codec = n.record(n.node(f'update/{VER}/romfs/Shader/big.bin'))

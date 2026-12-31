@@ -561,7 +561,7 @@
     <string name="home_no_pack_for_this_what">此 %1$s 尚未配置</string>
     <string name="home_pick_a_pack_folder_hint">%1$s\n\n如果你有專為此 %2$s 製作的配置資料夾（包含 pack.tsv），可以選擇它。</string>
     <string name="home_remove_entry_message">透過“新增遊戲”可將其找回。</string>
-    <string name="home_edition_needs_pack">%1$s 需要自己的配置（專屬的程式碼和著色器），手機目前還無法生成。要玩 Switch 版，請在遊戲頁面關閉 Switch 2 Edition 開關。要玩此 Edition，請在電腦上使用 scripts/pack_android.py --program 1 生成其配置，並放入應用程式的 packs/%2$s。</string>
+    <string name="home_edition_needs_pack">%1$s 需要自己的配置（專屬的程式碼和著色器）。現在就用同一份遊戲檔案進行配置，或在遊戲頁面關閉 Switch 2 Edition 開關來玩 Switch 版。</string>
     <string name="game_title_for">%1$s · %2$s</string>
     <string name="game_show_n">顯示 %1$d</string>
     <plurals name="game_show_advanced_n_settings">
@@ -918,6 +918,7 @@
     <string name="err_the_game_reached_something_the">遊戲執行到了應用程式目前無法處理的內容，因此被停止。</string>
     <string name="err_the_game_ran_into_an">遊戲遇到錯誤並當機。</string>
     <string name="err_the_app_ran_into_an">應用程式遇到錯誤，不得不關閉遊戲。</string>
+    <string name="err_pool_storage_full">內部儲存空間已滿。請釋放空間以使用記憶體節省功能。</string>
     <string name="err_the_game_stopped_unexpectedly">遊戲意外停止</string>
     <string name="ready_missing_degraded">缺失（降級）：</string>
     <string name="ready_status_on_android">在 Android 上的狀態</string>
@@ -1042,7 +1043,9 @@
     <string name="game_auto">自動</string>
     <string name="game_memory_the_game_s_and">記憶體：遊戲的和手機的</string>
     <string name="game_build_tag">版本標籤</string>
+    <string name="game_battery_degrees">電池 %1$s°C</string>
     <string name="game_battery_temperature_and_level">電池溫度和電量</string>
+    <string name="game_chip_temperature">晶片溫度（CPU 和 GPU）</string>
     <string name="game_cpu_clock_caps">CPU 頻率上限</string>
     <string name="game_gpu_time_a_frame">每影格 GPU 耗時</string>
     <string name="game_throttle_dot_green_yellow_red">降頻指示點（綠 / 黃 / 紅）</string>
@@ -1683,4 +1686,12 @@
     <string name="vela_fg">Vela NPU 2× (%1$s)</string>
     <string name="vela_fg_experimental">Vela NPU 2× (%1$s, 尚待驗證)</string>
     <string name="vela_sr">FSR 4 (NPU)</string>
+    <string name="duo_title">夥伴</string>
+    <string name="duo_note">使用第二個螢幕。請匯入 Eden Duo .dsmod.zip (%1$s) 檔案。原生模組擁有應用程式的權限，可以修改遊戲記憶體。變更將在下次啟動時生效。</string>
+    <string name="duo_native">%1$s 的夥伴（v%2$s）會以應用程式的權限執行原生程式碼，可以讀取或修改檔案和存檔。請僅在信任來源時匯入。</string>
+    <string name="duo_install">匯入 ZIP</string>
+    <string name="duo_error">請檢查遊戲和夥伴版本。</string>
+    <string name="duo_build">不支援此遊戲版本。</string>
+    <string name="duo_installed">已安裝夥伴</string>
+    <string name="duo_failed">無法啟動夥伴。請查看遊戲記錄。</string>
 </resources>

@@ -211,6 +211,25 @@ static inline int vktl_gpu_gate(const vktl_cfg *c, int pressed, double psi_some1
     if (c->psi == 1 && pressed && psi_some10 >= c->shrink) return 1;
     return gpu_avail && mem_avail && mem_avail < gpu_avail;
 }
+// A recently evicted serial that returns quickly earns a temporary priority
+// boost. It remains eligible, so the byte target still wins under pressure.
+typedef struct { uint64_t serial, evicted, until; } vktl_reuse;
+static inline int vktl_return(vktl_reuse *r, uint64_t serial, uint64_t frame) {
+    if (!serial || serial != r->serial || !r->evicted || frame < r->evicted || frame - r->evicted > 30) return 0;
+    r->evicted = 0;
+    r->until = frame + 60;
+    return 1;
+}
+static inline uint64_t vktl_priority(vktl_reuse r, uint64_t serial, uint64_t frame, uint64_t last, int emergency) {
+    return !emergency && serial == r.serial && frame < r.until ? frame : last;
+}
+static inline void vktl_simulate(vktl_in *in, int mb) {
+    uint64_t budget = mb > 0 ? (uint64_t)mb << 20 : 0;
+    if (!budget || budget >= in->mem_total || !in->mem_avail) return;
+    uint64_t withheld = in->mem_total - budget;
+    in->mem_avail = in->mem_avail > withheld ? in->mem_avail - withheld : 1;
+    in->mem_total = budget;
+}
 // Eviction order: images that can be uploaded again before GPU-only ones, then least recently used first (qsort-style: < 0 = a goes first)
 static inline int vktl_order(int gpu_a, uint64_t last_a, int gpu_b, uint64_t last_b) {
     if (gpu_a != gpu_b) return gpu_a - gpu_b;

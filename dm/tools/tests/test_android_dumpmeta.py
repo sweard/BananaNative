@@ -132,11 +132,13 @@ class DumpMetaJvm(unittest.TestCase):
 
     # The APK of v0.3.24: Super Mario Bros. Wonder - Nintendo Switch 2 Edition's profile (program 1, 040015100B514001), not the game's (010015100B514000)
     def test_edition_card_without_the_game(self):
-        """A dump with program 1: its card is program 1 (no refusal for the game's ID, no edition switch); Prepare says what it said before for the game"""
+        """A dump with program 1: its card is program 1 (no refusal for the game's ID, no edition switch), and Prepare checks program 1 (these fixtures are no listed build)"""
         d = self.tmp / 'w-edition'; program(d / 'base/program/0', 0x010015100B514000); program(d / 'updates/327680/program/0', 0x010015100B514000)
         program(d / 'updates/327680/program/1', 0x040015100B514001)
         self.assertEqual(self.java('playable', d), '040015100B514001')
-        self.assertEqual(self.java('find', d), 'This app version does not include this game (010015100B514000). Install a build that includes it.')
+        why = self.java('find', d)
+        self.assertTrue(why.startswith('These game files hold another build of Super Mario Bros. Wonder - Nintendo Switch 2 Edition than this app supports'), why)
+        self.assertNotIn('010015100B514000', why)
 
     def test_switch1_only_dump(self):
         """A dump of the Switch game alone: its card stays the game's, and the sentence says the dump lacks the Edition this app runs"""

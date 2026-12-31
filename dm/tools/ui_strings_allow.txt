@@ -93,6 +93,8 @@ main/java/dev/nxnative/android/ReleasePage.java	![Refused host](https://example.
 main/java/dev/nxnative/android/SelftestActivity.java	FAIL: cannot open the log 
 main/java/dev/nxnative/android/ShaderLibs.java	(?s).*\"accepted\"\\s*:\\s*true.*
 main/java/dev/nxnative/android/TextInput.java	: the maximum is used as the minimum
+ondevice/java/dev/nxnative/android/PackService.java	the dump changed: it is now 
+ondevice/java/dev/nxnative/android/PackService.java	the dump changed: it has no program 
 ondevice/java/dev/nxnative/android/PackService.java	an intent without \"from\"
 ondevice/java/dev/nxnative/android/PackService.java	going on anyway: the heat pause is lifted (from 
 ondevice/java/dev/nxnative/android/PackService.java	going on after Android ended the job's process (a sticky restart; 

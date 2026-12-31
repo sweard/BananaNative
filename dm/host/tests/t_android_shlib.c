@@ -660,7 +660,13 @@ static void test_shuffle_variant(void) {
     dmsh_vk_entry e = {.stage = DMSH_VK_STAGE_CS, .local = {16, 16, 1}};
     CHECK(vka_shuffle_wanted(&e, 2, 64) && !vka_shuffle_wanted(&e, 0, 64), "multi-subgroup tiles and native override");
     e.local[1] = 4;
-    CHECK(!vka_shuffle_wanted(&e, 2, 64) && vka_shuffle_wanted(&e, 2, 32), "respect the pinned lane count");
+    CHECK(vka_shuffle_wanted(&e, 2, 64) && !vka_shuffle_wanted(&e, 2, 128), "one full subgroup at the pinned size");
+    CHECK(!vka_shuffle_wanted(&e, 2, 0), "unknown lane count");
+    e.local[0] = 8;
+    e.local[1] = 8;
+    CHECK(vka_shuffle_wanted(&e, 2, 64), "full 8x8 tile");
+    e.local[1] = 7;
+    CHECK(!vka_shuffle_wanted(&e, 2, 64) && vka_shuffle_wanted(&e, 2, 32), "partial tile");
     e.flags = DMSH_VK_F_HMMA;
     CHECK(!vka_shuffle_wanted(&e, 2, 32) && vka_shuffle_wanted(&e, 1, 32), "HMMA and explicit override");
     e.stage = DMSH_VK_STAGE_FS;

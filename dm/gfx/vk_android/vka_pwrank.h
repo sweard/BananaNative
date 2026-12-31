@@ -141,7 +141,7 @@ static inline int vkpr_item_cmp(const void *a, const void *b) {
     return (x->off > y->off) - (x->off < y->off);
 }
 // Only compact the queue. Record offsets also index persistent history when
-// removing stale shaders. Never rewrite a static key as a dynamic one.
+// removing stale shaders. Keep the original history untouched.
 static inline int vkpr_compatible(const pwrec *r, const uint8_t *kb, int vin_static, int memu) {
     if (r->kind == VKA_PW_CS) return 1;
     if (r->kind == VKA_PW_MESH && memu) return 0;
@@ -149,6 +149,39 @@ static inline int vkpr_compatible(const pwrec *r, const uint8_t *kb, int vin_sta
     memcpy(&mode, kb + offsetof(vka_gkey, vin_static), sizeof mode);
     return mode == (uint32_t)vin_static;
 }
+// Convert a validated graphics record into a separate scheduling key. Dynamic
+// input binds these arrays at draw time. The reverse requires proof that the
+// exact static arrays would be empty, never a guess at formats or strides.
+static inline int vkpr_convert_input(pwrec *r, const uint8_t *kb, int want_static, int no_attributes, vka_gkey *out) {
+    size_t prefix = offsetof(vka_gkey, va);
+    if (r->kind != VKA_PW_GFX || r->klen < prefix || (want_static && !no_attributes)) return 0;
+    memset(out, 0, sizeof *out);
+    memcpy(out, kb, prefix);
+    out->vin_static = want_static;
+    r->klen = want_static ? sizeof *out : prefix;
+    return 1;
+}
+// Share one immutable offset list across unordered workers, including queue allocation fallback.
+static inline uint32_t vkpo_unordered(size_t *offs, uint32_t *mesh, const uint8_t *buf, uint32_t n,
+                                      unsigned gfx, unsigned cs, int vin_static, int memu) {
+    const uint8_t rank[] = {VKA_PW_MESH, VKA_PW_CS, VKA_PW_GFX};
+    uint32_t count = 0;
+    for (unsigned k = 0; k < 3; k++) {
+        unsigned *left = k == 1 ? &cs : &gfx;
+        size_t off = 0;
+        for (uint32_t j = 0; j < n && *left; j++) {
+            pwrec r; memcpy(&r, buf + off, sizeof r);
+            if (r.kind == rank[k] && vkpr_compatible(&r, buf + off + sizeof r, vin_static, memu)) {
+                offs[count++] = off;
+                --*left;
+            }
+            off += vka_pw_size(&r);
+        }
+        if (!k) *mesh = count;
+    }
+    return count;
+}
+
 static inline uint32_t vkpr_filter(vkpo_queue *q, const uint8_t *buf, int vin_static, int memu) {
     uint32_t w = 0, mesh = 0;
     for (uint32_t i = 0; i < q->n; i++) {

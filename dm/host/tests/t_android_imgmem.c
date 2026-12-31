@@ -12,6 +12,17 @@ typedef struct { int64_t u; uint32_t n; } run;
 static run live[UNITS];
 
 int main(void) {
+    CHECK(!vke_gap_candidate(4ull << 20, 0) && !vke_gap_candidate(4ull << 20, -1), "gap search off");
+    CHECK(vke_gap_candidate(8ull << 20, 8) && !vke_gap_candidate((8ull << 20) + 1, 8), "inclusive gap limit");
+    CHECK(!vke_gap_candidate((16ull << 20) + 1, 1000), "quarter-block maximum");
+    vke_list probe;
+    if (!vke_init(&probe, 10)) return 1;
+    CHECK(vke_alloc(&probe, 3, 1) == 0, "prefix");
+    CHECK(!vke_fits(&probe, 7, 4) && vke_fits(&probe, 6, 4) && probe.used == 3, "aligned fit without mutation");
+    vke_fini(&probe);
+    vke_shape shape = {12, 800, 600};
+    CHECK(vke_matches(shape, 12, 800, 600) && !vke_matches(shape, 13, 800, 600) &&
+          !vke_matches(shape, 12, 800, 601), "exact format and size");
     vke_list l; CHECK(vke_init(&l, UNITS), "init");
     CHECK(vke_empty(&l) && l.nf == 1, "a new block is one free extent");
     int64_t u = vke_alloc(&l, UNITS, 1); CHECK(u == 0, "the whole block at 0 (%lld)", (long long)u);

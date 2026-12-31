@@ -564,7 +564,7 @@
     <string name="home_no_pack_for_this_what">Brak konfiguracji dla: %1$s</string>
     <string name="home_pick_a_pack_folder_hint">%1$s\n\nJeśli masz folder konfiguracji zrobiony dokładnie dla: %2$s (z pack.tsv), możesz go wybrać.</string>
     <string name="home_remove_entry_message">Dodaj grę przywraca ją.</string>
-    <string name="home_edition_needs_pack">%1$s potrzebuje własnej konfiguracji (własnego kodu i shaderów), a telefon nie umie jej jeszcze utworzyć. Aby zagrać w wersję na Switch, wyłącz przełącznik Switch 2 Edition na stronie gry. Aby zagrać w tę edycję, utwórz jej konfigurację na komputerze przez scripts/pack_android.py --program 1 i umieść ją w packs/%2$s aplikacji.</string>
+    <string name="home_edition_needs_pack">%1$s potrzebuje własnej konfiguracji (własnego kodu i shaderów). Skonfiguruj ją teraz z tych samych plików gry albo wyłącz przełącznik Switch 2 Edition na stronie gry, aby zagrać w wersję na Switch.</string>
     <string name="game_title_for">%1$s · %2$s</string>
     <string name="game_show_n">Pokaż %1$d</string>
     <plurals name="game_show_advanced_n_settings">
@@ -930,6 +930,7 @@
     <string name="err_the_game_reached_something_the">Gra dotarła do czegoś, czego aplikacja jeszcze nie obsługuje, więc ją zatrzymano.</string>
     <string name="err_the_game_ran_into_an">Gra napotkała błąd i uległa awarii.</string>
     <string name="err_the_app_ran_into_an">Aplikacja napotkała błąd i musiała zamknąć grę.</string>
+    <string name="err_pool_storage_full">Pamięć wewnętrzna jest pełna. Zwolnij miejsce, aby korzystać z oszczędzania RAM.</string>
     <string name="err_the_game_stopped_unexpectedly">Gra nieoczekiwanie się zatrzymała</string>
     <string name="ready_missing_degraded">"brak (ograniczone): "</string>
     <string name="ready_status_on_android">Stan na Androidzie</string>
@@ -1060,7 +1061,9 @@
     <string name="game_auto">Auto</string>
     <string name="game_memory_the_game_s_and">Pamięć: gry i telefonu</string>
     <string name="game_build_tag">Znacznik wersji</string>
+    <string name="game_battery_degrees">bateria %1$s°C</string>
     <string name="game_battery_temperature_and_level">Temperatura i poziom baterii</string>
+    <string name="game_chip_temperature">Temperatura układu (CPU i GPU)</string>
     <string name="game_cpu_clock_caps">Limity taktowania CPU</string>
     <string name="game_gpu_time_a_frame">Czas GPU na klatkę</string>
     <string name="game_throttle_dot_green_yellow_red">Kropka throttlingu (zielona / żółta / czerwona)</string>
@@ -1716,4 +1719,12 @@
     <string name="vela_fg">Vela NPU 2× (%1$s)</string>
     <string name="vela_fg_experimental">Vela NPU 2× (%1$s, eksperymentalne)</string>
     <string name="vela_sr">FSR 4 (NPU)</string>
+    <string name="duo_title">Dodatki na drugi ekran</string>
+    <string name="duo_note">Użyj drugiego ekranu. Zaimportuj plik Eden Duo .dsmod.zip (%1$s). Moduły natywne mają uprawnienia aplikacji i mogą zmieniać pamięć gry. Zmiany zaczną obowiązywać przy następnym uruchomieniu.</string>
+    <string name="duo_native">Ten dodatek do %1$s (v%2$s) uruchamia kod natywny z uprawnieniami aplikacji. Może odczytywać lub zmieniać pliki i zapisy gry. Importuj tylko z zaufanego źródła.</string>
+    <string name="duo_install">Importuj ZIP</string>
+    <string name="duo_error">Sprawdź grę i wersję dodatku.</string>
+    <string name="duo_build">Ta wersja gry nie jest obsługiwana.</string>
+    <string name="duo_installed">Zainstalowano dodatek</string>
+    <string name="duo_failed">Nie udało się uruchomić dodatku. Sprawdź dziennik gry.</string>
 </resources>

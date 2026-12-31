@@ -1,7 +1,7 @@
 // Frame step in whole vsyncs (pure function, shared by Mac / iOS; unit test tests/t_fstep.c). The rewriter's frame-step stubs (patch_nso.py FRAME_STEP: Tears of the Kingdom 1.4.3,
 // Breath of the Wild 1.9.0) step the game by the vsyncs (1/60 s) the host hands them each frame, and the host keeps each frame on screen for k vsyncs (hle_nvn.c present_itv).
 // At a steady rate the step is the time on screen: even motion, and only steps the games' own interval logic uses (60 / 30 / 20 fps). Real time the game falls behind (a late
-// frame, a hitch) is a debt paid back one extra vsync per frame, so over time game time = real time. k follows the frames' cost: three late frames in a row step up to the cost
+// frame, a hitch) is a debt paid back within the engine's step range, so over time game time = real time. k follows the frames' cost: three late frames in a row step up to the cost
 // (30 fps when 60 does not hold: no 40 fps steps on 120 Hz screens) when the frames at k also fall short of it on average (FSTEP_LATE over the last FSTEP_RUN frames); 30 frames
 // in a row on time whose cost, or the mean cost of the hold's frames, would fit k − 1 try it, and a trial that fails waits twice as long before the next (1 s → 8 s), so a device on the edge does not flap.
 // A trial that held is judged by its run as a probe is (upstream nxnative 293b1d4d): a step up before the run lasts FSTEP_HOLD_MAX counts as a failed trial (an edge scene
@@ -197,7 +197,11 @@ static inline int nvn_fstep_next(nvn_fstep *s, double shown, double cost, int km
         s->k = kmin; s->downs++; s->probes++; s->trial = FSTEP_RUN; s->probe = 1; s->grace = FSTEP_GRACE; s->fit_run = s->late_run = s->ilate_run = 0;   // urun ends with the next frame at kmin
     }
     s->step = s->k + (s->debt >= 1 && s->k < smax);
-    s->paid += s->step > s->k;
+    // With presentation pinned to one refresh the hold cannot rise to 2.
+    // Below 30 fps even two updates fall behind. Spend a second whole tick
+    // of debt only where the engine accepts it, leaving adaptive holds alone.
+    if (kmax == 1 && smax >= 3 && s->debt >= 2) s->step = 3;
+    s->paid += s->step - s->k;
     return s->step;
 }
 

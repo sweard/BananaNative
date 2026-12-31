@@ -77,6 +77,11 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         SecondScreenActivity.open(this, secondScreenMode);
     }
 
+    /** A companion moves to a display connected during play. Without one, the other screen is chosen at the start and on return only. */
+    private void followDisplays() {
+        if (started && onScreen && DuoUi.enabled(this, titleId())) updateSecondScreen();
+    }
+
     private TouchControls controls;
     private SidePanel panel;
     private View handle;   // the panel's strip along the right edge (clean mode hides it too; Back still opens the menu, and the panel from it)
@@ -98,8 +103,12 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             Display display = getDisplay();
             if (motionDisplays != null && display != null && display.getDisplayId() == id) syncMotionRotation(display);
         }
-        @Override public void onDisplayAdded(int id) { syncDisplay(); }
-        @Override public void onDisplayRemoved(int id) { syncDisplay(); }
+        @Override public void onDisplayAdded(int id) { syncDisplay(); followDisplays(); }
+        @Override public void onDisplayRemoved(int id) {
+            syncDisplay();
+            SecondScreenActivity.removed(id);
+            followDisplays();
+        }
     };
     private PadMotion padMotion;   // a gamepad's own gyroscope and accelerometer as its player's six-axis sensor (PadMotion), the phone's own sensors stay the host's
     private volatile Rumble rumble;   // the game's vibration on the controller's or the phone's vibrator
@@ -113,7 +122,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private void focusChanged(int f) {
         boolean intr = focusState.changed(f, !stopped);
         if (f == AudioManager.AUDIOFOCUS_LOSS && !intr) Native.note("audio focus lost for good with the game on screen: its sound goes on");
-        Native.audioInterrupt(intr);
+        lifecycle.audio(intr, Native::audioInterrupt);
     }
     private boolean requestFocus() { boolean g = audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED; focusState.requested(g); return g; }
     private volatile AudioDeviceCallback route;
@@ -594,7 +603,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
      * locks, never over a save the app has, the old folder only read). When the copy fails, this start plays the old folder, as before, and says so; the next start
      * tries again. Once copied (Prefs.migratedFrom), the app's save is the game's for good
      */
-    private File defaultSave(File game, String id) {
+    private File defaultSave(File game, String id) throws IOException {
         File app = AppStorage.save(this, id), old = Prefs.oldSaveDefault(game, id);
         if (Prefs.migratedFrom(this, id) != null) return app;
         SaveMigrate.Result r = SaveMigrate.migrate(old, app);
@@ -605,6 +614,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                 Toast.makeText(this, Tx.s(R.string.game_save_copied_to_app, app, old), Toast.LENGTH_LONG).show();
                 return app;
             case FAILED:
+                if (SaveMigrate.receipt(app).exists() && !SaveMigrate.hasSave(old) && !SaveMigrate.recoveryPending(old)) throw new IOException(GameFile.saveGoneText(old.getName()));
                 saveNote = "not copied into the app's storage (" + r.message + "): this start plays the save in " + old + "; the next start tries again";
                 Toast.makeText(this, Tx.s(R.string.game_save_copy_failed, r.message, old), Toast.LENGTH_LONG).show();
                 return old;
@@ -1245,7 +1255,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             // the save is the application's: a program pack (a Switch 2 Edition's program 1, its pack.tsv's application row) keeps the game's save, as on the console;
             // its temp, logs and host are its own. So every start of it (the card's edition switch, a frontend, a shortcut) plays the same save
             if (testApp() && testSave == null) testSave = getIntent().getStringExtra("run_save");
-            String saveId = pack.application.isEmpty() ? id : pack.application;
+            String saveId = pack.saveOwner(id);
             File save = saveDir(files, game, saveId), temp = mkdirs(new File(files, "temp/" + progId)), root = mkdirs(new File(files, "root"));
             File control = null;
             try { control = packedControl(game, pack, temp); }
@@ -1570,10 +1580,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         hostSetup();
         // The host is still stopped (the screen that went sent onStop; nothing runs before onStart). It stays paused when it was (the in-game panel's Pause, or a return
         // not yet continued), and is paused when pause-on-return is on, as a return from the background is: the overlay shows whenever the host is paused, a tap continues
-        int hostPaused = Native.paused();
-        if (hostPaused < 0) Native.lifecycle(5);   // a host without nxhost_paused: its pause is not known, so it is continued and paused again by the setting alone
         // Pause-on-return only after a real trip to the background: a screen recreated while it showed (a wallpaper colour or theme change) does not pause the game
-        if (hostPaused == 1 || hostInBackground && Prefs.pauseOnReturn(this, titleId())) { paused = true; Native.lifecycle(4); pausedView.setVisibility(View.VISIBLE); }
+        if (lifecycle.paused() || hostInBackground && Prefs.pauseOnReturn(this, titleId())) { paused = true; lifecycle.post(4); pausedView.setVisibility(View.VISIBLE); }
         ui.postDelayed(this::fpsTick, 500);
         pinStart();
         skipStart();
@@ -1582,6 +1590,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
 
     /** The game's screen was stopped (the game in the background) and not started again; a stop for a configuration change is no trip to the background */
+    private static final HostLifecycle lifecycle = new HostLifecycle(
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> new Thread(r, "nx-lifecycle")), Native::lifecycle);
     private static boolean hostInBackground;
 
     /**
@@ -1695,7 +1705,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         stopFollowingMotionRotation();
         if (lsfgFollow != null) { lsfgFollow.run(); lsfgFollow = null; }
         if (layer != null) { layer.stop(); layer = null; }
-        if (isFinishing()) SecondScreenActivity.close();
+        if (isFinishing()) { SecondScreenActivity.close(); SecondScreenActivity.end(); }
         TextInput.gone(this);
         UserPicker.gone(this);
         CtrlScreen.gone(this);
@@ -1877,6 +1887,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     // ---- The host's side of the Activity: input devices, audio focus and route, motion, lifecycle ----
     private void hostSetup() {
+        if (secondScreenMode != SecondScreenPolicy.ANY && DuoUi.enabled(this, titleId()))
+            secondScreenMode = SecondScreenPolicy.BUILT_IN;
         if (lsfgFollow == null) lsfgFollow = Lsfg.follow(this, ui, titleId());   // the screen's refresh set higher or lower while the game runs: frame generation's choices follow
         updateSecondScreen();
         inputManager = (InputManager) getSystemService(Context.INPUT_SERVICE);
@@ -1897,7 +1909,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         order.start(now);   // best first: an external controller is player 1 before a phone's own gamepad-like device (PadOrder)
         if (resumedNow) {
             // onResume ran before the host started. Continue uses this state to restore InFocus.
-            Native.lifecycle(3);
+            lifecycle.post(3);
             followMotionRotation();
             if (!paused) { Native.motionStart(); padMotion.resume(); }
             GameKeepAlive.ensure(this, getIntent().getStringExtra("name"));   // likewise the keep-alive (onResume)
@@ -1908,7 +1920,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                 .setOnAudioFocusChangeListener(this::focusChanged, ui)
                 .build();
         // Granted at once calls no listener: an interruption the screen that went saw (a call while in the background) is over for this one
-        if (requestFocus()) Native.audioInterrupt(false);
+        if (requestFocus()) lifecycle.audio(false, Native::audioInterrupt);
         else Native.note("audio focus not granted at start");
         // The callback first reports the devices already there: only later changes reopen the streams
         route = new AudioDeviceCallback() {
@@ -2019,7 +2031,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     void pause() {
         if (!started || paused) return;
         paused = true;
-        Native.lifecycle(4);
+        lifecycle.post(4);
         Native.motionStop();
         if (padMotion != null) padMotion.pause();
         if (rumble != null) rumble.stopAll();
@@ -2034,7 +2046,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (!paused) return;
         paused = false;
         pausedView.setVisibility(View.GONE);
-        Native.lifecycle(5);
+        lifecycle.post(5);
         if (resumedNow) { Native.motionStart(); if (padMotion != null) padMotion.resume(); }
     }
 
@@ -2130,17 +2142,17 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         updateSecondScreen();
         // back from the background: stays suspended (4 before 2, so the host never lets it run in between) until the tap
         if (stopped && !paused && Prefs.pauseOnReturn(this, titleId()) && !getIntent().getBooleanExtra("no_pause", false)) {
-            paused = true; Native.lifecycle(4);
+            paused = true; lifecycle.post(4);
             if (!controls.editing()) pausedView.setVisibility(View.VISIBLE);   // the layout editor stays usable; its Done shows Paused (onEditEnd)
         }
         stopped = false;
         hostInBackground = false;
         // Another app took the audio focus for good while the game was away (AudioFocus): no gain would come, and the game stayed silent. Asked for again here
         if (audio != null && focus != null && focusState.askAgain()) {
-            if (requestFocus()) { Native.note("audio focus asked for again on the return: granted"); Native.audioInterrupt(false); }
+            if (requestFocus()) { Native.note("audio focus asked for again on the return: granted"); lifecycle.audio(false, Native::audioInterrupt); }
             else Native.note("audio focus asked for again on the return: refused");
         }
-        Native.lifecycle(2);
+        lifecycle.post(2);
     }
     private void syncMotionRotation(Display display) {
         if (display == null) return;
@@ -2176,13 +2188,15 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (!started) return;
         GameKeepAlive.ensure(this, getIntent().getStringExtra("name"));   // while the screen shows (Android refuses it from the background); asked again at each return until it runs
         if (secondScreenMode == SecondScreenPolicy.AUTO) updateSecondScreen();
-        Native.lifecycle(3);
+        lifecycle.post(3);
         followMotionRotation();
         if (!paused) { Native.motionStart(); if (padMotion != null) padMotion.resume(); }   // paused: the sensors stay off (they would wake the host at their rate for a frozen game); unpause starts them
     }
     private boolean resumedNow;
     @Override public void onTrimMemory(int level) {
         super.onTrimMemory(level);
+        if (level == TRIM_MEMORY_RUNNING_LOW || level == TRIM_MEMORY_RUNNING_CRITICAL)
+            Native.memoryWarning(level == TRIM_MEMORY_RUNNING_CRITICAL);
         if (screenWatch != null && (level == TRIM_MEMORY_RUNNING_LOW || level == TRIM_MEMORY_RUNNING_CRITICAL))
             screenWatch.cover("onTrimMemory=" + level);
     }
@@ -2191,13 +2205,13 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         resumedNow = false;
         if (screenWatch != null) { screenWatch.stop(); screenWatch = null; }
         stopFollowingMotionRotation();
-        if (started) { Native.motionStop(); if (padMotion != null) padMotion.pause(); Native.lifecycle(0); }
+        if (started) { Native.motionStop(); if (padMotion != null) padMotion.pause(); lifecycle.post(0); }
         super.onPause();
     }
     @Override protected void onStop() {
         onScreen = false;
         ui.removeCallbacks(modeTick);
-        if (started) { stopped = true; if (!isChangingConfigurations()) hostInBackground = true; Native.lifecycle(1); }
+        if (started) { stopped = true; if (!isChangingConfigurations()) hostInBackground = true; lifecycle.post(1); }
         if (!isChangingConfigurations()) SecondScreenActivity.close();   // the game in the background (Home, the screen off): the other screen shows its home again
         super.onStop();
     }
@@ -2210,7 +2224,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     @Override public void surfaceCreated(SurfaceHolder h) { Native.setSurface(h.getSurface()); modeKick(); }
     // The replay letterboxes the game's 16:9 picture into the window (vka_present.c); TouchControls gives the host that rectangle (nxhost_touch_layout) with its own size
-    @Override public void surfaceChanged(SurfaceHolder h, int format, int w, int ht) { Native.setSurface(h.getSurface()); modeKick(); syncDisplay(); }
+    @Override public void surfaceChanged(SurfaceHolder h, int format, int w, int ht) { Native.setSurface(h.getSurface()); DuoFrame.source(h.getSurface(), w, ht); modeKick(); syncDisplay(); }
 
     // ---- Frame generation's display mode: while it runs, the window asks for the display mode whose refresh is its output rate (or a whole multiple of it) ----
     // The surface's own request (vka_present.c frame_rate: ANativeWindow_setFrameRate, with CHANGE_FRAME_RATE_ALWAYS while frame generation runs) did not win everywhere:
@@ -2281,7 +2295,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         }
         ui.postDelayed(modeTick, 2000);
     }
-    @Override public void surfaceDestroyed(SurfaceHolder h) { Native.setSurface(null); }
+    @Override public void surfaceDestroyed(SurfaceHolder h) { DuoFrame.detach(h.getSurface()); Native.setSurface(null); }
 
     private static boolean gamepad(int source) {
         return (source & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD || (source & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK

@@ -89,6 +89,10 @@ public final class StorageScanJvmTest {
         File log1 = put(new File(ext, "logs/" + A + "-20260101-000000.log"), "l1"), dig1 = put(new File(ext, "logs/" + A + "-20260101-000000.digest.txt"), "d1");
         File log2 = put(new File(ext, "logs/" + A + "-20260102-000000.log"), "l2"), logB = put(new File(ext, "logs/" + B + "-20260101-000000.log"), "lb");
         File tempA = put(new File(ext, "temp/" + A + "/vk_pipelines-fp0.bin"), "pc").getParentFile();
+        File mesaA = new File(cache, "vk-" + A), mesaB = new File(cache, "vk-" + B);
+        put(new File(mesaA, "mesa_shader_cache/index"), "mesa");
+        put(new File(mesaB, "mesa_shader_cache/index"), "mesa");
+        File unrelated = put(new File(cache, "vk-not-a-title/index"), "unrelated");
         File cacheA = put(new File(ext, "temp/" + A + "_cache0/c.bin"), "cs").getParentFile();
         File root = put(new File(ext, "root/cheats/x"), "c").getParentFile();
         File inst = put(new File(files, "gpu_drivers/.installing/x"), "i").getParentFile();
@@ -119,6 +123,7 @@ public final class StorageScanJvmTest {
         check(kind(l, layerE) == StorageScan.Kind.LAYER && !listed(l, packE) && !listed(l, onlyOld), "a listed game's shader layer is its own item; its pack and library stay");
         check(kind(l, part) == StorageScan.Kind.UNFINISHED && kind(l, orphan) == StorageScan.Kind.UNUSED_COPIES && !listed(l, copyA), "copies");
         check(kind(l, log1) == StorageScan.Kind.OLD_LOGS && kind(l, dig1) == StorageScan.Kind.OLD_LOGS && !listed(l, log2) && !listed(l, logB), "old logs, the newest kept");
+        check(kind(l, mesaA) == StorageScan.Kind.GAME_TEMP && kind(l, mesaB) == StorageScan.Kind.GAME_TEMP, "Mesa caches counted");
         check(kind(l, tempA) == StorageScan.Kind.GAME_TEMP && !listed(l, cacheA) && !listed(l, new File(ext, "temp/" + D)), "temp: not cache storage, not a folder holding a save");
         check(!listed(l, root), "never the host's root folder");
         check(kind(l, inst) == StorageScan.Kind.UNFINISHED && kind(l, repFoo) == StorageScan.Kind.UNFINISHED && !listed(l, repBar), "driver leftovers");
@@ -130,12 +135,33 @@ public final class StorageScanJvmTest {
 
         // Remove game data: A's pack (with its libraries), temp, logs, DLC links; for D (pack elsewhere, save picked in its temp) nothing of the temp folder
         List<StorageScan.Item> ga = StorageScan.gameData(r, games.get(0), games);
+        check(listed(ga, mesaA) && !listed(ga, mesaB), "only this title's Mesa cache");
         check(listed(ga, packA) && listed(ga, tempA) && listed(ga, log2) && listed(ga, aocA) && !listed(ga, copyA), "game data of A: " + ga);
         for (StorageScan.Item i : ga) check(i.kind == StorageScan.Kind.GAME_DATA, "game data kind");
         check(StorageScan.gameData(r, games.get(2), games).isEmpty(), "game data of D: its temp holds a save, its pack is outside");
         List<StorageScan.Listed> twice = new ArrayList<>(games);
         twice.add(new StorageScan.Listed(A, "/sdcard/Switch2/a2", packA.getPath()));
         check(!listed(StorageScan.gameData(r, games.get(0), twice), packA), "a pack another entry uses is not taken");
+
+        // A Switch 2 Edition plays from the game's card: its setup is no unused one, and goes with the card's game; another application's program 1 stays unused
+        String P0 = "0100000000004000", P1 = "0400000000004001", X1 = "0400000000005001";
+        File packP1 = put(new File(ext, "packs/" + P1 + "/pack.tsv"), "p").getParentFile(), layerP1 = put(new File(packP1, "shaders/layer/built.tsv"), "x").getParentFile();
+        File oldP1 = put(new File(packP1, "shaders/v-" + OLD + "/dmsh_vk.lib"), "OLD").getParentFile(), packX1 = put(new File(ext, "packs/" + X1 + "/pack.tsv"), "p").getParentFile();
+        File tempP1 = put(new File(ext, "temp/" + P1 + "/t.bin"), "t").getParentFile(), logP1 = put(new File(ext, "logs/" + P1 + "-20260101-000000.log"), "l");
+        File mesaP1 = put(new File(cache, "vk-" + P1 + "/index"), "m").getParentFile(), tempX1 = put(new File(ext, "temp/" + X1 + "/t.bin"), "t").getParentFile();
+        StorageScan.Listed card = new StorageScan.Listed(P0, "/sdcard/Switch2/p", "/sdcard/Switch2/p-work/android-pack");
+        List<StorageScan.Listed> one = new ArrayList<>(games);
+        one.add(card);
+        List<StorageScan.Item> le = StorageScan.scan(r, one, CUR, upKeep), ge = StorageScan.gameData(r, card, one);
+        check(!listed(le, packP1) && !listed(le, oldP1) && kind(le, layerP1) == StorageScan.Kind.LAYER && kind(le, packX1) == StorageScan.Kind.UNUSED_PACKS, "an edition's setup is in use: " + le);
+        check(listed(ge, packP1) && listed(ge, tempP1) && listed(ge, logP1) && listed(ge, mesaP1) && ge.size() == 4 && !listed(ge, tempX1), "the edition's data goes with its card: " + ge);
+        check(kind(StorageScan.scan(r, games, CUR, upKeep), packP1) == StorageScan.Kind.UNUSED_PACKS, "no card of the game: its edition's setup is unused");
+        List<StorageScan.Listed> own = new ArrayList<>(one), again = new ArrayList<>(one);
+        own.add(new StorageScan.Listed(P1, "/sdcard/Switch2/p1", packP1.getPath()));
+        again.add(new StorageScan.Listed(P0, "/sdcard/Switch2/p2", "/sdcard/Switch2/p2-work/android-pack"));
+        check(StorageScan.gameData(r, card, own).isEmpty(), "an edition with a card of its own keeps its data");
+        check(!listed(StorageScan.gameData(r, card, again), packP1), "a second card of the game still plays the edition's pack");
+        check(StorageScan.programOf(P1, P0) && !StorageScan.programOf(P0, P0) && !StorageScan.programOf(P1, P1) && !StorageScan.programOf(X1, P0) && !StorageScan.programOf("x", P0), "programOf");
 
         // Deletion: everything listed and A's data; an item pointing at a save is refused; every save and the link's target stay
         List<StorageScan.Item> all = new ArrayList<>(l);
@@ -144,6 +170,7 @@ public final class StorageScanJvmTest {
         all.add(new StorageScan.Item(StorageScan.Kind.OLD_LOGS, new File(ext, "custom"), "forged", 4));
         StorageScan.Result res = StorageScan.delete(r, StorageScan.distinct(all));
         check(res.problems.size() == 2, "two refused: " + res.problems);
+        check(!mesaA.exists() && !mesaB.exists() && unrelated.isFile(), "only titled Mesa caches removed");
         check(!packA.exists() && !oldLib.exists() && !packB.exists() && !fb.exists() && !log1.exists() && !aocA.exists() && !Files.exists(new File(aocA, "dlc.nca").toPath()), "removed");
         check(new File(saveA, "save.bin").isFile() && new File(ext, "saves/" + A + "_device/d.bin").isFile() && new File(ext, "save-backups/" + A + "/20260101-000000/main/save.bin").isFile()
                 && new File(files, "save/" + A + "/save.bin").isFile() && new File(pickedInTemp, "s.bin").isFile() && new File(picked, "s.bin").isFile()

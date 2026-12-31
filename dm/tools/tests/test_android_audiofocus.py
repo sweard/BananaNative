@@ -34,17 +34,17 @@ class Wiring(unittest.TestCase):
         resume = t[t.index('protected void onResume()'):t.index('protected void onPause()')]
         self.assertLess(resume.index('resumedNow = true'), resume.index('if (!started) return'))
         setup = t.split('private void hostSetup() {', 1)[1].split('\n    }', 1)[0]
-        self.assertRegex(setup, r'if \(resumedNow\) \{\s*(?://[^\n]*\n\s*)?Native\.lifecycle\(3\);')
+        self.assertRegex(setup, r'if \(resumedNow\) \{\s*(?://[^\n]*\n\s*)?lifecycle\.post\(3\);')
 
     def test_activity_uses_it(self):
         t = ACTIVITY.read_text(encoding='utf-8')
         self.assertIn('setOnAudioFocusChangeListener(this::focusChanged, ui)', t)
         self.assertIn('boolean intr = focusState.changed(f, !stopped);', t)   # the listener goes through AudioFocus, which is told whether the game is on screen
-        self.assertIn('Native.audioInterrupt(intr);', t)
+        self.assertIn('lifecycle.audio(intr, Native::audioInterrupt);', t)
         self.assertIn('focusState.requested(g)', t)                          # every request's answer is recorded
         start = t[t.index('protected void onStart()'):t.index('protected void onResume()')]
         self.assertIn('focusState.askAgain()', start)                        # the return asks again
-        self.assertLess(start.index('focusState.askAgain()'), start.index('Native.lifecycle(2)'))   # before the host resumes the sound
+        self.assertLess(start.index('focusState.askAgain()'), start.index('lifecycle.post(2)'))   # before the host resumes the sound
 
     def test_constants_match_android(self):
         # AudioManager.AUDIOFOCUS_GAIN / _LOSS / _LOSS_TRANSIENT / _LOSS_TRANSIENT_CAN_DUCK
@@ -56,7 +56,7 @@ class Wiring(unittest.TestCase):
 class AudioFocusJvm(unittest.TestCase):
     def test_jvm(self):
         with tempfile.TemporaryDirectory() as d:
-            c = subprocess.run(['javac', '-Xlint:all', '-Werror', '-encoding', 'UTF-8', '-d', d, str(SRC), str(TEST)], capture_output=True, text=True)
+            c = subprocess.run(['javac', '-Xlint:all', '-Werror', '-encoding', 'UTF-8', '-d', d, str(SRC), str(SRC.with_name('HostLifecycle.java')), str(TEST)], capture_output=True, text=True)
             self.assertEqual(c.returncode, 0, c.stderr)
             r = subprocess.run(['java', '-cp', d, 'dev.nxnative.android.AudioFocusJvmTest'], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
