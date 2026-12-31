@@ -42,6 +42,13 @@ class SocTemp(unittest.TestCase):
         self.assertEqual(self.read({**THOR, 'gpuss-4': 81000}), '81.0')
         self.assertEqual(self.read({'cpu-0-0': None, 'gpuss-0': 50300, 'battery': 24000}), '50.3')   # a sensor without a reading
 
+    def test_hardware_trip_zones(self):
+        trips = {'cpu-hw-trip-0': 95000, 'cpu-hw-trip-1': 95000}
+        self.assertEqual(self.read({**trips, 'cpu-0-5-0': 65600, 'gpuss-7': 69300}), '69.3')
+        self.assertEqual(self.read({**trips, 'battery': 36600}), 'NaN')
+        self.assertEqual(self.read({'GPU_HW_TRIP_0': 105000, 'cpu-0-5-0': 95000}), '95.0')
+        self.assertEqual(self.read({**trips, 'gpuss-7': 97800}), '97.8')
+
     def test_other_makers_names(self):   # from their kernels' sources, not seen on a phone here
         for name in ('mtktscpu', 'soc_max', 'BIG', 'G3D', 'cpu-thermal', 'soc_thermal', 'tsens_tz_sensor3', 'gpuss-0-usr'):
             self.assertEqual(self.read({name: 63000, 'battery': 24000}), '63.0', name)

@@ -17,6 +17,8 @@ import java.util.regex.Pattern;
 final class SocTemp {
     /** Sensor names: Qualcomm (cpuss-0, cpu-1-10, gpuss-7, cpu-0-0-usr, tsens_tz_sensor3), MediaTek (mtktscpu, soc_max), Exynos and Tensor (BIG, MID, LITTLE, G3D), and the generic cpu-thermal, soc_thermal */
     private static final Pattern SENSOR = Pattern.compile("(?i)(mtkts)?(cpu|gpu).*|soc[-_].*|tsens_tz_sensor\\d+|big|mid|little|g3d");
+    // Zones such as cpu-hw-trip-0 expose a fixed trip threshold in temp. A live sensor can legitimately reach the same temperature.
+    private static final Pattern HW_TRIP = Pattern.compile("(?i)[-_]hw[-_]trip(?:[-_]|$)");
 
     private final File root;
     private List<File> sensors;   // the temp files of the chip's sensors, found at the first read; one that is off now (a sleeping GPU) may give a reading later
@@ -40,7 +42,7 @@ final class SocTemp {
         if (zones == null) return out;
         for (File z : zones) {
             String type = text(new File(z, "type"));
-            if (type != null && SENSOR.matcher(type).matches()) out.add(new File(z, "temp"));
+            if (type != null && SENSOR.matcher(type).matches() && !HW_TRIP.matcher(type).find()) out.add(new File(z, "temp"));
         }
         return out;
     }

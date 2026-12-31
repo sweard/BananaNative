@@ -137,6 +137,10 @@ So `game.tsv` recommends Turnip on a phone whose own driver is Qualcomm's (`reco
 - **The UI:** the game draws its HUD into the window image after the NDSR upscaler. The picture without UI is the window rectangle the SGSR stand-in (`DM_VK_NDSR=4`, the default) has just written, the UI layer its difference from the presented crop, and the layer's alpha the HUD's coverage in the window's alpha.
 - **Build:** the UI route needs the engine's own generated headers (`fgmv/spv.py`, `fgui/spv.py`); without them it is off. The Android build generates the NDSR headers it uses (interface 3).
 
+## Found on this game
+
+- [The SoC overlay stays at 95 °C](../../../docs/reference/frame-rate.md#the-soc-overlay-stays-at-95-c) (resolved).
+
 ## Open
 
 - Whether main draws with any Switch 1-format shader or one of the six left-out control sections ([Files](#files)): no missing-shader line seen in the runs so far [I: not every area visited].

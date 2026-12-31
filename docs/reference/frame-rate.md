@@ -727,6 +727,13 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 - **Fix:** `SocTemp` reads the kernel's sensors, `/sys/class/thermal/thermal_zone<n>`, and takes the hottest whose `type` names the CPU, the GPU or the chip. The short form shows it, and the long form has it as an item of its own (`SoC 64°C`). Whether an app may read them is the phone maker's SELinux policy: Qualcomm's lets every app but isolated ones. Without a reading the short form shows `battery 27°C`.
 - **Found on:** AYN Thor (Snapdragon 8 Gen 2, Android 13). The names of MediaTek, Exynos and Tensor sensors are from their kernels and were not tried on a phone.
 
+### The SoC overlay stays at 95 °C
+
+- **Symptom:** The overlay shows 95 °C even while the hottest CPU or GPU sensor reads below 50 °C.
+- **Cause:** The kernel exposes `cpu-hw-trip-0` and `cpu-hw-trip-1` as thermal zones. Each reports its fixed `trip_point_0_temp` in `temp` (95000 on the Find X9 Ultra). Both matched the CPU sensor filter and dominated the maximum.
+- **Fix:** `SocTemp` excludes hardware trip zones by type during discovery. Live readings at or above the threshold still count. If no readable sensor remains, the short overlay uses its labelled battery fallback.
+- **Found on:** [Xenoblade Chronicles 3 – Nintendo Switch 2 Edition](../../dm/games/040074F013262001/README.md#found-on-this-game), OPPO Find X9 Ultra, Android 17.
+
 ### The present's scaling of the window to the screen: one pass, or the display's own scaler
 
 - **Symptom:** (Android) with the picture scaled up to the screen, FSR 1 at the present costs two full-screen passes on every presented image, generated frames included: on a OnePlus Pad 3 Fire Emblem: Fortune's Weave's 2048x1152 window becomes 3392x1908 through EASU into an intermediate image and RCAS into the swapchain image, about 21 M fragment and clear operations and 94 MB of traffic per image, about as much as the whole frame-generation chain (estimate from the pass sizes, not measured). A game on the DLSS stand-in had no choice of its own for this step: it followed the stored Upscaler choice (Nearest, Bilinear or FSR 1).
