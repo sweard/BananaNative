@@ -1,0 +1,68 @@
+docs/reference/rendering.md
+  s_e6f3a9cfd31b88::t_07c196076f684e 2791-2797
+dm/gfx/vk_android/vka_present_fit.h
+  s_e6f3a9cfd31b88::t_bf95f9da320070 27,34,54-64,66-77,84
+  s_e6f3a9cfd31b88::t_d5992fa3c4ac37 40-41,44,65
+  s_e6f3a9cfd31b88::t_5f93300f55a532 6,26,28-33,35-39,42-43,45-53,78-83,85-92
+docs/env_switches.tsv
+  s_ebbe8cb1e27719::t_336fb63de4f539 839
+dm/gfx/vk_android/vka_dlss.c
+  s_e6f3a9cfd31b88::t_cee2a217b812ce 153-154,159,162-163,167,171,175
+dm/host/tests/t_android_input.c
+  s_e6f3a9cfd31b88::t_7adbf5c81f4753 257,269-281
+  s_e6f3a9cfd31b88::t_f02142f97633a4 241-256,258-268,282,286
+dm/gfx/vk_android/sgsr/vka_vela_sgsr.h
+  s_e6f3a9cfd31b88::t_ac4beada63dbc4 6,14-23,43-108,110-118,120-266,268,270-289,291-499,501,503-522,524-548,550,552-613
+dm/gfx/vk_android/vka_draw.c
+  s_e6f3a9cfd31b88::t_d5992fa3c4ac37 4593-4596
+  s_e6f3a9cfd31b88::t_bf95f9da320070 4172
+  s_e6f3a9cfd31b88::t_f4896c11db324b 973-980,982-983,989,1011-1012,3576-3583,3586,3590,4160-4162
+  s_e6f3a9cfd31b88::t_ba942125c630a4 295,981,4169-4171,4173-4175,4578-4584,4588,4602-4603,4608,4627
+docs/advanced_settings.tsv
+  s_ebbe8cb1e27719::t_336fb63de4f539 841
+dm/gfx/vk_android/vka_present.c
+  s_e6f3a9cfd31b88::t_7adbf5c81f4753 970
+  s_e6f3a9cfd31b88::t_ba942125c630a4 969,1532
+  s_e6f3a9cfd31b88::t_9aae290f0351fb 968,971-976,1453-1456,1523-1531,1533-1534,1548-1549
+docs/agents/symptoms.md
+  s_ebbe8cb1e27719::t_bbb26bac547923 1371
+dm/gfx/vk_android/vka.h
+  s_e6f3a9cfd31b88::t_9aae290f0351fb 15,373,426-435
+  s_e6f3a9cfd31b88::t_cee2a217b812ce 557
+  s_e6f3a9cfd31b88::t_d5992fa3c4ac37 558
+  s_e6f3a9cfd31b88::t_ba942125c630a4 436
+dm/gfx/vk_android/vka_exec.c
+  s_e6f3a9cfd31b88::t_bf95f9da320070 1917-1921,1925
+  s_e6f3a9cfd31b88::t_f4896c11db324b 1380
+  s_e6f3a9cfd31b88::t_d5992fa3c4ac37 1975-1977,1981
+dm/games/040074F013262001/README.md
+  s_e6f3a9cfd31b88::t_07c196076f684e 54-55,144
+dm/gfx/vk_android/vka_tex.c
+  s_e6f3a9cfd31b88::t_9aae290f0351fb 2802-2810
+dm/gfx/vk_android/sgsr/vela_sgsr.comp
+  s_e6f3a9cfd31b88::t_cee2a217b812ce 9,13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6c9a3582aaa1256ba234e0a241b48a56fe37e3a7",
+  "prompts": {},
+  "sessions": {
+    "s_e6f3a9cfd31b88": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c9e3-c7e4-7b72-8a4f-3bf040a56439",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_ebbe8cb1e27719": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a2c9e3-c7e4-7b72-8a4f-3bf040a56439",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
