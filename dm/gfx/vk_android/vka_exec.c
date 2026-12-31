@@ -1377,6 +1377,7 @@ static void clear_color(const p_clear_color *c) {
     if (lv >= im->levels || !nl) return;
     VkRect2D rc; int part = scissored(im, lv, &rc);
     if (!rc.extent.width) return;
+    if (part && !lv && !l0 && vka_fit_active(&im->fit, vka_exec_frame()) && !vka_fit_scissor(&im->fit.window, &rc)) return;
     vka_fmt fl = f; fl.srgb = 0;   // in a pass the attachment is the sRGB view: the clear colour stays linear there
     vka_pclear pc = {c->index, im, f.vk, VK_IMAGE_ASPECT_COLOR_BIT, lv, l0, nl, rc, !part, {.color = color_value(&f, c->rgba)}, {.color = color_value(&fl, c->rgba)}};
     vka_img_written(im); g_stat_ops++;
@@ -1913,10 +1914,15 @@ static void copy_t2t(const p_copy_t2t *c) {
     } else if (c->sr.width == c->dr.width && c->sr.height == c->dr.height && !(c->flags & (NVN_COPY_FLAGS_MIRROR_X_BIT | NVN_COPY_FLAGS_MIRROR_Y_BIT | NVN_COPY_FLAGS_MIRROR_Z_BIT))
                && s->samples == d->samples && s->f.bpb == d->f.bpb && s->f.bw == d->f.bw && s->f.bh == d->f.bh) {
         VkImageCopy r = {ss, {c->sr.xoffset, c->sr.yoffset, s3 ? c->sr.zoffset : 0}, ds, {c->dr.xoffset, c->dr.yoffset, d3 ? c->dr.zoffset : 0}, {(uint32_t)c->sr.width, (uint32_t)c->sr.height, s3 ? (uint32_t)nz : 1}};
+        if (s != d && sa == VK_IMAGE_ASPECT_COLOR_BIT && !sl && !dl && !s3 && !d3 && nz == 1 && !ss.baseArrayLayer && !ds.baseArrayLayer &&
+            !r.srcOffset.x && !r.srcOffset.y && !r.dstOffset.x && !r.dstOffset.y && s->samples == 1 && s->f.bw == 1 && s->f.bh == 1 &&
+            s->f.vk == d->f.vk && vka_fit_copy(&s->fit, &d->fit, vka_exec_frame(), c->sr.width, c->sr.height)) {
+            r.extent.width = d->fit.window.dw; r.extent.height = d->fit.window.dh;
+        }
         if (s->f.bw > 1 || s->f.bh > 1) {
             if (!copy_t2t_blocks(s, d, &r)) return;
         } else vk.vkCmdCopyImage(g_cb, s->img, VK_IMAGE_LAYOUT_GENERAL, d->img, VK_IMAGE_LAYOUT_GENERAL, 1, &r);
-        vka_fgui_t2t(s, d, c->sr.xoffset, c->sr.yoffset, c->dr.xoffset, c->dr.yoffset, c->sr.width, c->sr.height, c->flags, "copy");
+        vka_fgui_t2t(s, d, c->sr.xoffset, c->sr.yoffset, c->dr.xoffset, c->dr.yoffset, r.extent.width, r.extent.height, c->flags, "copy");
     } else {   // a scaled, mirrored or format-changing copy: a blit (filtered with LINEAR_FILTER), or a draw into a depth format that is no blit destination (vka_t2tpath.h)
         VkFormatProperties dp; vk.vkGetPhysicalDeviceFormatProperties(V.pd, d->f.vk, &dp);
         int path = t2t_path(0, s->f.kind, d->f.kind, s->f.bw > 1 || d->f.bw > 1, s->samples > 1 || d->samples > 1, (dp.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT) != 0);
@@ -1966,13 +1972,13 @@ static VelaImage vela_input(vka_img *im, VkFormat fmt, VkImageAspectFlags aspect
 static vka_sr_pair sr_pair;
 static VkImageView sr_rgb;
 
-int vka_fsr4_sgsr(VkCommandBuffer cb, const vka_img *src, VkImageView alpha, VkImageView dst, uint32_t w, uint32_t h) {
-    if (!sr_rgb || !alpha || !dst || !src->gpu_owned || src->cpu_dirty ||
-        !vka_sr_matches(sr_pair, src->serial, vka_replay_frame(), src->gpu_writes, w, h)) return 0;
+int vka_fsr4_sgsr(VkCommandBuffer cb, const vka_img *src, const vka_img *dst, VkImageView alpha, VkImageView out, uint32_t w, uint32_t h) {
+    if (!sr_rgb || !alpha || !out || !src->gpu_owned || src->cpu_dirty ||
+        !vka_sr_matches(sr_pair, src->serial, vka_replay_frame(), src->gpu_writes, dst->w, dst->h)) return 0;
     VkImageView rgb = sr_rgb;
     sr_rgb = VK_NULL_HANDLE;
     vka_enc_sync();
-    if (!vka_dlss_sgsr(cb, rgb, alpha, dst, w, h)) return 0;
+    if (!vka_dlss_sgsr(cb, rgb, alpha, out, w, h)) return 0;
     sr_next_frame = sr_pair.frame + 1;
     static unsigned count;
     if (!(count++ % 120)) VLOG("FSR 4 + SGSR 1: 1920x1080 -> %ux%u, guest %ux%u, chunk %d", w, h, src->w, src->h, g_chunk_draws);

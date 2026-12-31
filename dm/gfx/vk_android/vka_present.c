@@ -965,6 +965,15 @@ static void picture_win(int ww, int wh, int cw, int ch, int fr[4]) {
     int fw = cw; { const char *pa = VKA_ENV_STR("DM_VK_PICTURE_ASPECT"); int aw = 0, ah = 0; if (pa && sscanf(pa, "%d:%d", &aw, &ah) == 2 && aw > 0 && ah > 0) fw = (int)((long)ch * aw / ah); }
     vka_fit_rect(ww, wh, fw, ch, stretch_wanted(), picture_size(), g_place_x, g_place_y, fr);
 }
+// Replay thread. Read only the published, display-oriented extent and the live fit controls.
+int vka_present_ndsr_fit(const vka_img *im, const int rc[4], vka_fit_map *map) {
+    if (!vka_fit_matches(&im->fit.window, rc) || !VKA_ENV("DM_VK_NDSR_FIT", 1) || !VKA_ENV("DM_VK_NDSR_RECT", 1)) return 0;
+    int ew, eh, fr[4];
+    vka_present_display_size(&ew, &eh);
+    if (!ew || !eh) return 0;
+    picture_win(ew, eh, rc[2], rc[3], fr);
+    return vka_fit_plan(&im->fit, vka_exec_frame(), rc, fr[2], fr[3], map);
+}
 static void picture_buf(int ew, int eh, int cw, int ch, int fr[4]) {   // within 2 pixels of the crop's size it is the crop's size (a copy, no scaling)
     double fx = (double)ew / g_win_ew, fy = (double)eh / g_win_eh;
     int bx = (int)(fr[0] * fx + 0.5), by = (int)(fr[1] * fy + 0.5), bw = (int)(fr[2] * fx + 0.5), bh = (int)(fr[3] * fy + 0.5);
@@ -1441,8 +1450,10 @@ static void *present_main(void *arg) {
         for (int g = 0; g < ng; g++) {
             pq_item gi = it;
             gi.src = gen[g];
-            gi.fit_w = it.has_crop && it.crop[2] > 0 && it.crop[3] > 0 ? it.crop[2] : (int)it.t.d.width;
-            gi.fit_h = it.has_crop && it.crop[2] > 0 && it.crop[3] > 0 ? it.crop[3] : (int)it.t.d.height;
+            if (!gi.fit_w) {
+                gi.fit_w = it.has_crop && it.crop[2] > 0 && it.crop[3] > 0 ? it.crop[2] : (int)it.t.d.width;
+                gi.fit_h = it.has_crop && it.crop[2] > 0 && it.crop[3] > 0 ? it.crop[3] : (int)it.t.d.height;
+            }
             gi.has_crop = 0; gi.ticket = 0; gi.fence = gen_fence; gi.hold = hold; gi.first = !g && !early;
             vka_fps_note(present_one(&gi, ng == 1 && !early), 1);
         }
@@ -1509,6 +1520,18 @@ uint64_t vka_present_fill(uint64_t tk, const tex_t *t, double period_s, const in
     uint64_t perf = taken ? now_ns() : 0;
     if (!post) vka_perf_frame(period_s);
     uint64_t reported = taken && !post ? now_ns() : 0;
+    int src[4] = {0, 0, (int)t->d.width, (int)t->d.height};
+    if (crop && crop[2] > 0 && crop[3] > 0) memcpy(src, crop, sizeof src);
+    int logical_w = src[2], logical_h = src[3];
+    int fitted = vka_tex_fit_present(t->serial, frame, src);
+    if (fitted) {
+        crop = src;
+        static int last_w, last_h;
+        if (last_w != src[2] || last_h != src[3]) {
+            last_w = src[2]; last_h = src[3];
+            VLOG("NDSR display fit: present and frame generation %dx%d -> %dx%d at %d,%d", logical_w, logical_h, src[2], src[3], src[0], src[1]);
+        }
+    }
     pthread_mutex_lock(&g_pmu);
     if (!g_thread_up || tk <= g_pq_fill) {
         pthread_mutex_unlock(&g_pmu);
@@ -1522,7 +1545,8 @@ uint64_t vka_present_fill(uint64_t tk, const tex_t *t, double period_s, const in
     // (fence N+2 never reached at N, android-perf c1ff15fa, three runs), and the compositor waiting on the frame restarted the system server
     uint64_t fence = vka_fence_queued();
     it->cr_ticket = tk; it->cr_fence = fence; it->frame = frame;
-    it->ticket = tk; it->fence = fence; it->src = NULL; it->hold = 0; it->fit_w = it->fit_h = 0; it->own = 0;
+    it->ticket = tk; it->fence = fence; it->src = NULL; it->hold = 0; it->own = 0;
+    it->fit_w = fitted ? logical_w : 0; it->fit_h = fitted ? logical_h : 0;
     g_filled[tk % PRING].n = tk; g_filled[tk % PRING].ns = now_ns(); g_filled[tk % PRING].fence = fence;
     uint64_t res = vka_fence_last();
     if (res > it->fence && !vka_worker_on()) { static _Atomic uint64_t n; uint64_t k = atomic_fetch_add(&n, 1) + 1;

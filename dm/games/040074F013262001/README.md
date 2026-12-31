@@ -51,6 +51,8 @@ The launcher shows three rows, as for a `render_cfg` game, in Game settings and 
 - The launcher sends `DM_WINDOW_SIZE`, `DM_GFX_QUALITY`, `DM_OPMODE` and, docked, `DM_DOCKED_SR_IDX` (plus `DM_DOCKED_RENDER_PCT` for a factor row), and `DM_WINDOW_DISPLAY`. An older stored Game resolution value is reset once to Original / Balanced / Quality. `DM_WINDOW_TABLE=0` gives the game's own sizes.
 - The docked index sites and the render factor words (`docked_sr.h` `DSR_ROWS`) are specific to main d93b70bc; each word is checked before any write.
 
+**Android spatial output** [V, main d93b70bc]. The table describes the game's requested crop. At a 2560x1440 visible picture the Vulkan replay fitted 864p Balanced, 1080p Balanced and Performance, 1440p Performance and Ultra performance, and 1800p Ultra performance to that picture. The game's temporal outputs stayed at their selected resolutions. 720p Balanced already matched, and 1080p Ultra performance kept its smaller 2304x1296 crop. See [the spatial pass on a smaller display](../../../docs/reference/rendering.md#the-spatial-upscaler-draws-beyond-the-visible-picture).
+
 ## Aspect ratio
 
 Game settings › **Aspect ratio** (`game.tsv` `aspect` rows: `21:9`, `4:3`, `10:9`, `1:1`, plus the launcher's automatic **Screen shape** option matching the device display via `DM_VK_PICTURE_ASPECT=<w>:<h>`) is implemented in `dm/host/android/xc3_wide.c` using 17 observation gates (`OBS_XC3_WIDE = 48`) in [`patches.py`](patches.py) for `main` v786432 (`d93b70bcb9347c11c815f29b6f18bda0`):
@@ -139,6 +141,7 @@ So `game.tsv` recommends Turnip on a phone whose own driver is Qualcomm's (`reco
 
 ## Found on this game
 
+- [The spatial upscaler draws beyond the visible picture](../../../docs/reference/rendering.md#the-spatial-upscaler-draws-beyond-the-visible-picture) (resolved for the window path).
 - [The SoC overlay stays at 95 °C](../../../docs/reference/frame-rate.md#the-soc-overlay-stays-at-95-c) (resolved).
 
 ## Open

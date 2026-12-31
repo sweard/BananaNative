@@ -292,6 +292,7 @@ VkDescriptorSet vka_draw_set_alloc(VkDescriptorSetLayout l) {
 typedef struct { uint64_t id; uint8_t has_v; view_t v; } rt_att;
 typedef struct { uint8_t n; int has; rt_att c[8], d; } rt_key;
 static struct {
+    vka_fit_map fit;   // Spatial output coordinates, only for draws into this window after the spatial pass
     int on, classic; VkRect2D area; uint32_t full_w, full_h, layers, samples; int area_cut;   // classic: begun as a VkRenderPass (DM_VK_CLASSIC_RP); area_cut: the DM_VK_RP_AREA mode that narrowed the area (rp_area_fits checks by it)
     int depth_color;   // slot zero is private to the depth-only driver workaround
     int mask_color;    // the same for a pass without colour targets whose pixel shaders discard
@@ -969,12 +970,23 @@ static int rp_begin(const p_set_rt *rt, int has_rt, const p_scissor *sc, int has
     }
     R.full_w = w; R.full_h = h; R.area_cut = 0;
     uint32_t aw = w, ah = h;
+    if (R.nci == 1 && !R.clv[0] && !R.cl0[0] && vka_fit_active(&R.cim[0]->fit, vka_exec_frame())) {
+        R.fit = R.cim[0]->fit.window;
+        uint32_t right = R.fit.x + R.fit.dw, bottom = R.fit.y + R.fit.dh;
+        if (right < aw) aw = right;
+        if (bottom < ah) ah = bottom;
+        static int last_w, last_h;
+        if (last_w != R.fit.w || last_h != R.fit.h) {
+            last_w = R.fit.w; last_h = R.fit.h;
+            VLOG("NDSR display fit: window draws %dx%d -> %dx%d, area %ux%u", R.fit.w, R.fit.h, R.fit.dw, R.fit.dh, aw, ah);
+        }
+    }
     // A pass that loads its attachments (no pending clears) over a large target bounds its renderArea to the far corner of what its first draw reaches, so a tiler loads and
     // stores only those pixels (DM_VK_RP_AREA). 1 (default): targets of at least 16M pixels (Splatoon Raiders' 6400x6400 ink map) and a scissor covering at most half of them.
     // 2: targets of at least 1M pixels and viewport 0 intersected with the scissor covering at most three quarters of them (vka_rp_area.h: ELDEN RING's 1152x648 dynamic
     // resolution inside 1920x1080). A later draw or clear outside the area ends the pass; targets with two such misses in a submission keep the whole target for the rest of it
     int mode = VKA_ENV("DM_VK_RP_AREA", 1);
-    if (mode > 0 && !PC.n && !d->rast_discard && (uint64_t)w * h >= (mode == 1 ? 16ull << 20 : 1ull << 20) && !rp_miss_held(rt, has_rt)) {
+    if (!R.fit.dw && mode > 0 && !PC.n && !d->rast_discard && (uint64_t)w * h >= (mode == 1 ? 16ull << 20 : 1ull << 20) && !rp_miss_held(rt, has_rt)) {
         if (mode == 1 && has_sc) {
             int64_t x0 = sc->x < 0 ? 0 : sc->x, y0 = sc->y < 0 ? 0 : sc->y, x1 = (int64_t)sc->x + sc->w, y1 = (int64_t)sc->y + sc->h;
             if (x1 > w) x1 = w; if (y1 > h) y1 = h;
@@ -996,7 +1008,8 @@ static int rp_begin(const p_set_rt *rt, int has_rt, const p_scissor *sc, int has
                           : R.dnl == layers && R.dnl == c->nl && (!(c->asp & VK_IMAGE_ASPECT_DEPTH_BIT) || dp) && (!(c->asp & VK_IMAGE_ASPECT_STENCIL_BIT) || sp);
         VkExtent2D e = ci >= 0 ? (ci < 8 ? R.cext[ci] : (VkExtent2D){0, 0}) : R.dext;
         int whole = att && !c->rc.offset.x && !c->rc.offset.y && c->rc.extent.width == w && c->rc.extent.height == h && e.width == w && e.height == h;
-        int inarea = att && (uint32_t)c->rc.offset.x + c->rc.extent.width <= w && (uint32_t)c->rc.offset.y + c->rc.extent.height <= h;
+        int inarea = att && (uint32_t)c->rc.offset.x + c->rc.extent.width <= aw && (uint32_t)c->rc.offset.y + c->rc.extent.height <= ah;
+        if (R.fit.dw && !inarea) { vka_clear_outside(c); continue; }
         if (whole && !nlate) {   // (after a late one it would come first: late too)
             if (ci >= 0) { ca[ci].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR; ca[ci].clearValue = c->in; }
             else { if (c->asp & VK_IMAGE_ASPECT_DEPTH_BIT) { da.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR; da.clearValue.depthStencil.depth = c->in.depthStencil.depth; }
@@ -3559,14 +3572,22 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     }
 
     VkViewport vp = draw_viewport(d);
-    DY_SET(vp, vp, vk.vkCmdSetViewport(g_cb, 0, 1, &vp));
     VkRect2D scr = R.area;
+    // Clip in guest pixels first. Mapping the already flipped viewport also preserves negative heights.
+    if (R.fit.dw) {
+        float sx = (float)R.fit.dw / R.fit.w, sy = (float)R.fit.dh / R.fit.h;
+        vp.x = R.fit.x + (vp.x - R.fit.x) * sx; vp.width *= sx;
+        vp.y = R.fit.y + (vp.y - R.fit.y) * sy; vp.height *= sy;
+        scr.extent = (VkExtent2D){R.full_w, R.full_h};
+    }
+    DY_SET(vp, vp, vk.vkCmdSetViewport(g_cb, 0, 1, &vp));
     if (has_sc && !d->rast_discard) {
         int64_t x0 = sc->x < 0 ? 0 : sc->x, y0 = sc->y < 0 ? 0 : sc->y, x1 = (int64_t)sc->x + sc->w, y1 = (int64_t)sc->y + sc->h;
-        if (x1 > R.area.extent.width) x1 = R.area.extent.width; if (y1 > R.area.extent.height) y1 = R.area.extent.height;
+        if (x1 > scr.extent.width) x1 = scr.extent.width; if (y1 > scr.extent.height) y1 = scr.extent.height;
         if (x1 <= x0 || y1 <= y0) { if (g_rtl_pass && rtl_room()) VLOG("rt log draw %u: fragment %016llx not drawn: empty scissor %d,%d %dx%d", g_rtl_d++, (unsigned long long)(sh[1] ? sh[1]->key : 0), sc->x, sc->y, sc->w, sc->h); return; }   // an empty scissor: nothing drawn
         scr = (VkRect2D){{(int32_t)x0, (int32_t)y0}, {(uint32_t)(x1 - x0), (uint32_t)(y1 - y0)}};
     }
+    if (R.fit.dw && !vka_fit_scissor(&R.fit, &scr)) return;
     { int xs = VKA_ENV("DM_VK_XP_SCISSOR", 0);   // experiment (wrong picture): every draw's scissor cut to xs x xs pixels, to split a pass's GPU time into per-pixel and per-draw work
       if (xs > 0) { if (scr.extent.width > (uint32_t)xs) scr.extent.width = (uint32_t)xs; if (scr.extent.height > (uint32_t)xs) scr.extent.height = (uint32_t)xs; } }
     DY_SET(sc, scr, vk.vkCmdSetScissor(g_cb, 0, 1, &scr));
@@ -4136,12 +4157,21 @@ static int ndsr_sgsr(int tin, int tout, vka_img *a, vka_img *b, VkFormat fb, int
     vka_barrier(g_cb);
     if (!nf_pass(*pp, va, la, vb, lb, pc, (uint32_t)rc[6], (uint32_t)rc[7])) return 0;
     vka_barrier(g_cb);
-    static uint32_t lw, lh, lo, lk; if (a->w != lw || a->h != lh || b->w != lo || (uint32_t)(a0 << 3 | sq << 2 | ns) != lk) {   // logged again at every size or mode change
+    static uint32_t lw, lh, lo, lk; static int out_w, out_h;
+    if (a->w != lw || a->h != lh || b->w != lo || out_w != rc[6] || out_h != rc[7] || (uint32_t)(a0 << 3 | sq << 2 | ns) != lk) {
+        out_w = rc[6]; out_h = rc[7];
         lw = a->w; lh = a->h; lo = b->w; lk = (uint32_t)(a0 << 3 | sq << 2 | ns);
         VLOG("NDSR upscaler replaced by SGSR 1: %dx%d at %d,%d of %ux%u -> %dx%d at %d,%d of %ux%u, input %s, output %s (DM_VK_NDSR: 0 the game's network, 1 the stretch, 2 FSR 1, 3 nearest, 4 SGSR 1)",
              rc[2], rc[3], rc[0], rc[1], a->w, a->h, rc[6], rc[7], rc[4], rc[5], b->w, b->h, sq ? "sqrt(colour), squared at the end" : "linear",
              ns == NS_RGB10 ? "RGB10A2" : ns == NS_RGBA8 ? (a0 ? "RGBA8, alpha 0 (fg_ui_alpha: the HUD's coverage for frame generation's UI layer)" : "RGBA8") : packed ? "packed words (R32_UINT view)" : "floats"); }
     return 1;
+}
+// Publish the mapped rectangle only after the GPU command was recorded. A failed replacement
+// must not move the HUD or the present if the original network runs.
+static void ndsr_done(vka_img *im, VkImageLayout layout, const int rc[8], const vka_fit_map *map, int alpha) {
+    vka_fit_written(&im->fit, vka_exec_frame(), rc + 4, map);
+    vka_fgui_ndsr(g_cb, im, layout, rc + 4, NDSR_RECTS, alpha);
+    g_dispatches++;
 }
 // ---------- Dispatch order ----------
 // NVN orders a dispatch against the work after it only through the game's barriers (nvnCommandBufferBarrier: ORDER_PRIMITIVES, the invalidations), which the replay
@@ -4545,28 +4575,37 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
                 && (fb.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT);
           if (!fmt_ok) VRED("NDSR blit: format %d -> %d cannot be blitted with a linear filter on this device: FSR or the network (DM_VK_NDSR)", a->f.vk, b->f.vk);
         }
+        // Validate the network against its guest rectangles first. All replacement paths
+        // below share the same physical output. The input and the native fallback are untouched.
+        vka_fit_map map = {0};
+        int full_out = fits && !rc[4] && !rc[5] && (uint32_t)rc[6] == b->w && (uint32_t)rc[7] == b->h;
+        if (fits && NDSR_RECTS && a != b && vka_present_ndsr_fit(b, rc + 4, &map)) {
+            rc[6] = map.dw; rc[7] = map.dh;
+        }
         // A promoted reconstruction belongs to this exact full-image pair. Consume it before the generic RGBA8 SGSR pass.
         if (fits && mode == 4 && !sq && fa == VK_FORMAT_R8G8B8A8_UNORM && fb == fa && a->f.vk == fa && b->f.vk == fb &&
             (VKA_ENV("DM_VK_GSR2_OUTPUT", 0) || VKA_ENV("DM_VK_FSR4_SGSR", 0)) &&
-            !rc[0] && !rc[1] && !rc[4] && !rc[5] && (uint32_t)rc[2] == a->w && (uint32_t)rc[3] == a->h &&
-            (uint32_t)rc[6] == b->w && (uint32_t)rc[7] == b->h && (b->usage & VK_IMAGE_USAGE_TRANSFER_DST_BIT)) {
+            full_out && !rc[0] && !rc[1] && (uint32_t)rc[2] == a->w && (uint32_t)rc[3] == a->h && (b->usage & VK_IMAGE_USAGE_TRANSFER_DST_BIT)) {
           VkImageLayout la = VK_IMAGE_LAYOUT_GENERAL, lb = VK_IMAGE_LAYOUT_GENERAL;
           VkImageView va = vka_tex_id_view_rec(tin, g_cb, 1, 0, &la), vb = vka_tex_id_view_rec(tout, g_cb, 1, 1, &lb);
           if (la == VK_IMAGE_LAYOUT_GENERAL && lb == VK_IMAGE_LAYOUT_GENERAL && va && vb) {
             vka_barrier(g_cb);
-            if (vka_gsr2_output(g_cb, a, b, va, vb) || vka_fsr4_sgsr(g_cb, a, va, vb, b->w, b->h)) { vka_fgui_ndsr(g_cb, b, VK_IMAGE_LAYOUT_GENERAL, rc + 4, NDSR_RECTS, 0); g_dispatches++; return; }
+            if (vka_gsr2_output(g_cb, a, b, va, vb, rc[6], rc[7]) || vka_fsr4_sgsr(g_cb, a, b, va, vb, rc[6], rc[7])) {
+                ndsr_done(b, VK_IMAGE_LAYOUT_GENERAL, rc, &map, 0);
+                return;
+            }
           }
         }
         // Each stand-in that ran tells frame generation's UI layer (vka_fgui.c, fg_ui_src ndsr: nothing without it) the window rectangle it wrote, the picture without UI
         // fg_ui_alpha 1: SGSR writes the window's alpha 0, decided once here for the frame's snapshot (fgr_ui_alpha: the key, interface 3, the RGBA8 store, the route, frame generation on and available, the UI layer pass)
         int ui_a = 0, ui_r = fits && mode == 4 && vka_fgui_ndsr_route(&ui_a), a0 = ui_r && fgr_ui_alpha(ui_a, VKA_NDSR_SGSR_ABI, ns_store(fb) == NS_RGBA8, ui_r, vka_fg_on(), vka_fgui_ndsr_pass());
-        if (fits && mode == 4 && ndsr_sgsr(tin, tout, a, b, fb, sq, rc, a0)) { vka_fgui_ndsr(g_cb, b, VK_IMAGE_LAYOUT_GENERAL, rc + 4, NDSR_RECTS, a0); g_dispatches++; return; }   // SGSR 1, else FSR 1
-        if (fits && mode == 4 && ndsr_fsr(tin, tout, a, b, fb, sq, 0, rc)) { vka_fgui_ndsr(g_cb, b, VK_IMAGE_LAYOUT_GENERAL, rc + 4, NDSR_RECTS, 0); g_dispatches++; return; }
+        if (fits && mode == 4 && ndsr_sgsr(tin, tout, a, b, fb, sq, rc, a0)) { ndsr_done(b, VK_IMAGE_LAYOUT_GENERAL, rc, &map, a0); return; }
+        if (fits && mode == 4 && ndsr_fsr(tin, tout, a, b, fb, sq, 0, rc)) { ndsr_done(b, VK_IMAGE_LAYOUT_GENERAL, rc, &map, 0); return; }
         // FSR 1, or for sqrt(colour) every mode (a blit cannot square), as compute passes; then the blit; else the network
         // A blit of part of the input may sample the texels beside it (Vulkan clamps a blit's filter at the image's edges only): the bilinear or nearest pass instead, whose
         // taps stay inside the rectangle. Where that pass cannot run either, the network does: never the blit
         int crop_in = rc[0] || rc[1] || (uint32_t)rc[2] != (a ? a->w : 0) || (uint32_t)rc[3] != (a ? a->h : 0);
-        if (fits && (mode == 2 || sq || crop_in) && ndsr_fsr(tin, tout, a, b, fb, sq, mode == 2 ? 0 : mode == 3 ? 2 : 1, rc)) { vka_fgui_ndsr(g_cb, b, VK_IMAGE_LAYOUT_GENERAL, rc + 4, NDSR_RECTS, 0); g_dispatches++; return; }
+        if (fits && (mode == 2 || sq || crop_in) && ndsr_fsr(tin, tout, a, b, fb, sq, mode == 2 ? 0 : mode == 3 ? 2 : 1, rc)) { ndsr_done(b, VK_IMAGE_LAYOUT_GENERAL, rc, &map, 0); return; }
         if (fits && crop_in) {
           static uint64_t seen[16]; int k = 0; for (; k < 16 && seen[k] && seen[k] != sh[5]->key; k++) {}
           if (k < 16 && !seen[k]) { seen[k] = sh[5]->key; VLOG("NDSR network %016llx: no crop-aware pass ran for its %dx%d at %d,%d of %ux%u input (a blit could sample beside it): the network runs",
@@ -4585,8 +4624,7 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
           static uint32_t lw, lh, lo; if (a->w != lw || a->h != lh || b->w != lo) { lw = a->w; lh = a->h; lo = b->w; noted = 0; }   // logged again at every size change
           { static uint64_t seen[16]; int k = 0; for (; k < 16 && seen[k] && seen[k] != sh[5]->key; k++) {} if (k < 16 && !seen[k]) { seen[k] = sh[5]->key; VLOG("NDSR network %016llx replaced by a linear blit (%dx%d at %d,%d of %ux%u -> %dx%d at %d,%d of %ux%u)", (unsigned long long)sh[5]->key, rc[2], rc[3], rc[0], rc[1], a->w, a->h, rc[6], rc[7], rc[4], rc[5], b->w, b->h); } }
           if (noted++ < 1) VLOG("NDSR upscaler replaced by a linear blit: texture %d (%dx%d at %d,%d of %ux%u) -> image %d (%dx%d at %d,%d of %ux%u), layouts %d -> %d (DM_VK_NDSR=0: the network)", tin, rc[2], rc[3], rc[0], rc[1], a->w, a->h, tout, rc[6], rc[7], rc[4], rc[5], b->w, b->h, la, lb);
-          vka_fgui_ndsr(g_cb, b, lb, rc + 4, NDSR_RECTS, 0);
-          g_dispatches++;
+          ndsr_done(b, lb, rc, &map, 0);
           return;
         }
       } }

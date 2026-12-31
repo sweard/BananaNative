@@ -150,30 +150,29 @@ int vka_dlss_sgsr(VkCommandBuffer cb, VkImageView rgb, VkImageView alpha, VkImag
     }
     VkImageView v[4] = {rgb, alpha};
     VkSampler sm[4] = {D.ls, D.ls};
-    uint32_t pc[32] = {0};
-    dpass(cb, P_SGSR, v, sm, dst, VK_NULL_HANDLE, pc, w, h);
-    return 1;
+    uint32_t pc[32] = {w, h};
+    return dpass(cb, P_SGSR, v, sm, dst, VK_NULL_HANDLE, pc, w, h);
 }
 
 // Consume once, only for the matching full RGBA8 upscale. RCAS already reconstructed alpha at the
 // direct output size. SGSR takes alpha from the guest rectangle as in the FSR 4 path.
-int vka_gsr2_output(VkCommandBuffer cb, const vka_img *src, const vka_img *dst, VkImageView alpha, VkImageView out) {
+int vka_gsr2_output(VkCommandBuffer cb, const vka_img *src, const vka_img *dst, VkImageView alpha, VkImageView out, uint32_t w, uint32_t h) {
     if (!D.pair.serial || !alpha || !out || !src->gpu_owned || src->cpu_dirty ||
         !vka_sr_matches(D.pair, src->serial, vka_replay_frame(), src->gpu_writes, dst->w, dst->h)) return 0;
-    int direct = D.r.w == dst->w && D.r.h == dst->h;
-    if (!direct && D.r.h != 1080) return 0;
+    int direct = D.r.w == w && D.r.h == h;
+    if (!direct && D.r.h != 1080 && (D.r.w != dst->w || D.r.h != dst->h)) return 0;
     D.pair.serial = 0;
     vka_enc_sync();
     if (direct) {
-        VkImageBlit bl = {{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{0, 0, 0}, {(int32_t)dst->w, (int32_t)dst->h, 1}}};
+        VkImageBlit bl = {{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{0, 0, 0}, {(int32_t)w, (int32_t)h, 1}}};
         bl.dstSubresource = bl.srcSubresource; bl.dstOffsets[1] = bl.srcOffsets[1];
         vk.vkCmdBlitImage(cb, D.r.img, VK_IMAGE_LAYOUT_GENERAL, dst->img, VK_IMAGE_LAYOUT_GENERAL, 1, &bl, VK_FILTER_NEAREST);
         vka_barrier(cb);
-    } else if (!vka_dlss_sgsr(cb, D.r.view, alpha, out, dst->w, dst->h)) return 0;
+    } else if (!vka_dlss_sgsr(cb, D.r.view, alpha, out, w, h)) return 0;
     static uint32_t last;
     if (last != D.r.h) {
         last = D.r.h;
-        VLOG("GSR 2 output: %ux%u to %ux%u (%s)", D.r.w, D.r.h, dst->w, dst->h, direct ? "direct" : "SGSR 1");
+        VLOG("GSR 2 output: %ux%u to %ux%u (%s)", D.r.w, D.r.h, w, h, direct ? "direct" : "SGSR 1");
     }
     return 1;
 }

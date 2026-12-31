@@ -2799,6 +2799,15 @@ static vka_img *tex_get(const tex_t *t, VkCommandBuffer cb, uint64_t view_fence)
     return im;
 }
 vka_img *vka_tex_get(const tex_t *t, VkCommandBuffer cb) { return tex_get(t, cb, 0); }
+// Called in replay order, before the present thread takes the item. Use the same serial
+// mapping as vka_tex_acquire: the storage descriptor can name another alias of the window.
+int vka_tex_fit_present(uint64_t serial, uint64_t frame, int rc[4]) {
+    pthread_mutex_lock(&g_tmu);
+    smap_ent *e = map_get(serial);
+    int fitted = e && e->im && vka_fit_present(&e->im->fit, frame, rc);
+    pthread_mutex_unlock(&g_tmu);
+    return fitted;
+}
 vka_img *vka_tex_acquire(uint64_t serial) {
     pthread_mutex_lock(&g_tmu); smap_ent *e = map_get(serial); vka_img *im = e ? e->im : NULL; if (im) { im->refs++; im->holds++; im->last_frame = vka_frame(); touch_fence_locked(im); } pthread_mutex_unlock(&g_tmu); return im;
 }

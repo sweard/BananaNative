@@ -12,6 +12,7 @@
 #include "../../host/dm.h"
 #include "vka_fmtlist.h"
 #include "vka_soft.h"
+#include "vka_present_fit.h"
 
 #define VLOG(...) LOG("[vk] " __VA_ARGS__)
 #define VRED(...) LOG("[RED] vk: " __VA_ARGS__)
@@ -369,6 +370,7 @@ typedef struct vka_img {
     int is_video;
     uint64_t last_frame;
     uint32_t gpu_writes;   // distinguishes writes to the same temporal image within one frame
+    vka_fit_state fit;     // replay only, consumed by vka_present_fill before handing the crop to the present thread
     uint64_t wr_frame, wr_prev;   // the frame of its last GPU write, and the frame of the write before that frame (vka_img_written): vka_draw.c pass_redrawn
     uint64_t pool_frame;     // the last prune that found a live texture pool slot naming it (vka_tex_prune_locked): shaders may read it through the pool, so it is in use
     uint64_t last_fence;
@@ -421,6 +423,17 @@ typedef struct vka_img {
     int live_ix; struct vka_img *mnext; uint64_t vep;
     uint32_t smap_n;   // its entries in the serial map (vka_smap.h: vksm_del_im stops after them), under g_tmu
 } vka_img;
+
+static inline int vka_fit_scissor(const vka_fit_map *m, VkRect2D *r) {
+    uint32_t x = vka_fit_edge(r->offset.x, m->x, m->w, m->dw);
+    uint32_t y = vka_fit_edge(r->offset.y, m->y, m->h, m->dh);
+    uint32_t right = vka_fit_edge((int64_t)r->offset.x + r->extent.width, m->x, m->w, m->dw);
+    uint32_t bottom = vka_fit_edge((int64_t)r->offset.y + r->extent.height, m->y, m->h, m->dh);
+    *r = (VkRect2D){{(int32_t)x, (int32_t)y}, {right - x, bottom - y}};
+    return x < right && y < bottom;
+}
+int vka_tex_fit_present(uint64_t serial, uint64_t frame, int rc[4]);
+int vka_present_ndsr_fit(const vka_img *im, const int rc[4], vka_fit_map *map);
 // Texture level lv as a level of im (a sparse or soft texture's image starts at level im->base): 0 when the image does not hold it
 static inline int vka_img_lv(const vka_img *im, uint32_t *lv) { if (!vksoft_lv(im->base, im->levels - im->lvk, lv)) return 0; *lv += im->lvk; return 1; }   // (a level child's: + lvk)
 // The layers a render target view of level lv can name: a 3D texture's slices at that level (drawn into through 2D / 2D-array views, VK_IMAGE_CREATE_2D_ARRAY_COMPATIBLE_BIT), else the array layers
@@ -541,8 +554,8 @@ const vka_fgprof *vka_fgprof_get(void); int vka_fgprof_engine(int *from_env), vk
 int vka_dlss_scale(VkCommandBuffer cb, VkImageView in, int sx, int sy, int iw, int ih, uint32_t tw, uint32_t th, vka_img *d, uint32_t dl, int dx, int dy, int ow, int oh, int enc);   // a scaled copy, sRGB-encoded with enc
 int vka_dlss_scale_alpha(VkCommandBuffer cb, VkImageView in, int sx, int sy, int iw, int ih, uint32_t tw, uint32_t th, VkImageView alpha_in, float jx, float jy, int aw, int ah, uint32_t atw, uint32_t ath, vka_img *d, uint32_t dl, int dx, int dy, int ow, int oh, int enc);
 uint64_t vka_replay_frame(void);   // frame of the job being recorded, including on the replay worker
-int vka_gsr2_output(VkCommandBuffer cb, const vka_img *src, const vka_img *dst, VkImageView alpha, VkImageView out);
-int vka_fsr4_sgsr(VkCommandBuffer cb, const vka_img *src, VkImageView alpha, VkImageView dst, uint32_t w, uint32_t h);
+int vka_gsr2_output(VkCommandBuffer cb, const vka_img *src, const vka_img *dst, VkImageView alpha, VkImageView out, uint32_t w, uint32_t h);
+int vka_fsr4_sgsr(VkCommandBuffer cb, const vka_img *src, const vka_img *dst, VkImageView alpha, VkImageView out, uint32_t w, uint32_t h);
 int vka_dlss_sgsr(VkCommandBuffer cb, VkImageView rgb, VkImageView alpha, VkImageView dst, uint32_t w, uint32_t h);
 int vka_dlss_ready(void);   // the stand-in's pipelines are made (vka_dlss_scale can run)
 void vka_present_display_size(int *w, int *h);   // the display the user sees (display-oriented; 0 before the first swapchain), vka_present.c

@@ -238,9 +238,52 @@ static void t_sensor_skew(void) {
       for (int i = 1; i < 4; i++) CHECK((t[i] + add) - (t[i - 1] + add) == 5 * (int64_t)ms, "spacing kept");
       CHECK((int64_t)now - (t[3] + add) == NXIN_SENSOR_LAG_OK_NS, "the newest 20 ms behind: %lld", (long long)((int64_t)now - (t[3] + add))); }
 }
+static void t_sgsr_fit(void) {
+    static const struct { int w, h, dw, dh; } rows[] = {
+        {2560, 1440, 2560, 1440}, {3072, 1728, 2560, 1440}, {2880, 1620, 2560, 1440},
+        {2304, 1296, 2304, 1296}, {3840, 2160, 2560, 1440}, {1920, 1080, 1920, 1080},
+        {2048, 1536, 1920, 1440}, {3440, 1440, 3168, 1326}
+    };
+    for (unsigned i = 0; i < sizeof rows / sizeof *rows; i++) {
+        int w = rows[i].w, h = rows[i].h, src[4] = {0, 0, w, h}, pic[4];
+        vka_fit_rect(3168, 1440, w, h, 0, 100, 5000, 5000, pic);
+        vka_fit_state a = {0}, b = {0}; vka_fit_map m;
+        CHECK(!vka_fit_present(&a, 10, src), "first present %u", i);
+        CHECK(!vka_fit_plan(&b, 11, src, pic[2], pic[3], &m), "no matching window %u", i);
+        CHECK(!vka_fit_plan(&a, 11, src, 0, 0, &m), "no surface %u", i);
+        CHECK(!vka_fit_plan(&a, 40, src, pic[2], pic[3], &m), "stale window %u", i);
+        int fit = vka_fit_plan(&a, 12, src, pic[2], pic[3], &m);
+        CHECK(fit == (rows[i].dw < w || rows[i].dh < h), "shrink only %u", i);
+        if (fit) vka_fit_written(&a, 12, src, &m);
+        CHECK(!vka_fit_active(&a, 13), "no stale draw %u", i);
+        CHECK(vka_fit_present(&a, 12, src) == fit && src[2] == rows[i].dw && src[3] == rows[i].dh, "queued crop %u: %dx%d", i, src[2], src[3]);
+        CHECK(!vka_fit_active(&a, 12), "consumed %u", i);
+    }
+    int orig[4] = {16, 32, 3840, 2160}, diff[4] = {0, 0, 3840, 2160};
+    vka_fit_state s = {0}; vka_fit_map m = {0};
+    vka_fit_present(&s, 20, orig);
+    CHECK(!vka_fit_plan(&s, 21, diff, 1920, 1080, &m), "another origin");
+    CHECK(vka_fit_plan(&s, 21, orig, 4800, 1440, &m) && m.dw == 3840 && m.dh == 1440, "never enlarge the other axis");
+    CHECK(vka_fit_edge(0, 16, 3840, 2560) == 16 && vka_fit_edge(1936, 16, 3840, 2560) == 1296 &&
+          vka_fit_edge(4000, 16, 3840, 2560) == 2576, "clip at window edges and scale about its origin");
+    vka_fit_state mid = {0}, win = {0};
+    vka_fit_present(&win, 30, diff);
+    vka_fit_written(&mid, 31, diff, &(vka_fit_map){0});
+    CHECK(!vka_fit_copy(&mid, &win, 31, 1920, 1080) && !mid.via_copy, "ignore partial copies");
+    CHECK(!vka_fit_copy(&mid, &win, 31, 3840, 2160) && mid.via_copy, "learn a window copy at guest size");
+    CHECK(vka_fit_plan(&mid, 32, diff, 2560, 1440, &m), "a copied spatial output fits next frame");
+    vka_fit_written(&mid, 32, (int[]){0, 0, 2560, 1440}, &m);
+    CHECK(vka_fit_copy(&mid, &win, 32, 3840, 2160) && vka_fit_active(&win, 32), "carry the physical copy size to window draws");
+    CHECK(vka_fit_present(&win, 32, diff) && diff[2] == 2560 && diff[3] == 1440, "present the copied crop");
+    CHECK(!vka_fit_copy(&mid, &win, 33, 3840, 2160), "no spatial write in this frame");
+    vka_fit_rect(3168, 1440, 3840, 2160, 0, 80, 0, 0, diff);
+    CHECK(diff[2] == 2048 && diff[3] == 1152 && vka_fit_plan(&win, 33, (int[]){0, 0, 3840, 2160}, diff[2], diff[3], &m) &&
+          m.dw == 2048 && m.dh == 1152, "live picture size change");
+}
 int main(void) {
     t_sensor_skew();
     t_map(); t_fit();
+    t_sgsr_fit();
     t_keys(); t_pad(); t_touch(); t_layout(); t_motion(); t_shake();
     if (fails) { printf("t_android_input: %d failures\n", fails); return 1; }
     printf("t_android_input: ok\n");

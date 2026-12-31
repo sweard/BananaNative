@@ -2788,6 +2788,13 @@ The slot is freed by the waiter when the compile finished in time, else by the c
 - **Startup:** Compiling the network before inspecting the bound images could stall the first dispatch even when SGSR replaced it. With a replacement selected, prewarm defers possible networks. Dispatch checks the bindings first and requests the native pipeline only on fallback or when the player selects the original network. That first native dispatch can still stall.
 - **Found on:** [Kirby Air Riders](../../dm/games/040077201BE50000/README.md#the-picture) and [Star Fox](../../dm/games/0400E88025B1A000/README.md#the-picture)
 
+### The spatial upscaler draws beyond the visible picture
+
+- **Symptom:** The active output rectangle in the Vulkan NDSR replacement log exceeds the fitted picture. The present or frame generation immediately downsamples it. Compare active rectangles, excluding unused space in the backing image.
+- **Cause:** Games choose window sizes independently of the Android surface. The spatial pass and subsequent HUD draws share these coordinates. Reducing just the dispatch leaves the HUD and present reading the old rectangle.
+- **Fix:** The Vulkan replay learns each image's crop at present, including an exact 1:1 copy from a spatial output into a known window. On a subsequent match it uses the display-oriented extent and the present's live picture fit to reduce the final pass on each oversized axis. It passes the same rectangle to the HUD viewport, scissor, colour clears, pre-HUD snapshot, frame generation and present. The original crop still determines placement. The input, temporal history and guest allocations retain their sizes. New, changed or unrecognized outputs run at guest size while the replay learns the route. Set `DM_VK_NDSR_FIT=0` to compare.
+- **Found on:** [Xenoblade Chronicles 3](../../dm/games/040074F013262001/README.md#resolution)
+
 ### Duplicate colour views lose the written tile
 
 - **Symptom:** Shrine passes lose colour data when multiple attachment slots name one view.
